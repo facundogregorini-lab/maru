@@ -10,6 +10,7 @@ Traspaso entre sesiones. Lo actualiza cada sesión al terminar.
 - **Ficha:** `discoverSource` en `enrich.ts`; `companyFacts` (`sources/facts.ts`) completa áreas y región desde las vacantes, sin pisar datos.
 - **Match:** modalidad consistente (`remoteTypeFrom`), elegibilidad con país de residencia (`homeCountry`), prompt neutro en género.
 - **Worker:** `POST /api/radar/worker` acepta `reresolve: true`.
+- **Verificado en producción** (deploy `dpl_6xknFm76kjTBiJsENN45dE4Tm2UK`): Fever 596 (Greenhouse `feverup`), Anthropic 627, SpaceX 2.939, OpenAI 872 (Ashby). El worker se llama en `www.marucoach.com` (el dominio sin www redirige con 308 y curl no reenvía el POST).
 
 ## 28/11/2026: rollout para el dueño y alta por nombre
 
