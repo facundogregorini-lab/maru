@@ -1,5 +1,5 @@
 import { autofillBlocks, normalizeAnswers } from "@/lib/autofill";
-import { extensionGuard } from "@/lib/billing/http";
+import { extensionGuard, withAccountModel } from "@/lib/billing/http";
 import { EXTENSION_VERSION, extensionOutdated, extensionUpdateAvailable } from "@/lib/extensionVersion";
 import { SITE_URL } from "@/lib/site";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
@@ -9,7 +9,9 @@ import { AutofillAnswerSchema, AutofillRequestSchema } from "@/lib/schemas";
 export const maxDuration = 120;
 
 /** La extensión de Chrome manda los campos del formulario abierto y recibe qué poner en cada uno. */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   try {
     // Una extensión vieja sólo sabe mostrar el error: así le llega el aviso de actualizar.
     const version = req.headers.get("X-Maru-Version");

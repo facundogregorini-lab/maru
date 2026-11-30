@@ -131,3 +131,25 @@ describe("registro de uso", () => {
     info.mockRestore();
   });
 });
+
+describe("modelo según el plan de la cuenta", () => {
+  it("con plan usa Opus en el borrador y en la revisión editorial; sin plan, el modelo económico", async () => {
+    const { withPlanModel } = await import("@/lib/planModel");
+    parse.mockResolvedValueOnce(response({ texto: original, empresa: "X", segundos: 30 })).mockResolvedValueOnce(response({ patches: [] }));
+    await withPlanModel(true, () => askStructured({ ...opts, nivel: "redaccion" }));
+    expect(parse.mock.calls.map((c) => c[0].model)).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
+    parse.mockReset();
+    parse.mockResolvedValueOnce(response({ texto: original, empresa: "X", segundos: 30 })).mockResolvedValueOnce(response({ patches: [] }));
+    await withPlanModel(false, () => askStructured({ ...opts, nivel: "redaccion" }));
+    expect(parse.mock.calls.map((c) => c[0].model)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+  });
+  it("ANTHROPIC_MODEL_PLAN=off lo apaga y ANTHROPIC_MODEL_PLAN cambia el modelo", async () => {
+    const { withPlanModel, usingPlanModel, planModel } = await import("@/lib/planModel");
+    vi.stubEnv("ANTHROPIC_MODEL_PLAN", "off");
+    expect(await withPlanModel(true, async () => usingPlanModel())).toBe(false);
+    vi.stubEnv("ANTHROPIC_MODEL_PLAN", "claude-sonnet-5-5");
+    expect(await withPlanModel(true, async () => usingPlanModel() && planModel())).toBe("claude-sonnet-5-5");
+    vi.unstubAllEnvs();
+    expect(usingPlanModel()).toBe(false);
+  });
+});

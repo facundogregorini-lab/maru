@@ -215,6 +215,17 @@ describe("suscripción validada en el servidor", () => {
     const body = await (await GET(new Request("https://maru.test/api/billing/status", { headers: { cookie: `${SESSION_COOKIE}=${createSessionToken("beto@example.com")}` } }))).json();
     expect(body).toMatchObject({ plan: "maru", cortesia: true, tier: null });
   });
+  it("Opus sólo para cuentas con plan comprobado (equipo o suscripción vigente)", async () => {
+    const s = await setup();
+    vi.stubEnv("PRO_EMAILS", "ana@example.com");
+    expect(await s.usesPlanModel("ana@example.com")).toBe(true);
+    expect(await s.usesPlanModel("otra@example.com")).toBe(false);
+    expect(await s.usesPlanModel(null)).toBe(false);
+    const fixture = apiFixture(4500);
+    await s.checkout("beto@example.com", "semanal"); fixture.authorize();
+    await s.processNotification("subscription_authorized_payment", "100");
+    expect(await s.usesPlanModel("beto@example.com")).toBe(true);
+  });
   it("cuenta días y semanas en hora de Argentina", async () => {
     const s = await setup();
     // 01:30 UTC del martes todavía es lunes en Argentina.

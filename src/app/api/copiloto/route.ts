@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, errorResponse } from "@/lib/claude";
 import { buildActions, contentWords, CopilotOutput, cvForModel, relevantJobs, savedJobs } from "@/lib/copilot";
 import { InteractionsSchema, MatchPrefsSchema, MatchProfileSchema } from "@/lib/match/api-schemas";
@@ -27,7 +27,9 @@ const SYSTEM = [
   "No solicites datos sensibles ni repitas datos de contacto. La respuesta es texto plano, sin enlaces ni Markdown; los enlaces los agrega el servidor.",
 ].join(" ");
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const guard = await planGuard(req, "copiloto");
   if (guard) return guard;
   try {

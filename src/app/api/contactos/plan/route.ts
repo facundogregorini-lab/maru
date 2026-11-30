@@ -1,4 +1,4 @@
-import { extensionGuard } from "@/lib/billing/http";
+import { extensionGuard, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { ContactosPlanRequestSchema, ContactosPlanSchema, buildSearches, contactosPlanBlocks } from "@/lib/contactos";
 import { extensionOutdated } from "@/lib/extensionVersion";
@@ -11,7 +11,9 @@ export const maxDuration = 60;
  * Las búsquedas las hace la extensión en el navegador de la persona; acá no se consulta LinkedIn.
  * Cuenta un uso del cupo de contactos.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   try {
     if (extensionOutdated(req.headers.get("X-Maru-Version"))) {
       throw new UserFacingError("Actualizá la extensión de Maru para buscar contactos.", "EXTENSION_OUTDATED", 426);

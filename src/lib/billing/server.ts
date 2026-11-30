@@ -342,6 +342,16 @@ export async function hasPaidPlan(email: string): Promise<boolean> {
   if (!billingReady()) return true;
   return hasPaidAccess(await readSubscription(email));
 }
+/**
+ * Modelo del plan (Opus) sólo con un plan comprobado: cuentas del equipo o suscripción vigente.
+ * A diferencia de hasPaidPlan, con el cobro apagado o si no se puede verificar, false (el modelo económico).
+ */
+export async function usesPlanModel(email: string | null): Promise<boolean> {
+  if (!email) return false;
+  if (isComplimentary(email)) return true;
+  if (!billingReady()) return false;
+  try { return hasPaidAccess(await readSubscription(email)); } catch { return false; }
+}
 export async function allowUsage(email: string, kind: UsageKind, now = Date.now()): Promise<boolean> {
   if (!billingReady()) return true;
   const paid = await hasPaidPlan(email);

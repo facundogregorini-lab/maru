@@ -7,6 +7,7 @@ import { MIN_CALIFICADOS, applyEdit, applyPropuestas, calificados, candidatoFrom
 import { MAX_CANDIDATOS, countCandidatos, newId, deleteBusqueda, listCandidatos, readCandidato, readOwnBusqueda, refundAi, removeCandidato, saveBusqueda, saveCandidato } from "@/lib/recruiters/store";
 import { allTalentos, quickMatches, readTalentos } from "@/lib/recruiters/talento";
 import { AccionSchema, type Busqueda, type Candidato } from "@/lib/recruiters/types";
+import { withAccountModel } from "@/lib/billing/http";
 
 export const maxDuration = 120;
 
@@ -79,7 +80,9 @@ async function evaluarUno(email: string, b: Busqueda, c: Candidato): Promise<Can
   }
 }
 
-export async function POST(req: Request, { params }: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withAccountModel(req, () => handlePost(req, ctx));
+
+async function handlePost(req: Request, { params }: Ctx) {
   try {
     const email = recruiterEmail(req);
     const b = await readOwnBusqueda((await params).id, email);

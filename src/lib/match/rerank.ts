@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { askStructured } from "../claude";
+import { askStructured, planModel, usingPlanModel } from "../claude";
 import { monthlyWanted } from "./fit";
 import { SENIORITY_LABEL } from "./labels";
 import { ROLE_CAP, ROLE_FIT_FLOOR, type RankedItem, type RankOutput, type ScoreBreakdown } from "./ranking";
@@ -28,7 +28,7 @@ const TIMEOUT_MS = 40_000;
 const PROMPT_VERSION = 1;
 const DESCRIPTION_CHARS = 2500;
 
-export const rerankModel = () => process.env.MATCH_MODEL || "claude-haiku-5-5";
+export const rerankModel = () => (usingPlanModel() ? planModel() : process.env.MATCH_MODEL || "claude-haiku-5-5");
 export const rerankEnabled = () =>
   process.env.MATCH_IA !== "off" && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 

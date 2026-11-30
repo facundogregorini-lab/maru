@@ -1,4 +1,4 @@
-import { paidFeatures, planGuard } from "@/lib/billing/http";
+import { paidFeatures, planGuard, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { clampHistorial, contextoEntrevista, historialTexto } from "@/lib/entrevista";
 import { ENTREVISTA_INFORME_SYSTEM } from "@/lib/prompts";
@@ -8,7 +8,9 @@ export const maxDuration = 300;
 
 type Body = { plan: EntrevistaPlan; opciones?: EntrevistaOpciones; historial: Intercambio[] };
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

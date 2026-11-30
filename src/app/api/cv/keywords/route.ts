@@ -1,4 +1,4 @@
-import { paidFeatures, planGuard } from "@/lib/billing/http";
+import { paidFeatures, planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, errorResponse, UserFacingError } from "@/lib/claude";
 import { KEYWORDS_SYSTEM } from "@/lib/prompts";
 import { cleanProposals } from "@/lib/keywords";
@@ -24,7 +24,9 @@ const Body = z.object({
  * Las propuestas no se agregan solas: la persona acepta, pide otra o la escribe. Si ninguna experiencia
  * respalda la palabra, no se inventa una frase. Es del plan pago: sin plan responde 402 PLAN_FEATURE.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   if (!(await paidFeatures(req)))

@@ -1,4 +1,4 @@
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, errorResponse, feedbackBlock, jobBlock } from "@/lib/claude";
 import { GENERATE_SYSTEM } from "@/lib/prompts";
 import { GenerationSchema, type Analysis, type JobInput, type Profile } from "@/lib/schemas";
@@ -12,7 +12,9 @@ type Body = JobInput & {
   answers: Record<string, string>;
 };
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

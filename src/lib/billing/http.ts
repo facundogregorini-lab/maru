@@ -2,7 +2,8 @@ import { sessionEmail } from "../auth";
 import { FREE_LIMITS, type UsageKind } from "../plans";
 import { clientIp } from "../rateLimit";
 import { SITE_URL } from "../site";
-import { allowUsage, billingReady, hasPaidPlan, takeAnonymousUsage, takeUsage } from "./server";
+import { withPlanModel } from "../planModel";
+import { allowUsage, billingReady, hasPaidPlan, takeAnonymousUsage, takeUsage, usesPlanModel } from "./server";
 
 export const billingJson = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 export function billingSession(req: Request): string | null {
@@ -55,4 +56,11 @@ export async function extensionGuard(req: Request, kind: "autofill" | "contactos
       limit,
     };
   } catch { return { blocked: billingJson({ error: "No pudimos verificar tu plan. Probá en un momento.", code: "PLAN_UNAVAILABLE" }, 503), remaining: null, limit }; }
+}
+
+/** Corre la ruta con Opus si la sesión es de una cuenta con plan (ver usesPlanModel). Sólo elige el modelo: no autoriza nada. */
+export async function withAccountModel<T>(req: Request, fn: () => Promise<T>): Promise<T> {
+  let email: string | null = null;
+  try { email = sessionEmail(req); } catch { email = null; }
+  return withPlanModel(await usesPlanModel(email), fn);
 }
