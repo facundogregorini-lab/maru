@@ -60,8 +60,10 @@ describe("completar ficha", () => {
     const suggester: Suggester = async () => ({ dominio: "ignota.io", careers: null, sede: "Lima", etapa: null, empleados: null, descripcion: null, sectores: [], areas: [], esConocida: false });
     const r = await enrichCompany(id, { suggester, net: net({}) });
     expect(r.company.canonicalDomain).toBeNull();
-    expect(r.filled).toEqual(["sede"]);
-    expect(r.company.estimated).toEqual(["headquarters"]);
+    // La región sale de la sede y queda estimada como ella.
+    expect(r.filled).toEqual(["sede", "región"]);
+    expect(r.company.region).toBe("LatAm");
+    expect(r.company.estimated).toEqual(["headquarters", "region"]);
   });
 
   it("sin IA: igual encuentra el board por el nombre, confirmado por la API", async () => {

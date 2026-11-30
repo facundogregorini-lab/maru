@@ -5,6 +5,7 @@ import { companyDomain, fold } from "./identity";
 import { llmEnabled } from "./match/llm";
 import { radarRepos } from "./repo";
 import { safeGet, type NetOptions } from "./sources/net";
+import { regionFrom } from "./sources/facts";
 import { careersPaths, probeBoards, resolveSource } from "./sources/resolve";
 import type { Company, CompanySource } from "./types";
 
@@ -150,6 +151,16 @@ export async function enrichCompany(companyId: string, opts: { suggester?: Sugge
     }
   }
 
+  // Región (LatAm o Global) a partir de la sede, aunque todavía no haya vacantes leídas.
+  if (!c.region && c.headquarters) {
+    const region = regionFrom(c.headquarters, []);
+    if (region) {
+      c.region = region;
+      if (estimated.has("headquarters")) estimated.add("region");
+      filled.push("región");
+    }
+  }
+
   if (filled.length) {
     c.estimated = [...estimated];
     c.metadataSource = { label: s ? (verifiedDomain ? "Completada con IA y verificada en el sitio oficial" : "Completada con IA (sin verificar)") : "Completada por Maru", at: now.slice(0, 10) };
@@ -168,11 +179,16 @@ export async function discoverSource(c: Pick<Company, "id" | "name" | "canonical
   const ats = await probeBoards(c.name, domainUrl, net);
   if (ats) return mkSource(c.id, atsUrl(ats), { provider: ats.provider, externalBoardId: ats.boardId, region: ats.region, resolvedUrl: atsUrl(ats), status: "pending", statusNote: "Board encontrado probando los ATS y confirmado por su API" }, now);
   if (!c.canonicalDomain) return null;
+  // Los ATS ya se probaron arriba: en cada ruta sólo se mira la página (links, scripts y JSON-LD).
+  let manual: CompanySource | null = null;
   for (const path of careersPaths(c.canonicalDomain)) {
-    const r = await resolveSource(path, { ...net, retries: 0 }, { companyName: c.name, companyDomain: c.canonicalDomain });
+    const r = await resolveSource(path, { ...net, retries: 0 }, { companyDomain: c.canonicalDomain });
     if (r.status === "pending") return mkSource(c.id, r.resolvedUrl ?? path, r, now);
+    // La página existe pero no se puede leer sola (ATS no soportado, sin avisos estructurados, robots): queda
+    // registrada para revisión manual, con el motivo, en vez de dejar la ficha sin Careers.
+    if (r.status === "manual" && !manual) manual = mkSource(c.id, r.resolvedUrl ?? path, r, now);
   }
-  return null;
+  return manual;
 }
 
 function atsUrl(a: { provider: string; boardId: string; region?: "us" | "eu" }): string {
@@ -185,6 +201,7 @@ function atsUrl(a: { provider: string; boardId: string; region?: "us" | "eu" }):
     case "teamtailor": return `https://${a.boardId}/jobs`;
     case "recruitee": return `https://${a.boardId}.recruitee.com/`;
     case "personio": return `https://${a.boardId}.jobs.personio.de/`;
+    case "bamboohr": return `https://${a.boardId}.bamboohr.com/careers`;
     default: return "";
   }
 }

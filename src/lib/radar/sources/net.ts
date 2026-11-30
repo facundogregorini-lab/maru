@@ -248,4 +248,4 @@ export function explainError(err: unknown, ctx: { provider?: string; board?: str
   return "No pudimos leer la fuente. Probá «Reintentar verificación» o agregá el link del ATS.";
 }
 
-const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio" };
+const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio", bamboohr: "BambooHR" };

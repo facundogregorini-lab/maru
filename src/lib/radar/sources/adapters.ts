@@ -90,6 +90,7 @@ export const LIMITS = {
   teamtailor: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
   recruitee: { maxBytes: 20 * 1024 * 1024, timeoutMs: 30_000 },
   personio: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
+  bamboohr: { maxBytes: 5 * 1024 * 1024, timeoutMs: 30_000 },
   page: { maxBytes: 5 * 1024 * 1024, timeoutMs: 20_000 },
   detail: { maxBytes: 3 * 1024 * 1024, timeoutMs: 15_000 },
 } as const;
@@ -513,7 +514,36 @@ export const jsonld: Adapter = async (source, net) => {
   return { jobs, complete: false, received: jobs.length, note: "JSON-LD: lectura parcial por diseño (no cierra vacantes)" };
 };
 
-export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, jsonld };
+/* ---------- BambooHR (JSON público de la página de empleos) ---------- */
+
+const bambooSchema = z.object({
+  result: z.array(z.looseObject({ id: z.union([z.string(), z.number()]), jobOpeningName: z.string().min(1), departmentLabel: z.string().optional().nullable(), location: z.looseObject({ city: z.string().optional().nullable(), state: z.string().optional().nullable() }).optional().nullable(), isRemote: z.boolean().optional().nullable(), locationType: z.union([z.string(), z.number()]).optional().nullable() })),
+});
+/** BambooHR: locationType 0 presencial, 1 remoto, 2 híbrido. */
+const BAMBOO_TYPE: Record<string, string> = { "0": "onsite", "1": "remote", "2": "hybrid" };
+
+export const bamboohr: Adapter = async (source, net) => {
+  const slug = slugOf(source);
+  const raw = await safeGetJson(`https://${slug}.bamboohr.com/careers/list`, withLimit(net, LIMITS.bamboohr));
+  const r = bambooSchema.safeParse(raw);
+  if (!r.success) throw new NetError("Respuesta de BambooHR con un formato inesperado", "invalid");
+  const jobs = r.data.result.map((o) => {
+    const location = clip([o.location?.city, o.location?.state].filter(Boolean).join(", "), 200);
+    return {
+      externalId: String(o.id),
+      title: clip(o.jobOpeningName, 200),
+      url: `https://${slug}.bamboohr.com/careers/${o.id}`,
+      location,
+      remoteType: remoteTypeFrom({ location, workplaceType: o.locationType != null ? BAMBOO_TYPE[String(o.locationType)] ?? null : null, isRemote: o.isRemote ?? null }),
+      department: clip(o.departmentLabel, 120),
+      publishedAt: null,
+      description: "",
+    };
+  });
+  return { jobs, complete: true, received: jobs.length };
+};
+
+export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, bamboohr, jsonld };
 
 /* ---------- Descripción bajo demanda (al evaluar o analizar una vacante) ---------- */
 
@@ -543,6 +573,10 @@ export async function fetchDescription(source: Pick<CompanySource, "provider" | 
       const raw = (await safeGetJson(`https://${host}/v0/postings/${encodeURIComponent(source.externalBoardId)}/${encodeURIComponent(job.externalId)}?mode=json`, lim)) as { descriptionPlain?: string; lists?: { text?: string; content?: string }[] };
       const lists = (raw?.lists ?? []).map((l) => `${l.text ?? ""}\n${htmlToText(l.content, 2000)}`).join("\n");
       return [raw?.descriptionPlain ?? "", lists].filter(Boolean).join("\n\n").slice(0, MAX_DESC);
+    }
+    if (source.provider === "bamboohr" && source.externalBoardId && /^\d+$/.test(job.externalId)) {
+      const raw = (await safeGetJson(`https://${encodeURIComponent(source.externalBoardId)}.bamboohr.com/careers/${job.externalId}/detail`, lim)) as { result?: { jobOpening?: { description?: string } } };
+      return htmlToText(raw?.result?.jobOpening?.description ?? "", MAX_DESC);
     }
     if (!/^https:\/\//.test(job.url) || !(await robotsOk(job.url, net))) return "";
     const page = await safeGet(job.url, { accept: "text/html", ...lim });
