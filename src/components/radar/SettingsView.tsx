@@ -232,7 +232,14 @@ export default function SettingsView() {
                 ))}
               </div>
             </fieldset>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <Label htmlFor="radar-vivis">Vivís en</Label>
+                <select id="radar-vivis" value={s.eligibility.homeCountry ?? ""} onChange={(e) => upE({ homeCountry: e.target.value || null })} className={field}>
+                  <option value="">El país que cargué en Match</option>
+                  {COUNTRY_OPTIONS.filter(([c]) => c !== "EU").map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+                </select>
+              </div>
               <div>
                 <Label htmlFor="radar-reloc">Relocalización</Label>
                 <select id="radar-reloc" value={s.eligibility.relocation} onChange={(e) => upE({ relocation: e.target.value as RadarEligibilityPrefs["relocation"] })} className={field}>

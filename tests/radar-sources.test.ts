@@ -12,7 +12,7 @@ import { radarRepos } from "@/lib/radar/repo";
 import { ashby, greenhouse, jsonld, lever, parseJsonLdJobs, robotsAllows, type RadarPosting, type Snapshot } from "@/lib/radar/sources/adapters";
 import { applySnapshot, canonicalUrl } from "@/lib/radar/sources/ingest";
 import { NetError, assertSafeUrl, safeGet, type FetchLike, type NetOptions } from "@/lib/radar/sources/net";
-import { atsFromUrl, atsInHtml, probeBoards, resolveSource, unsupportedAts } from "@/lib/radar/sources/resolve";
+import { atsFromUrl, atsInHtml, greenhouseJobIds, probeBoards, resolveSource, unsupportedAts } from "@/lib/radar/sources/resolve";
 import { runMonitoring, setRadarNet } from "@/lib/radar/sources/worker";
 import { dedupeAcrossSources } from "@/lib/radar/service";
 import type { CompanySource, JobOpening } from "@/lib/radar/types";
@@ -32,7 +32,7 @@ function fakeNet(routes: Record<string, Route>, extra: Partial<NetOptions> = {})
   const fetchImpl: FetchLike = async (raw) => {
     calls.push(raw);
     const u = new URL(raw);
-    const key = Object.keys(routes).find((k) => raw === k || raw.startsWith(k.endsWith("/") ? k : `${k}/`) || raw.startsWith(`${k}?`));
+    const key = Object.keys(routes).sort((a, b) => b.length - a.length).find((k) => raw === k || raw.startsWith(k.endsWith("/") ? k : `${k}/`) || raw.startsWith(`${k}?`));
     if (!key) return new Response("not found", { status: 404 });
     return routes[key](u);
   };
@@ -238,31 +238,58 @@ describe("resolución de la fuente", () => {
     const robots = fakeNet({ "https://acme.com/robots.txt": () => new Response("User-agent: *\nDisallow: /careers") });
     expect(await resolveSource("https://acme.com/careers", robots)).toMatchObject({ status: "manual", statusNote: expect.stringMatching(/robots/) });
     expect(robots.calls.some((c) => c.endsWith("/careers"))).toBe(false);
-    expect(await resolveSource("https://intranet.example.com/careers", plain)).toMatchObject({ status: "manual", statusNote: "Destino no permitido" });
+    expect(await resolveSource("https://intranet.example.com/careers", plain)).toMatchObject({ status: "manual", statusNote: expect.stringMatching(/no es una página pública/) });
   });
 });
 
+const ghJobs = (slug: string) => jsonRes({ jobs: [{ id: 1, title: "Rol", absolute_url: `https://job-boards.greenhouse.io/${slug}/jobs/1` }] });
+
 describe("board deducido del nombre", () => {
-  it("Greenhouse: sólo si el nombre del board coincide con la empresa", async () => {
-    const ok = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/acme": () => jsonRes({ name: "Acme" }) });
+  it("Greenhouse: con el nombre del board o con un candidato que sale del dominio", async () => {
+    const ok = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/acme": () => jsonRes({ name: "Acme" }), "https://boards-api.greenhouse.io/v1/boards/acme/jobs": () => ghJobs("acme") });
     expect(await probeBoards("Acme", "https://acme.com/careers", ok)).toEqual({ provider: "greenhouse", boardId: "acme", region: "us" });
-    const other = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/acme": () => jsonRes({ name: "Acme Logistics GmbH" }) });
-    expect(await probeBoards("Acme", "https://acme.com/careers", other)).toBeNull();
-    const suffix = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/acme": () => jsonRes({ name: "Acme, Inc." }) });
-    expect(await probeBoards("Acme AI", "https://acme.com/careers", suffix)).toMatchObject({ boardId: "acme" });
-    const wrong = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/linear": () => jsonRes({ name: "Linear Motion Inc" }) });
+    const suffix = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/acme": () => jsonRes({ name: "Acme, Inc." }), "https://boards-api.greenhouse.io/v1/boards/acme/jobs": () => ghJobs("acme") });
+    expect(await probeBoards("Acme AI", "", suffix)).toMatchObject({ boardId: "acme" });
+    // Nombre distinto y sin dominio que lo respalde: no.
+    const wrong = fakeNet({ "https://boards-api.greenhouse.io/v1/boards/linear": () => jsonRes({ name: "Linear Motion Inc" }), "https://boards-api.greenhouse.io/v1/boards/linear/jobs": () => ghJobs("linear") });
     expect(await probeBoards("Linear", "https://otra.com/careers", wrong)).toBeNull();
   });
 
-  it("Ashby/Lever: sólo si el slug coincide con el nombre y con el dominio", async () => {
-    const net = fakeNet({ "https://api.ashbyhq.com/posting-api/job-board/beta": () => jsonRes({ jobs: [] }) });
-    expect(await probeBoards("Beta", "https://beta.io/careers", net)).toEqual({ provider: "ashby", boardId: "beta" });
-    expect(await probeBoards("Beta", "https://betacorp.com/careers", net)).toBeNull();
+  it("Fever: el board «feverup» (nombre «FeverUp») sale del dominio careers.feverup.com y se valida con vacantes", async () => {
+    const net = fakeNet({
+      "https://boards-api.greenhouse.io/v1/boards/feverup": () => jsonRes({ name: "FeverUp" }),
+      "https://boards-api.greenhouse.io/v1/boards/feverup/jobs": () => new Response(fixture("greenhouse-feverup.json")),
+    });
+    expect(await probeBoards("Fever", "https://careers.feverup.com", net)).toEqual({ provider: "greenhouse", boardId: "feverup", region: "eu" });
   });
 
-  it("nombra el ATS no soportado", () => {
-    expect(unsupportedAts('<img src="https://teamtailor-cdn.com/x.png">')).toBe("Teamtailor");
-    expect(unsupportedAts("<p>hola</p>")).toBeNull();
+  it("un board que existe pero no tiene vacantes no se acepta", async () => {
+    const net = fakeNet({ "https://api.ashbyhq.com/posting-api/job-board/beta": () => jsonRes({ jobs: [] }) });
+    expect(await probeBoards("Beta", "https://beta.io/careers", net)).toBeNull();
+  });
+
+  it("Ashby/Lever/otros: el candidato tiene que salir del dominio (o del nombre exacto si no hay dominio)", async () => {
+    const net = fakeNet({ "https://api.ashbyhq.com/posting-api/job-board/beta": () => jsonRes({ jobs: [{ id: "x", title: "Rol" }] }) });
+    expect(await probeBoards("Beta", "https://beta.io/careers", net)).toEqual({ provider: "ashby", boardId: "beta" });
+    expect(await probeBoards("Beta", "https://betacorp.com/careers", net)).toBeNull();
+    expect(await probeBoards("Beta", [], net)).toEqual({ provider: "ashby", boardId: "beta" });
+  });
+
+  it("Workable nunca se sondea a ciegas (lo bloquea); SmartRecruiters exige vacantes", async () => {
+    const calls: string[] = [];
+    const net = fakeNet({ "https://api.smartrecruiters.com/v1/companies/acme/postings": () => jsonRes({ totalFound: 0, content: [] }) });
+    const spy: NetOptions = { ...net, fetchImpl: async (u, i) => { calls.push(u); return net.fetchImpl!(u, i); } };
+    expect(await probeBoards("Acme", "https://acme.com", spy)).toBeNull();
+    expect(calls.some((c) => c.includes("workable"))).toBe(false);
+  });
+
+  it("detecta ATS en el código de la página y job ids de Greenhouse", () => {
+    expect(atsInHtml('<script>fetch("https://boards-api.greenhouse.io/v1/boards/acme/jobs")</script>', "https://acme.com")).toMatchObject({ provider: "greenhouse", boardId: "acme" });
+    expect(atsInHtml('<script>window.x={"url":"https:\\/\\/jobs.ashbyhq.com\\/openai\\/123"}</script>', "https://openai.com")).toMatchObject({ provider: "ashby", boardId: "openai" });
+    expect(atsInHtml('<img src="https://teamtailor-cdn.com/x.png">', "https://careers.humand.co/jobs")).toEqual({ provider: "teamtailor", boardId: "careers.humand.co" });
+    expect(atsInHtml('<a href="https://apply.workable.com/acme/j/ABC/">x</a>', "https://acme.com")).toMatchObject({ provider: "workable", boardId: "acme" });
+    expect(greenhouseJobIds('<a href="/jobs?gh_jid=5054948101">x</a>')).toEqual(["5054948101"]);
+    expect(unsupportedAts('<a href="https://acme.bamboohr.com/careers">x</a>')).toBe("BambooHR");
   });
 });
 

@@ -8,7 +8,7 @@ import type { MatchPrefs, MatchProfile } from "../../match/types";
  * minimizado: sin nombre, contacto, ciudad ni permisos de trabajo (la elegibilidad la resuelven las reglas).
  */
 
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 export const BATCH = 5;
 const DESCRIPTION_CHARS = 3000;
 
@@ -46,6 +46,7 @@ Para cada aviso:
 - nivel.puntaje (0–100): nivel del puesto (personas a cargo, a quién reporta, alcance) contra el nivel demostrado. Penalizá por debajo y por encima. null si no se puede saber.
 - excluyentes: los requisitos obligatorios y si el CV los muestra ("desconocido" si no se ve).
 - Textos en español rioplatense, cortos y concretos; razonPrincipal con un dato del CV. No prometas resultados.
+- No sabés el género de la persona: redactá en segunda persona y sin marcas de género («cofundaste», «lideraste un equipo», «tu experiencia como líder de growth»), nunca «cofundadora/cofundador», «experto/a» ni similares.
 Devolvé un elemento por aviso con el mismo id.`;
 
 export function profileBlock(profile: MatchProfile, prefs: MatchPrefs | null): string {

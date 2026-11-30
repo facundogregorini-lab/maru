@@ -3,7 +3,8 @@ import { radarRepos } from "../repo";
 import type { CompanySource, MonitoringRun, MonitoringRunItem, SourceProvider } from "../types";
 import { ADAPTERS } from "./adapters";
 import { applySnapshot } from "./ingest";
-import { NetError, sanitizeError, type NetOptions } from "./net";
+import { explainError, sanitizeError, type NetOptions } from "./net";
+import { companyFacts } from "./facts";
 import { resolveSource } from "./resolve";
 
 /**
@@ -13,7 +14,7 @@ import { resolveSource } from "./resolve";
  * "Revisar ahora", el script `scripts/radar-monitor.ts` o la ruta protegida /api/radar/worker.
  */
 
-export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, jsonld: 1, careers: 2 };
+export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, workable: 1, smartrecruiters: 2, teamtailor: 2, recruitee: 2, personio: 2, jsonld: 1, careers: 2 };
 
 export type WorkerOptions = {
   companyIds?: string[];
@@ -71,7 +72,7 @@ export async function checkSource(source: CompanySource, opts: { net: NetOptions
 
   if (opts.reresolve || s.provider === "careers" || (s.provider !== "jsonld" && !s.externalBoardId)) {
     const [company] = await repos.companies.getMany([s.companyId]);
-    const r = await resolveSource(s.careersUrl, net, { companyName: company?.name });
+    const r = await resolveSource(s.careersUrl, net, { companyName: company?.name, companyDomain: company?.canonicalDomain });
     s = { ...s, provider: r.provider, externalBoardId: r.externalBoardId, region: r.region, resolvedUrl: r.resolvedUrl, status: r.status, statusNote: r.statusNote, resolvedAt: opts.now().toISOString() };
     item.provider = s.provider;
     if (r.status === "manual" || r.status === "error") {
@@ -106,11 +107,11 @@ export async function checkSource(source: CompanySource, opts: { net: NetOptions
       nextDueAt: null,
     };
     await saveSource(s);
+    await companyFacts(s.companyId, Object.values(res.doc.jobs).filter((j) => j.status === "open"));
     return { ...item, provider: s.provider, status: res.status, complete: snap.complete && res.status !== "partial", received: snap.received, ...res.counts, durationMs: Date.now() - started };
   } catch (err) {
     const failures = (s.failureCount ?? 0) + 1;
-    const notFound = err instanceof NetError && (err.status === 404 || err.status === 410);
-    const note = notFound ? `El board «${s.externalBoardId}» no existe en ${s.provider} (HTTP ${(err as NetError).status})` : sanitizeError(err);
+    const note = explainError(err, { provider: s.provider, board: s.externalBoardId });
     // Las vacantes quedan como estaban (última lectura buena); sólo cambia el estado de la fuente.
     s = { ...s, status: "error", statusNote: note, failureCount: failures, nextDueAt: new Date(opts.now().getTime() + errorBackoffMs(failures)).toISOString() };
     await saveSource(s);

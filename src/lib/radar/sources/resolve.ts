@@ -1,21 +1,23 @@
 import { load } from "cheerio";
+import { companyDomain, fold, hostOf } from "../identity";
 import type { CompanySource, SourceProvider } from "../types";
 import { parseJsonLdJobs, robotsAllowed } from "./adapters";
-import { companyDomain, fold } from "../identity";
-import { NetError, assertSafeUrl, safeGet, safeGetJson, sanitizeError, type NetOptions } from "./net";
+import { NetError, assertSafeUrl, explainError, safeGet, safeGetJson, safeGetPrefix, sanitizeError, type NetOptions } from "./net";
 
 /**
  * Resolución de la fuente de una empresa a partir de su link de Careers:
- * 1. el link ya es de un ATS (Greenhouse, Lever, Ashby);
- * 2. si no, se lee la página (redirects validados) y se busca un ATS enlazado o embebido;
- * 3. si no hay ATS y robots lo permite, JSON-LD JobPosting en la página;
- * 4. si nada de eso, `manual`.
- * La validación del board contra la API la hace la primera lectura (un 404 deja la fuente en error).
+ * 1. el link ya es de un ATS (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Teamtailor, Recruitee, Personio);
+ * 2. si no, se lee la página (redirects validados) y se buscan señales en el HTML y los scripts: links, iframes,
+ *    scripts embebidos, llamadas a las APIs de los ATS y job ids de Greenhouse (gh_jid);
+ * 3. antes de rendirse, se prueban los ATS conocidos con boards candidatos sacados del dominio, del subdominio y del
+ *    nombre (feverup, openai, spacex…), y se acepta sólo si la API pública responde con vacantes;
+ * 4. si no hay ATS y robots lo permite, JSON-LD JobPosting; 5. si nada, `manual`.
  */
 
-export type AtsRef = { provider: Extract<SourceProvider, "greenhouse" | "lever" | "ashby">; boardId: string; region?: "us" | "eu" };
+export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio">;
+export type AtsRef = { provider: AtsProvider; boardId: string; region?: "us" | "eu" };
 
-const BAD_SLUGS = new Set(["embed", "jobs", "job_board", "v1", "api", "posting-api", "careers", "js"]);
+const BAD_SLUGS = new Set(["embed", "jobs", "job_board", "v1", "v3", "api", "posting-api", "careers", "js", "www", "apply", "j", "widget", "accounts", "postings", "job-board", "static", "assets", "cdn"]);
 const okSlug = (s: string | null | undefined) => !!s && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(s) && !BAD_SLUGS.has(s.toLowerCase());
 
 /** ATS a partir de una URL (link directo, API o embed). */
@@ -40,49 +42,83 @@ export function atsFromUrl(raw: string): AtsRef | null {
   if (/^api(\.eu)?\.lever\.co$/.test(host) && parts[1] === "postings" && okSlug(parts[2])) return { provider: "lever", boardId: parts[2], region: eu };
   if (host === "jobs.ashbyhq.com" && okSlug(parts[0])) return { provider: "ashby", boardId: parts[0] };
   if (host === "api.ashbyhq.com" && parts[0] === "posting-api" && parts[1] === "job-board" && okSlug(parts[2])) return { provider: "ashby", boardId: parts[2] };
+  if (host === "apply.workable.com") {
+    const i = parts[0] === "api" ? parts.indexOf("accounts") + 1 : 0;
+    if (i >= 0 && okSlug(parts[i])) return { provider: "workable", boardId: parts[i] };
+  }
+  if (/(^|\.)workable\.com$/.test(host) && host !== "apply.workable.com" && host !== "www.workable.com") {
+    const sub = host.split(".")[0];
+    if (okSlug(sub)) return { provider: "workable", boardId: sub };
+  }
+  if ((host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") && okSlug(parts[0])) return { provider: "smartrecruiters", boardId: parts[0] };
+  if (host === "api.smartrecruiters.com" && parts[1] === "companies" && okSlug(parts[2])) return { provider: "smartrecruiters", boardId: parts[2] };
+  const tt = host.match(/^([a-z0-9-]+)\.teamtailor\.com$/);
+  if (tt && okSlug(tt[1]) && tt[1] !== "app") return { provider: "teamtailor", boardId: host };
+  const rc = host.match(/^([a-z0-9-]+)\.recruitee\.com$/);
+  if (rc && okSlug(rc[1])) return { provider: "recruitee", boardId: rc[1] };
+  const ps = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(de|com)$/);
+  if (ps && okSlug(ps[1])) return { provider: "personio", boardId: ps[1] };
   return null;
 }
 
-/** Busca un ATS enlazado o embebido en el HTML (links, iframes, scripts). Devuelve el más frecuente. */
+/** Patrones de ATS en el HTML y en el código de los scripts (también llamadas XHR a sus APIs). */
+const INLINE: RegExp[] = [
+  /https?:\\?\/\\?\/(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io\\?\/(?:embed\\?\/job_board(?:\\?\/js)?\?for=)?[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/boards-api(?:\.eu)?\.greenhouse\.io\\?\/v1\\?\/boards\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/jobs(?:\.eu)?\.lever\.co\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/api(?:\.eu)?\.lever\.co\\?\/v0\\?\/postings\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/jobs\.ashbyhq\.com\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/api\.ashbyhq\.com\\?\/posting-api\\?\/job-board\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/apply\.workable\.com\\?\/(?:api\\?\/v\d\\?\/(?:widget\\?\/)?accounts\\?\/)?[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/(?:jobs|careers)\.smartrecruiters\.com\\?\/[A-Za-z0-9._-]+/g,
+  /https?:\\?\/\\?\/[a-z0-9-]+\.teamtailor\.com/g,
+  /https?:\\?\/\\?\/[a-z0-9-]+\.recruitee\.com/g,
+  /https?:\\?\/\\?\/[a-z0-9-]+\.jobs\.personio\.(?:de|com)/g,
+];
+
+/** Busca un ATS en el HTML (links, iframes, scripts y su código). Devuelve el más frecuente. */
 export function atsInHtml(html: string, baseUrl: string): AtsRef | null {
   const $ = load(html);
   const counts = new Map<string, { ref: AtsRef; n: number }>();
-  $("a[href], iframe[src], script[src], link[href]").each((_, el) => {
-    const v = $(el).attr("href") ?? $(el).attr("src");
-    if (!v) return;
-    let abs: string;
-    try {
-      abs = new URL(v, baseUrl).toString();
-    } catch {
-      return;
-    }
-    const ref = atsFromUrl(abs);
+  const add = (abs: string) => {
+    const ref = atsFromUrl(abs.replace(/\\\//g, "/"));
     if (!ref) return;
     const k = `${ref.provider}:${ref.boardId.toLowerCase()}`;
     const cur = counts.get(k) ?? { ref, n: 0 };
     cur.n++;
     counts.set(k, cur);
+  };
+  $("a[href], iframe[src], script[src], link[href], form[action]").each((_, el) => {
+    const v = $(el).attr("href") ?? $(el).attr("src") ?? $(el).attr("action");
+    if (!v) return;
+    try {
+      add(new URL(v, baseUrl).toString());
+    } catch {
+      // link inválido
+    }
   });
-  // Ashby y Greenhouse embebidos por script sin link: "ashby_jid", Grnhse.Iframe.Load("slug")
-  const inline = html.match(/(?:jobs\.ashbyhq\.com|boards\.greenhouse\.io\/embed\/job_board\/js\?for=|jobs\.lever\.co)\/?([A-Za-z0-9._-]+)/);
-  if (!counts.size && inline) {
-    const ref = atsFromUrl(`https://${inline[0].replace(/^\/+/, "")}`);
-    if (ref) counts.set("inline", { ref, n: 1 });
+  for (const re of INLINE) for (const m of html.matchAll(re)) add(m[0]);
+  // Teamtailor en un dominio propio: el sitio carga sus recursos desde teamtailor-cdn.
+  if (!counts.size && /teamtailor-cdn|teamtailor\.com\/?\?utm/i.test(html)) {
+    const h = hostOf(baseUrl);
+    if (h) counts.set("tt", { ref: { provider: "teamtailor", boardId: h }, n: 1 });
   }
   return [...counts.values()].sort((a, b) => b.n - a.n)[0]?.ref ?? null;
 }
 
+/** Job ids de Greenhouse en la página (?gh_jid=123, data-gh-jid): sirven para confirmar un board candidato. */
+export function greenhouseJobIds(html: string): string[] {
+  return [...new Set([...html.matchAll(/gh_jid(?:=|["']?\s*:\s*["']?)(\d{5,})/g)].map((m) => m[1]))].slice(0, 5);
+}
+
 /** ATS que Radar todavía no lee: se informa en la nota para que la persona sepa por qué queda manual. */
 const UNSUPPORTED: [RegExp, string][] = [
-  [/teamtailor\.com|teamtailor-cdn/i, "Teamtailor"],
   [/bamboohr\.com\/(jobs|careers)/i, "BambooHR"],
   [/myworkdayjobs\.com/i, "Workday"],
   [/rippling(-ats)?\.com\/[^"']*jobs|ats\.rippling\.com/i, "Rippling"],
-  [/smartrecruiters\.com/i, "SmartRecruiters"],
-  [/apply\.workable\.com/i, "Workable"],
-  [/recruitee\.com/i, "Recruitee"],
-  [/personio\.(de|com)/i, "Personio"],
   [/jobs\.gem\.com/i, "Gem"],
+  [/icims\.com/i, "iCIMS"],
+  [/jobvite\.com/i, "Jobvite"],
 ];
 export function unsupportedAts(html: string): string | null {
   return UNSUPPORTED.find(([re]) => re.test(html))?.[1] ?? null;
@@ -92,81 +128,136 @@ const compact = (s: string) => fold(s).replace(/[^a-z0-9]/g, "");
 /** Nombre comparable: sin sufijos societarios ni genéricos ("Acme Inc", "Mistral AI", "Acme GmbH"). */
 const coreName = (s: string) => compact(fold(s).replace(/\b(inc|llc|ltd|gmbh|s\.?a\.?|srl|sas|corp|corporation|company|co|ai|hq|technologies|labs|careers|jobs)\b\.?/g, " "));
 
+const GENERIC_SUB = new Set(["www", "careers", "career", "jobs", "job", "work", "join", "apply", "empleos", "trabajos", "trabaja", "talent", "hiring", "boards", "team"]);
+
+export type Candidate = { slug: string; strong: boolean };
+
 /**
- * Board deducido del nombre o del dominio, sólo si la API pública lo confirma:
- * Greenhouse devuelve el nombre del board (tiene que coincidir con la empresa); en Lever y Ashby,
- * que no lo devuelven, el slug tiene que coincidir a la vez con el nombre y con el dominio.
+ * Boards candidatos. «Fuertes»: salen del dominio o del subdominio de la empresa (feverup.com → feverup). «Débiles»:
+ * del nombre (Fever → fever); para aceptarlos hace falta una confirmación extra (nombre del board o job id).
  */
-export async function probeBoards(companyName: string, careersUrl: string, net: NetOptions): Promise<AtsRef | null> {
-  const name = compact(companyName);
-  const core = coreName(companyName);
-  const label = (companyDomain(careersUrl) ?? "").split(".")[0];
-  if (!name) return null;
-  const candidates = [...new Set([name, label, fold(companyName).replace(/[^a-z0-9]+/g, "-")].filter((x) => /^[a-z0-9][a-z0-9-]{1,60}$/.test(x)))];
-  const quiet: NetOptions = { ...net, retries: 0, maxBytes: 2_000_000 };
-  for (const slug of candidates) {
+export function boardCandidates(companyName: string, urls: string[]): Candidate[] {
+  const out = new Map<string, boolean>();
+  for (const u of urls) {
+    const host = hostOf(u);
+    if (!host) continue;
+    const domain = companyDomain(u);
+    if (!domain) continue;
+    const label = domain.split(".")[0];
+    out.set(label, true);
+    const sub = host.replace(/^www\./, "").split(".");
+    if (sub.length > domain.split(".").length && !GENERIC_SUB.has(sub[0])) out.set(sub[0], true);
+  }
+  for (const n of [compact(companyName), coreName(companyName), fold(companyName).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")]) {
+    if (n && !out.has(n)) out.set(n, false);
+  }
+  return [...out].filter(([s]) => /^[a-z0-9][a-z0-9-]{1,60}$/.test(s)).slice(0, 5).map(([slug, strong]) => ({ slug, strong }));
+}
+
+const hasJobsPrefix = (text: string) => /"(jobs|offers|content)"\s*:\s*\[\s*\{/.test(text);
+
+/**
+ * Prueba los ATS conocidos con los candidatos y valida que respondan con vacantes, leyendo sólo el principio de la
+ * respuesta (un board grande no se baja entero para sondear). Workable sólo se usa si aparece en la página:
+ * sondear cuentas inexistentes hace que bloquee las IPs.
+ */
+export async function probeBoards(companyName: string, urls: string | string[], net: NetOptions, opts: { greenhouseJobIds?: string[] } = {}): Promise<AtsRef | null> {
+  const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+  const cands = boardCandidates(companyName, list);
+  if (!cands.length) return null;
+  const quiet: NetOptions = { ...net, retries: 0, timeoutMs: 10_000 };
+  const name = coreName(companyName);
+  const prefix = async (url: string, accept = "application/json") => {
     try {
-      const b = (await safeGetJson(`https://boards-api.greenhouse.io/v1/boards/${slug}`, quiet)) as { name?: unknown };
-      const n = typeof b?.name === "string" ? coreName(b.name) : "";
-      if (n && n === core) return { provider: "greenhouse", boardId: slug, region: "us" };
+      return await safeGetPrefix(url, 4096, { ...quiet, accept });
     } catch {
-      // no existe: seguimos
+      return null;
     }
-  }
-  if (!label || compact(label) !== name) return null;
-  try {
-    const jobs = (await safeGetJson(`https://api.ashbyhq.com/posting-api/job-board/${label}`, quiet)) as { jobs?: unknown[] };
-    if (Array.isArray(jobs?.jobs)) return { provider: "ashby", boardId: label };
-  } catch {
-    // no existe
-  }
-  for (const region of ["us", "eu"] as const) {
+  };
+
+  for (const { slug, strong } of cands) {
+    // Greenhouse: nombre del board (barato) y, si hace falta, que tenga vacantes o el job id de la página.
     try {
-      const list = await safeGetJson(`https://api${region === "eu" ? ".eu" : ""}.lever.co/v0/postings/${label}?mode=json&limit=1`, quiet);
-      if (Array.isArray(list)) return { provider: "lever", boardId: label, region };
+      const b = (await safeGetJson(`https://boards-api.greenhouse.io/v1/boards/${slug}`, { ...quiet, maxBytes: 200_000 })) as { name?: unknown };
+      if (b && typeof b.name === "string") {
+        const nameOk = coreName(b.name) === name || compact(b.name) === slug;
+        let idOk = false;
+        for (const id of opts.greenhouseJobIds ?? []) {
+          const r = await prefix(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs/${id}`);
+          if (r?.status === 200) idOk = true;
+        }
+        if (nameOk || idOk || strong) {
+          const jobs = await prefix(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`);
+          if (jobs?.status === 200 && hasJobsPrefix(jobs.text)) return { provider: "greenhouse", boardId: slug, region: /\.eu\.greenhouse\.io/.test(jobs.text) ? "eu" : "us" };
+        }
+      }
     } catch {
       // no existe
     }
+    // El resto no devuelve el nombre de la empresa: sólo candidatos fuertes, o el nombre exacto cuando no hay dominio.
+    if (!strong && list.some((u) => companyDomain(u))) continue;
+    const ashby = await prefix(`https://api.ashbyhq.com/posting-api/job-board/${slug}`);
+    if (ashby?.status === 200 && hasJobsPrefix(ashby.text)) return { provider: "ashby", boardId: slug };
+    for (const region of ["us", "eu"] as const) {
+      const lever = await prefix(`https://api${region === "eu" ? ".eu" : ""}.lever.co/v0/postings/${slug}?mode=json&limit=1`);
+      if (lever?.status === 200 && /^\s*\[\s*\{/.test(lever.text)) return { provider: "lever", boardId: slug, region };
+    }
+    const sr = await prefix(`https://api.smartrecruiters.com/v1/companies/${slug}/postings?limit=1`);
+    if (sr?.status === 200 && hasJobsPrefix(sr.text)) return { provider: "smartrecruiters", boardId: slug };
+    const rc = await prefix(`https://${slug}.recruitee.com/api/offers/`);
+    if (rc?.status === 200 && hasJobsPrefix(rc.text)) return { provider: "recruitee", boardId: slug };
+    const tt = await prefix(`https://${slug}.teamtailor.com/jobs.rss?per_page=1`, "application/rss+xml");
+    if (tt?.status === 200 && /<item>/i.test(tt.text)) return { provider: "teamtailor", boardId: `${slug}.teamtailor.com` };
+    const ps = await prefix(`https://${slug}.jobs.personio.de/xml`, "application/xml");
+    if (ps?.status === 200 && /<position>/i.test(ps.text)) return { provider: "personio", boardId: slug };
   }
   return null;
 }
 
 export type Resolution = Pick<CompanySource, "provider" | "externalBoardId" | "region" | "resolvedUrl" | "status" | "statusNote"> & { attempts: number };
 
-export async function resolveSource(careersUrl: string, net: NetOptions = {}, opts: { companyName?: string } = {}): Promise<Resolution> {
+const found = (ref: AtsRef, resolvedUrl: string | null, note: string, attempts: number): Resolution => ({ provider: ref.provider, externalBoardId: ref.boardId, region: ref.region, resolvedUrl, status: "pending", statusNote: note, attempts });
+
+export async function resolveSource(careersUrl: string, net: NetOptions = {}, opts: { companyName?: string; companyDomain?: string | null } = {}): Promise<Resolution> {
   let attempts = 0;
   const counted: NetOptions = { ...net, onAttempt: () => { attempts++; net.onAttempt?.(); } };
   const direct = atsFromUrl(careersUrl);
-  if (direct) return { provider: direct.provider, externalBoardId: direct.boardId, region: direct.region, resolvedUrl: careersUrl, status: "pending", statusNote: "ATS detectado en el link", attempts };
+  if (direct) return found(direct, careersUrl, "ATS detectado en el link", attempts);
 
-  // robots.txt antes de leer la página de la empresa.
+  const urls = [careersUrl, ...(opts.companyDomain ? [`https://${opts.companyDomain}`] : [])];
+  const probe = async (ids: string[] = []) => (opts.companyName ? probeBoards(opts.companyName, urls, counted, { greenhouseJobIds: ids }) : null);
+
+  // robots.txt antes de leer la página de la empresa. Aunque no se pueda leer, se prueban los ATS públicos.
+  let pageError: unknown = null;
+  let page: Awaited<ReturnType<typeof safeGet>> | null = null;
   try {
     await assertSafeUrl(careersUrl, net.resolve);
-    if (!(await robotsAllowed(careersUrl, counted))) return { provider: "careers", externalBoardId: null, resolvedUrl: null, status: "manual", statusNote: "robots.txt no permite leer la página", attempts };
+    if (!(await robotsAllowed(careersUrl, counted))) pageError = new NetError("robots.txt no permite leer la página", "blocked");
+    else page = await safeGet(careersUrl, { ...counted, accept: "text/html", maxBytes: 5 * 1024 * 1024, timeoutMs: 20_000, retries: 1 });
   } catch (err) {
-    const blocked = err instanceof NetError && err.kind === "blocked";
-    return { provider: "careers", externalBoardId: null, resolvedUrl: null, status: blocked ? "manual" : "error", statusNote: sanitizeError(err), attempts };
+    pageError = err;
   }
-  let page;
-  try {
-    page = await safeGet(careersUrl, { ...counted, accept: "text/html", maxBytes: 3 * 1024 * 1024, retries: 1 });
-  } catch (err) {
-    const blocked = err instanceof NetError && err.kind === "blocked";
-    return { provider: "careers", externalBoardId: null, resolvedUrl: null, status: blocked ? "manual" : "error", statusNote: sanitizeError(err), attempts };
-  }
-  const viaRedirect = atsFromUrl(page.url);
-  const found = viaRedirect ?? atsInHtml(page.text, page.url);
-  if (found) return { provider: found.provider, externalBoardId: found.boardId, region: found.region, resolvedUrl: page.url, status: "pending", statusNote: viaRedirect ? "ATS detectado por redirección" : "ATS detectado en la página", attempts };
 
-  const jobs = parseJsonLdJobs(page.text, page.url);
-  if (jobs.length) {
-    return { provider: "jsonld", externalBoardId: null, resolvedUrl: page.url, status: "pending", statusNote: "La página publica JobPosting (JSON-LD)", attempts };
+  if (page) {
+    const viaRedirect = atsFromUrl(page.url);
+    if (viaRedirect) return found(viaRedirect, page.url, "ATS detectado por redirección", attempts);
+    const inHtml = atsInHtml(page.text, page.url);
+    if (inHtml) return found(inHtml, page.url, "ATS detectado en la página", attempts);
+    const ids = greenhouseJobIds(page.text);
+    const probed = await probe(ids);
+    if (probed) return found(probed, page.url, ids.length ? "Board de Greenhouse confirmado por los avisos de la página" : "Board encontrado probando los ATS y confirmado por su API", attempts);
+    if (parseJsonLdJobs(page.text, page.url).length) return { provider: "jsonld", externalBoardId: null, resolvedUrl: page.url, status: "pending", statusNote: "La página publica JobPosting (JSON-LD)", attempts };
+    const other = unsupportedAts(page.text);
+    return { provider: "careers", externalBoardId: null, resolvedUrl: page.url, status: "manual", statusNote: other ? `Usa ${other}, que Radar todavía no lee. Si conocés otro link de empleos, agregalo.` : "No encontramos un ATS público ni avisos en la página. Si conocés el link de Greenhouse, Lever, Ashby u otro ATS, agregalo.", attempts };
   }
-  if (opts.companyName) {
-    const probed = await probeBoards(opts.companyName, page.url, counted);
-    if (probed) return { provider: probed.provider, externalBoardId: probed.boardId, region: probed.region, resolvedUrl: page.url, status: "pending", statusNote: "Board deducido del nombre y confirmado por la API pública", attempts };
-  }
-  const other = unsupportedAts(page.text);
-  const note = other ? `Usa ${other}, que Radar todavía no lee: revisión manual` : "Sin ATS público ni JobPosting en la página: revisión manual";
-  return { provider: "careers", externalBoardId: null, resolvedUrl: page.url, status: "manual", statusNote: note, attempts };
+
+  const probed = await probe();
+  if (probed) return found(probed, null, "Board encontrado probando los ATS y confirmado por su API", attempts);
+  const blocked = pageError instanceof NetError && pageError.kind === "blocked";
+  return { provider: "careers", externalBoardId: null, resolvedUrl: null, status: blocked ? "manual" : "error", statusNote: pageError ? explainError(pageError) : sanitizeError(pageError), attempts };
+}
+
+/** Rutas típicas de empleos de un dominio, en orden. */
+export function careersPaths(domain: string): string[] {
+  return [`https://${domain}/careers`, `https://${domain}/careers/search`, `https://${domain}/jobs`, `https://careers.${domain}`, `https://jobs.${domain}`];
 }

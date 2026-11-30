@@ -19,7 +19,7 @@ export function defaultSettings(timezone = "America/Argentina/Buenos_Aires"): Ra
   };
 }
 
-export const DEFAULT_ELIGIBILITY = { authorizedCountries: [] as string[], relocation: "a_conversar" as const, remote: "cualquiera" as const, minMonthlyUsd: null };
+export const DEFAULT_ELIGIBILITY = { authorizedCountries: [] as string[], relocation: "a_conversar" as const, remote: "cualquiera" as const, minMonthlyUsd: null, homeCountry: null as string | null };
 
 /** Países que se pueden declarar (y "EU" = cualquier país de la Unión Europea). */
 export const COUNTRY_OPTIONS: [string, string][] = [
@@ -67,6 +67,7 @@ export const settingsInput = z
         relocation: z.enum(["si", "no", "a_conversar"]),
         remote: z.enum(["solo_remoto", "remoto_o_hibrido", "cualquiera"]),
         minMonthlyUsd: z.number().int().min(0).max(1_000_000).nullable(),
+        homeCountry: z.string().regex(/^[A-Z]{2}$/).refine((x) => COUNTRY_OPTIONS.some(([c]) => c === x) && x !== "EU", "País no admitido.").nullable().optional(),
       })
       .default({ ...DEFAULT_ELIGIBILITY }),
   })

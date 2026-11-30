@@ -42,7 +42,7 @@ export type Company = {
 };
 
 /** careers = página propia sin ATS reconocido (todavía sin resolver); jsonld = la página publica JobPosting. */
-export type SourceProvider = "greenhouse" | "lever" | "ashby" | "jsonld" | "careers";
+export type SourceProvider = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "jsonld" | "careers";
 /**
  * pending: registrada, sin revisar. success: snapshot completo con vacantes. verified_empty: completo y sin vacantes.
  * partial: se leyó, pero incompleto o sospechoso (nunca cierra vacantes). error: falló la última vez. manual: no se puede leer sola.
@@ -124,6 +124,8 @@ export type RadarEligibilityPrefs = {
   authorizedCountries: string[];
   relocation: "si" | "no" | "a_conversar";
   remote: "solo_remoto" | "remoto_o_hibrido" | "cualquiera";
+  /** País donde vive (ISO-2), declarado. null = no lo dijo (se usa el país de Match si lo cargó). */
+  homeCountry?: string | null;
   /** Mínimo bruto mensual en USD; null = no lo declaró. */
   minMonthlyUsd: number | null;
 };

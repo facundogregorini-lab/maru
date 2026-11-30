@@ -1,0 +1,69 @@
+{
+ "absolute_url": "https://boards.greenhouse.io/spacex/jobs/8643277002?gh_jid=8643277002",
+ "data_compliance": [
+  {
+   "type": "gdpr",
+   "requires_consent": false,
+   "requires_processing_consent": false,
+   "requires_retention_consent": false,
+   "retention_period": null,
+   "demographic_data_consent_applies": false
+  }
+ ],
+ "education": "education_required",
+ "internal_job_id": 6451875002,
+ "location": {
+  "name": "Hawthorne, CA"
+ },
+ "metadata": [
+  {
+   "id": 4010460002,
+   "name": "Employment Type",
+   "value": "Regular",
+   "value_type": "single_select"
+  },
+  {
+   "id": 4026103002,
+   "name": "Discipline",
+   "value": "Corporate - Finance & Accounting",
+   "value_type": "single_select"
+  },
+  {
+   "id": 28070425002,
+   "name": "Program",
+   "value": [
+    "Corporate"
+   ],
+   "value_type": "multi_select"
+  }
+ ],
+ "id": 8643277002,
+ "updated_at": "2026-11-25T17:55:59-05:00",
+ "requisition_id": "6451875002",
+ "title": "Accountant",
+ "company_name": "SpaceX",
+ "first_published": "2026-07-21T19:49:28-04:00",
+ "language": "en",
+ "application_deadline": null,
+ "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;SpaceX was founded under the belief that a future where humanity is out exploring the stars is fundamentally more exciting than one where we are not. Today SpaceX is actively developing the technologies to make this possible, with the ultimate goal of&amp;nbsp;enabling human life on Mars.&lt;/p&gt;&lt;/div&gt;&lt;div&gt;\n&lt;p class=&quot;x_MsoNormal&quot;&gt;&lt;strong&gt;&lt;span data-olk-copy-source=&quot;MessageBody&quot;&gt;ACCOUNTANT&lt;/span&gt;&lt;/strong&gt;&lt;/p&gt;\n&lt;/div&gt;\n&lt;div&gt;\n&lt;p&gt;We are seeking detail-oriented, high-performing Accountants to join our Finance organization. Accountants will play a critical role in maintaining accurate financial records, supporting month-end close, variance analysis, reconciliations, and process improvements that enable SpaceX’s ambitious mission.&lt;/p&gt;\n&lt;p&gt;The ideal candidate excels in a dynamic, high-growth environment, while contributing to process improvements and collaborating effectively with team members.&lt;/p&gt;\n&lt;/div&gt;\n&lt;div&gt;\n&lt;p class=&quot;x_MsoNormal&quot;&gt;&lt;strong&gt;RESPONSIBILITIES:&lt;/strong&gt;&lt;/p&gt;\n&lt;/div&gt;\n&lt;ul&gt;\n&lt;li&gt;Perform month-end, quarter-end, and year-end close activities, including journal entries, account reconciliations, and variance analysis&lt;/li&gt;\n&lt;li&gt;Support inventory, fixed assets, cost accounting, or other specialized areas as assigned&lt;/li&gt;\n&lt;li&gt;Prepare monthly, q",
+ "departments": [
+  {
+   "id": 4093729002,
+   "name": "Finance",
+   "child_ids": [],
+   "parent_id": null
+  }
+ ],
+ "offices": [
+  {
+   "id": 4000990002,
+   "name": "Hawthorne, CA",
+   "location": "Hawthorne, CA, United States",
+   "child_ids": [],
+   "parent_id": 4143116002
+  }
+ ],
+ "ai_disclaimer": null,
+ "include_ai_disclaimer": null,
+ "ai_opt_out_request_url": null
+}
