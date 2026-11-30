@@ -311,7 +311,7 @@ export async function readSettings(uid: string): Promise<RadarSettings> {
 
 /* ---------- Vacantes detectadas ---------- */
 
-const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, workable: 0, smartrecruiters: 0, teamtailor: 0, recruitee: 0, personio: 0, jsonld: 1, careers: 2 };
+const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, workable: 0, smartrecruiters: 0, teamtailor: 0, recruitee: 0, personio: 0, bamboohr: 0, jsonld: 1, careers: 2 };
 
 /**
  * Duplicados entre fuentes de una misma empresa: misma URL canónica = misma vacante (gana la del ATS).
@@ -421,6 +421,40 @@ export async function reviewNow(uid: string, companyId: string, opts: { reresolv
   }
   if (!sources.length) throw new RadarError("No encontramos su página de empleos. Agregá el link de Careers en la ficha o tocá «Completar ficha».", "NO_SOURCE", 409);
   return runMonitoring({ companyIds: [companyId], trigger: "manual", budgetMs: 45_000, reresolve: opts.reresolve });
+}
+
+/**
+ * Para el worker: a las empresas sin una fuente que se pueda leer les busca una (ATS o página de empleos) y completa
+ * la región desde la sede. Devuelve qué encontró en cada una.
+ */
+export async function discoverMissing(companyIds: string[]): Promise<{ companyId: string; provider: string | null; status: string | null }[]> {
+  const repos = radarRepos();
+  const [companies, byCompany] = await Promise.all([repos.companies.getMany(companyIds), repos.sources.forCompanies(companyIds)]);
+  const { discoverSource } = await import("./enrich");
+  const { regionFrom } = await import("./sources/facts");
+  const out: { companyId: string; provider: string | null; status: string | null }[] = [];
+  const queue = companies.filter((c): c is Company => !!c);
+  const work = async () => {
+    for (let c = queue.shift(); c; c = queue.shift()) {
+      const sources = byCompany[c.id] ?? [];
+      if (!c.region && c.headquarters) {
+        const region = regionFrom(c.headquarters, []);
+        if (region) await repos.companies.saveMany([{ ...c, region, estimated: c.estimated?.includes("headquarters") ? [...new Set([...(c.estimated ?? []), "region"])] : c.estimated, updatedAt: nowIso() }]);
+      }
+      if (sources.some((x) => x.status !== "manual" && x.status !== "error")) continue;
+      try {
+        const found = await discoverSource(c, radarNet());
+        if (found && !sources.some((x) => x.provider === found.provider && x.externalBoardId === found.externalBoardId && x.careersUrl === found.careersUrl)) {
+          await repos.sources.saveMany({ [c.id]: [...sources.filter((x) => x.id !== found.id), found] });
+        }
+        out.push({ companyId: c.id, provider: found?.provider ?? null, status: found?.status ?? null });
+      } catch {
+        out.push({ companyId: c.id, provider: null, status: "error" });
+      }
+    }
+  };
+  await Promise.all([work(), work(), work()]);
+  return out;
 }
 
 /** Agrega una página de Careers a una empresa seguida (la fuente queda pendiente). */

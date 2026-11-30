@@ -14,7 +14,7 @@ import { NetError, assertSafeUrl, explainError, safeGet, safeGetJson, safeGetPre
  * 4. si no hay ATS y robots lo permite, JSON-LD JobPosting; 5. si nada, `manual`.
  */
 
-export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio">;
+export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr">;
 export type AtsRef = { provider: AtsProvider; boardId: string; region?: "us" | "eu" };
 
 const BAD_SLUGS = new Set(["embed", "jobs", "job_board", "v1", "v3", "api", "posting-api", "careers", "js", "www", "apply", "j", "widget", "accounts", "postings", "job-board", "static", "assets", "cdn"]);
@@ -58,6 +58,8 @@ export function atsFromUrl(raw: string): AtsRef | null {
   if (rc && okSlug(rc[1])) return { provider: "recruitee", boardId: rc[1] };
   const ps = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(de|com)$/);
   if (ps && okSlug(ps[1])) return { provider: "personio", boardId: ps[1] };
+  const bb = host.match(/^([a-z0-9-]+)\.bamboohr\.com$/);
+  if (bb && okSlug(bb[1]) && bb[1] !== "www" && bb[1] !== "api") return { provider: "bamboohr", boardId: bb[1] };
   return null;
 }
 
@@ -74,6 +76,7 @@ const INLINE: RegExp[] = [
   /https?:\\?\/\\?\/[a-z0-9-]+\.teamtailor\.com/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.recruitee\.com/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.jobs\.personio\.(?:de|com)/g,
+  /https?:\\?\/\\?\/[a-z0-9-]+\.bamboohr\.com/g,
 ];
 
 /** Busca un ATS en el HTML (links, iframes, scripts y su código). Devuelve el más frecuente. */
@@ -113,7 +116,6 @@ export function greenhouseJobIds(html: string): string[] {
 
 /** ATS que Radar todavía no lee: se informa en la nota para que la persona sepa por qué queda manual. */
 const UNSUPPORTED: [RegExp, string][] = [
-  [/bamboohr\.com\/(jobs|careers)/i, "BambooHR"],
   [/myworkdayjobs\.com/i, "Workday"],
   [/rippling(-ats)?\.com\/[^"']*jobs|ats\.rippling\.com/i, "Rippling"],
   [/jobs\.gem\.com/i, "Gem"],
@@ -194,8 +196,10 @@ export async function probeBoards(companyName: string, urls: string | string[], 
     } catch {
       // no existe
     }
-    // El resto no devuelve el nombre de la empresa: sólo candidatos fuertes, o el nombre exacto cuando no hay dominio.
+    // El resto no devuelve el nombre de la empresa: el board tiene que llamarse como la empresa entera
+    // (innova.space → «innova» es otra empresa en Personio; openai.com → «openai» sí).
     if (!strong && list.some((u) => companyDomain(u))) continue;
+    if (slug !== compact(companyName) && slug !== coreName(companyName)) continue;
     const ashby = await prefix(`https://api.ashbyhq.com/posting-api/job-board/${slug}`);
     if (ashby?.status === 200 && hasJobsPrefix(ashby.text)) return { provider: "ashby", boardId: slug };
     for (const region of ["us", "eu"] as const) {
@@ -210,6 +214,8 @@ export async function probeBoards(companyName: string, urls: string | string[], 
     if (tt?.status === 200 && /<item>/i.test(tt.text)) return { provider: "teamtailor", boardId: `${slug}.teamtailor.com` };
     const ps = await prefix(`https://${slug}.jobs.personio.de/xml`, "application/xml");
     if (ps?.status === 200 && /<position>/i.test(ps.text)) return { provider: "personio", boardId: slug };
+    const bb = await prefix(`https://${slug}.bamboohr.com/careers/list`);
+    if (bb?.status === 200 && /"result"\s*:\s*\[\s*\{/.test(bb.text)) return { provider: "bamboohr", boardId: slug };
   }
   return null;
 }

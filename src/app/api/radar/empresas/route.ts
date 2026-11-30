@@ -8,7 +8,7 @@ import type { Priority } from "@/lib/radar/types";
  */
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 export const GET = radarRoute(async ({ uid }) => json(await listTargets(uid)));
