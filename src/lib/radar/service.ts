@@ -3,7 +3,7 @@ import { analyze, planImport, type ImportPlan, type MappingOverrides } from "./i
 import { radarRepos } from "./repo";
 import { withDefaults } from "./settings";
 import type { Sheet } from "./tabular";
-import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SourceProvider, type TargetCompany, type TargetView } from "./types";
+import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceProvider, type TargetCompany, type TargetView } from "./types";
 import { radarNet, runMonitoring } from "./sources/worker";
 import { actionPriority } from "./match/score";
 
@@ -29,7 +29,7 @@ export function sortTargets(views: TargetView[]): TargetView[] {
 
 export type Summary = { p1: number; p2: number; p3: number; unclassified: number; archived: number; total: number; sourcesWithError: number; sourcesPending: number; pilotJobs: number };
 
-export async function listTargets(uid: string): Promise<{ items: TargetView[]; summary: Summary; lastImport: ImportRun | null }> {
+export async function listTargets(uid: string): Promise<{ items: TargetView[]; summary: Summary; lastImport: ImportRun | null; sectors: SectorPrefs }> {
   const repos = radarRepos();
   const [doc, pilot, imports] = await Promise.all([repos.targets.read(uid), repos.pilot.list(uid), repos.imports.list(uid)]);
   const ids = Object.keys(doc.items);
@@ -51,7 +51,7 @@ export async function listTargets(uid: string): Promise<{ items: TargetView[]; s
     sourcesPending: active.filter((v) => !v.sources.length || v.sources.every((s) => s.status === "pending")).length,
     pilotJobs: pilot.length,
   };
-  return { items: sortTargets(items), summary, lastImport: imports[0] ?? null };
+  return { items: sortTargets(items), summary, lastImport: imports[0] ?? null, sectors: doc.sectors ?? { custom: [], hidden: [] } };
 }
 
 const nowIso = () => new Date().toISOString();
@@ -68,7 +68,7 @@ export type CreateCompanyInput = { name: string; domain?: string; careersUrl?: s
 const cleanText = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Sigue una empresa del catálogo o crea una nueva (identidad por dominio o provisoria). Idempotente. */
-export async function follow(uid: string, input: { companyId?: string; create?: CreateCompanyInput; priority?: Priority | null }): Promise<TargetView> {
+export async function follow(uid: string, input: { companyId?: string; create?: CreateCompanyInput; priority?: Priority | null; tags?: string[] }): Promise<TargetView> {
   const repos = radarRepos();
   let company: Company | null = null;
   let source: CompanySource | null = null;
@@ -140,11 +140,47 @@ export async function follow(uid: string, input: { companyId?: string; create?: 
     const t = prev
       ? { ...prev, status: "activa" as const, priority: priority ?? prev.priority, updatedAt: nowIso() }
       : newTarget(c.id, priority, nextPosition(doc.items), input.companyId ? "catalogo" : "manual");
+    // Sector elegido al explorar: queda como etiqueta propia y vuelve a mostrarse si estaba oculto.
+    const tags = (input.tags ?? []).map((x) => cleanText(x, 40)).filter(Boolean).slice(0, 5);
+    for (const tag of tags) if (!t.tags.some((x) => fold(x) === fold(tag))) t.tags = [...t.tags, tag];
+    if (tags.length && doc.sectors) doc.sectors.hidden = doc.sectors.hidden.filter((h) => !tags.some((x) => fold(x) === fold(h)));
     doc.items[c.id] = t;
     return { doc, result: t };
   });
   const sources = (await repos.sources.forCompanies([c.id]))[c.id] ?? [];
   return { target: target!, company: c, sources };
+}
+
+/** Crea un sector propio (aparece como filtro aunque todavía no tenga empresas). */
+export async function addSector(uid: string, raw: string): Promise<SectorPrefs> {
+  const name = cleanText(raw, 40);
+  if (name.length < 2) throw new RadarError("Escribí el nombre del sector.", "BAD_REQUEST");
+  const out = await radarRepos().targets.update(uid, (doc) => {
+    const sectors = doc.sectors ?? { custom: [], hidden: [] };
+    sectors.hidden = sectors.hidden.filter((h) => fold(h) !== fold(name));
+    if (!sectors.custom.some((x) => fold(x) === fold(name))) {
+      if (sectors.custom.length >= 30) throw new RadarError("Podés crear hasta 30 sectores.", "BAD_REQUEST");
+      sectors.custom = [...sectors.custom, name];
+    }
+    doc.sectors = sectors;
+    return { doc, result: sectors };
+  });
+  return out!;
+}
+
+/** Quita un sector de los filtros y de las etiquetas propias. Las empresas siguen en la lista. */
+export async function removeSector(uid: string, raw: string): Promise<SectorPrefs> {
+  const name = cleanText(raw, 40);
+  if (!name) throw new RadarError("Falta el sector.", "BAD_REQUEST");
+  const out = await radarRepos().targets.update(uid, (doc) => {
+    const sectors = doc.sectors ?? { custom: [], hidden: [] };
+    sectors.custom = sectors.custom.filter((x) => fold(x) !== fold(name));
+    if (!sectors.hidden.some((x) => fold(x) === fold(name))) sectors.hidden = [...sectors.hidden, name].slice(-100);
+    for (const t of Object.values(doc.items)) t.tags = t.tags.filter((x) => fold(x) !== fold(name));
+    doc.sectors = sectors;
+    return { doc, result: sectors };
+  });
+  return out!;
 }
 
 export type TargetPatch = { priority?: Priority | null; notes?: string; status?: "activa" | "archivada" };

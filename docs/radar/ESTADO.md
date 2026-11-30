@@ -2,6 +2,11 @@
 
 Traspaso entre sesiones. Lo actualiza cada sesión al terminar.
 
+## 30/11/2026: sectores editables y exploración con IA
+
+- Chips de sector con «×» (oculta el sector y borra la etiqueta propia; no deja de seguir empresas) y «+ Sector». `TargetsDoc.sectors = { custom, hidden }`; `filterOptions(items, sectors)`.
+- «Explorar empresas nuevas» debajo de la lista, con dictado: `POST /api/radar/empresas/explorar {sector, prompt}` → empresas reales no seguidas, con motivo (prosa declarada para la revisión editorial). Agregar usa `POST /api/radar/empresas` con `tags: [sector]` y `verify: true`, de a dos por vez.
+
 ## 30/11/2026: fuentes grandes y sondeo de ATS
 
 - **Causas reales:** el board Ashby de OpenAI pesa 14,6 MB (tope anterior 5 MB); SpaceX con `content=true` pesa 33,8 MB; `openai.com/careers` no enlaza el ATS (sí `/careers/search`); Fever usa un front propio sobre Greenhouse EU (board `feverup`, sin señales en el HTML); `boards-api.eu.greenhouse.io` no existe: la API de EE. UU. sirve también los boards EU.
