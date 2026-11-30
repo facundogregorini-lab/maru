@@ -6,6 +6,9 @@ import type { Sheet } from "./tabular";
 import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceProvider, type TargetCompany, type TargetView } from "./types";
 import { radarNet, runMonitoring } from "./sources/worker";
 import { actionPriority } from "./match/score";
+import { EMPTY_PREFS, homeCountryOf } from "./match/engine";
+import { triageAll, type Triage, type TriageSummary } from "./match/triage";
+import type { MatchPrefs, MatchProfile } from "../match/types";
 
 /** Operaciones de Radar. Reciben siempre el `userId` derivado de la sesión verificada. */
 
@@ -359,11 +362,15 @@ export type DetectedJob = JobOpening & {
   industries: string[];
   match: RadarMatch | null;
   action: { value: number; band: "alta" | "media" | "baja"; why: string[] } | null;
+  /** Primer corte (sin IA). null si todavía no hay CV en Match. */
+  triage: Triage | null;
 };
 
 /** Oportunidades: vacantes abiertas detectadas en las empresas que sigue la persona (sin score todavía). */
-export async function detectedOpportunities(uid: string): Promise<{
+export async function detectedOpportunities(uid: string, source: { profile: MatchProfile | null; prefs: MatchPrefs | null } = { profile: null, prefs: null }): Promise<{
   jobs: DetectedJob[];
+  /** Resumen del primer corte; null sin CV en Match. */
+  triage: TriageSummary | null;
   pilot: PilotJob[];
   companies: { total: number; checked: number; lastSuccessAt: string | null };
   /** Cerradas en los últimos 30 días (para avisar si estaban en Seguimiento). */
@@ -379,17 +386,20 @@ export async function detectedOpportunities(uid: string): Promise<{
   const names = new Map(companies.filter(Boolean).map((c) => [c!.id, c!]));
   const prio = new Map(active.map((t) => [t.companyId, t.priority]));
   const checked = ids.filter((id) => (byCompany[id] ?? []).some((s) => s.lastSuccessAt)).length;
+  const open = jobs.filter((j) => j.status === "open");
+  const kept = new Set([...matches.values()].filter((m) => m.disposition === "kept").map((m) => m.jobId));
+  const cut = source.profile ? triageAll(open, { profile: source.profile, prefs: source.prefs ?? EMPTY_PREFS, settings, homeCountry: homeCountryOf(settings, source.prefs) }, (c) => prio.get(c) ?? null, { kept }) : null;
   const last = Object.values(byCompany).flat().map((s) => s.lastSuccessAt).filter(Boolean).sort().pop() ?? null;
   return {
-    jobs: jobs
-      .filter((j) => j.status === "open")
+    triage: cut?.summary ?? null,
+    jobs: open
       .map((j) => {
         const priority = prio.get(j.companyId) ?? null;
         const m = matches.get(j.id) ?? null;
         // Un resultado sin score (sólo una marca de descarte) no se muestra como evaluado.
         const match = m && m.scoringVersion ? { ...m, rejected: m.rejected ?? null } : m ? { ...m, score: null } : null;
         const action = match && match.score !== null ? actionPriority(match, { priority, publishedAt: j.publishedAt, firstSeenAt: j.firstSeenAt, open: true, interestWeight: settings.weights.interes }) : null;
-        return { ...j, companyName: names.get(j.companyId)?.name ?? "", priority, industries: names.get(j.companyId)?.industries ?? [], match, action };
+        return { ...j, companyName: names.get(j.companyId)?.name ?? "", priority, industries: names.get(j.companyId)?.industries ?? [], match, action, triage: cut?.byId.get(j.id) ?? null };
       })
       .sort((a, b) => (b.action?.value ?? -1) - (a.action?.value ?? -1) || priorityRank(a.priority) - priorityRank(b.priority) || byRecent(a, b)),
     pilot,

@@ -52,9 +52,9 @@ const REGIONS: [RegExp, Region][] = [
   [/\b(apac|asia|asean|sea|southeast asia)\b/, "APAC"],
   [/\b(north america|norteamerica)\b/, "NA"],
 ];
-type Region = "GLOBAL" | "EMEA" | "EU" | "LATAM" | "AMERICAS" | "APAC" | "NA";
+export type Region = "GLOBAL" | "EMEA" | "EU" | "LATAM" | "AMERICAS" | "APAC" | "NA";
 const LATAM = ["AR", "BR", "CL", "UY", "CO", "MX", "PE", "PY", "BO", "EC", "VE", "CR", "PA", "GT"];
-const REGION_COUNTRIES: Record<Exclude<Region, "GLOBAL">, string[]> = {
+export const REGION_COUNTRIES: Record<Exclude<Region, "GLOBAL">, string[]> = {
   EMEA: [...EU, "GB", "CH", "NO", "IL", "AE"],
   EU,
   LATAM,
@@ -132,7 +132,7 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
   const home = prefs.homeCountry ?? null;
   const atHome = !!home && (required.includes(home) || (home === "EU" && required.some((c) => EU.includes(c))));
   const authorized = required.some((c) => covers(declared, c));
-  const homeName = home ? (NAMES[home] ?? home) : "";
+  const homeName = home ? (COUNTRY_NAMES_ES[home] ?? home) : "";
   const mode = remote ? "Remoto" : hybrid ? "Híbrido" : onsite ? "Presencial" : "Con oficina";
 
   if (authReq.length && !authReq.some((c) => covers(declared, c))) {
@@ -185,9 +185,9 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
   return out("needs_verification", 40);
 }
 
-const NAMES: Record<string, string> = { US: "Estados Unidos", CA: "Canadá", GB: "Reino Unido", IE: "Irlanda", FR: "Francia", DE: "Alemania", ES: "España", PT: "Portugal", NL: "Países Bajos", IT: "Italia", CH: "Suiza", SE: "Suecia", PL: "Polonia", FI: "Finlandia", DK: "Dinamarca", AR: "Argentina", BR: "Brasil", CL: "Chile", UY: "Uruguay", CO: "Colombia", MX: "México", PE: "Perú", IN: "India", SG: "Singapur", JP: "Japón", AU: "Australia", KR: "Corea", IL: "Israel", AE: "Emiratos Árabes", EU: "la Unión Europea" };
+export const COUNTRY_NAMES_ES: Record<string, string> = { US: "Estados Unidos", CA: "Canadá", GB: "Reino Unido", IE: "Irlanda", FR: "Francia", DE: "Alemania", ES: "España", PT: "Portugal", NL: "Países Bajos", IT: "Italia", CH: "Suiza", SE: "Suecia", PL: "Polonia", FI: "Finlandia", DK: "Dinamarca", AR: "Argentina", BR: "Brasil", CL: "Chile", UY: "Uruguay", CO: "Colombia", MX: "México", PE: "Perú", IN: "India", SG: "Singapur", JP: "Japón", AU: "Australia", KR: "Corea", IL: "Israel", AE: "Emiratos Árabes", EU: "la Unión Europea" };
 function listCountries(cs: string[]): string {
   const uniq = [...new Set(cs)];
-  if (uniq.length > 4) return uniq.every((c) => EU.includes(c)) ? "la Unión Europea" : `${uniq.slice(0, 3).map((c) => NAMES[c] ?? c).join(", ")} y otros`;
-  return uniq.map((c) => NAMES[c] ?? c).join(", ");
+  if (uniq.length > 4) return uniq.every((c) => EU.includes(c)) ? "la Unión Europea" : `${uniq.slice(0, 3).map((c) => COUNTRY_NAMES_ES[c] ?? c).join(", ")} y otros`;
+  return uniq.map((c) => COUNTRY_NAMES_ES[c] ?? c).join(", ");
 }

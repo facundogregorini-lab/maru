@@ -7,6 +7,7 @@ import { requestLogin } from "@/lib/loginRequest";
 import { fold } from "@/lib/radar/identity";
 import { ELIGIBILITY_LABEL } from "@/lib/radar/match/score";
 import { trackInputFor, trackedFor } from "@/lib/radar/tracking";
+import type { TriageCode, TriageSummary } from "@/lib/radar/match/triage";
 import type { PilotJob } from "@/lib/radar/types";
 import { STATUSES, TRACKER_EVENT, listTracked, upsertTracked, type TrackItem } from "@/lib/tracker";
 import { scoreBand, trackRadar } from "@/lib/radar/analytics";
@@ -18,11 +19,12 @@ import { EmptyState, Monogram, Notice, PriorityPill, Skeleton, Stat, Tag, btnDar
 
 type Data = {
   jobs: DetectedJob[];
+  triage: TriageSummary | null;
   pilot: PilotJob[];
   companies: { total: number; checked: number; lastSuccessAt: string | null };
   recentlyClosed: { id: string; title: string; companyName: string; url: string; closedAt: string | null }[];
 };
-type EvalResult = { total: number; unchanged: number; rules: number; ia: number; failed: number; pendingIa: number; staleKept: number; quotaLeft: number | null };
+type EvalResult = { total: number; unchanged: number; rules: number; ia: number; failed: number; pendingIa: number; staleKept: number; quotaLeft: number | null; outside?: number };
 
 const LAST_VISIT = "maru:radar:ultima-visita";
 const safeGet = (k: string) => {
@@ -33,8 +35,12 @@ const safeGet = (k: string) => {
   }
 };
 
-type Filters = { view: "todas" | "nuevas"; industry: string; priority: string; q: string; remote: boolean; minScore: number; state: "activas" | "por_verificar" | "bloqueadas" | "no_encajan" | "guardadas" | "descartadas" | "sin_evaluar"; sort: "accion" | "match" | "novedad" };
-const DEFAULT: Filters = { view: "todas", industry: "Todas", priority: "Todas", q: "", remote: false, minScore: 0, state: "activas", sort: "accion" };
+type State = "relevantes" | "todas_abiertas" | "corte_verificar" | "corte_descartadas" | "activas" | "por_verificar" | "bloqueadas" | "no_encajan" | "guardadas" | "descartadas" | "sin_evaluar";
+type Filters = { view: "todas" | "nuevas"; industry: string; priority: string; q: string; remote: boolean; minScore: number; state: State; cut: TriageCode | ""; sort: "accion" | "match" | "novedad" };
+const DEFAULT: Filters = { view: "todas", industry: "Todas", priority: "Todas", q: "", remote: false, minScore: 0, state: "relevantes", cut: "", sort: "accion" };
+
+const CUT_LABEL: Record<TriageCode, string> = { ubicacion: "por ubicación", remoto_otro_pais: "remotas de otro país", area: "por área", nivel: "por nivel", generico: "genéricas" };
+const n = (x: number) => x.toLocaleString("es-AR");
 
 /** Oportunidades: vacantes reales de las empresas que seguís, con su match, gates y prioridad de acción. */
 export default function OpportunitiesView() {
@@ -82,6 +88,11 @@ export default function OpportunitiesView() {
     };
   }, []);
 
+  // Sin CV en Match no hay primer corte: se muestra como antes.
+  useEffect(() => {
+    if (data && !data.triage && (f.state === "relevantes" || f.state.startsWith("corte_"))) setF((x) => ({ ...x, state: "activas", cut: "" }));
+  }, [data, f.state]);
+
   const isNew = useCallback((j: DetectedJob) => !since || j.firstSeenAt > since, [since]);
   const trackedOf = useCallback((j: DetectedJob) => trackedFor(tracker, { url: j.url, title: j.title, companyName: j.companyName }), [tracker]);
 
@@ -94,6 +105,10 @@ export default function OpportunitiesView() {
       const tracked = !!trackedOf(j);
       if (f.state === "descartadas") { if (!dismissed) return false; }
       else if (dismissed) return false;
+      const t = j.triage;
+      if (f.state === "relevantes" && (t?.tier !== "relevante" || m?.eligibility === "blocked" || m?.rejected)) return false;
+      if (f.state === "corte_verificar" && t?.tier !== "a_verificar") return false;
+      if (f.state === "corte_descartadas" && (t?.tier !== "descartada" || (f.cut && t.code !== f.cut))) return false;
       if (f.state === "activas" && (m?.eligibility === "blocked" || m?.rejected)) return false;
       if (f.state === "no_encajan" && !m?.rejected) return false;
       if (f.state === "bloqueadas" && m?.eligibility !== "blocked") return false;
@@ -109,9 +124,12 @@ export default function OpportunitiesView() {
       return true;
     });
     const recent = (j: DetectedJob) => j.publishedAt ?? j.firstSeenAt;
-    if (f.sort === "match") list.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1));
+    const rel = (j: DetectedJob) => j.triage?.relevance ?? 0;
+    if (f.sort === "match") list.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1) || rel(b) - rel(a));
     else if (f.sort === "novedad") list.sort((a, b) => recent(b).localeCompare(recent(a)));
-    return list; // "accion": ya viene ordenado del servidor
+    // "accion": ya viene ordenado del servidor; lo que todavía no tiene match, por relevancia del primer corte.
+    else list.sort((a, b) => (b.action?.value ?? -1) - (a.action?.value ?? -1) || rel(b) - rel(a));
+    return list;
   }, [data, f, isNew, trackedOf]);
 
   async function evaluate() {
@@ -120,6 +138,7 @@ export default function OpportunitiesView() {
     try {
       const { result: r } = await radarApi<{ result: EvalResult }>("/api/radar/oportunidades/evaluar", { method: "POST" });
       const parts = [`${r.ia} evaluadas con IA`, `${r.rules} descartadas por reglas`, `${r.unchanged} sin cambios`];
+      if (r.outside) parts.push(`${n(r.outside)} fuera de las relevantes (no gastan IA)`);
       if (r.pendingIa) parts.push(`${r.pendingIa} quedan para la próxima${r.quotaLeft === 0 ? " (llegaste al cupo de hoy)" : ""}`);
       if (r.failed) parts.push(`${r.failed} no se pudieron evaluar`);
       setEvalMsg({ text: `Listo: ${parts.join(", ")}.`, tone: r.failed ? "error" : "info" });
@@ -141,6 +160,16 @@ export default function OpportunitiesView() {
     if (item) toast.show(item.status === "guardada" ? "Guardada en Seguimiento" : `Ya está en Seguimiento (${STATUSES.find((s) => s.id === item.status)?.one})`);
   }
 
+  async function keep(j: DetectedJob) {
+    try {
+      await radarApi("/api/radar/oportunidades/descartar", { method: "POST", body: { companyId: j.companyId, jobId: j.id, keep: true } });
+      toast.show("Queda entre tus relevantes. Tocá «Evaluar con mi perfil» para calcular su match.");
+      await load();
+    } catch (e) {
+      toast.show(e instanceof Error ? e.message : "No se pudo.", "error");
+    }
+  }
+
   async function dismiss(j: DetectedJob, undo: boolean) {
     try {
       await radarApi("/api/radar/oportunidades/descartar", { method: "POST", body: { companyId: j.companyId, jobId: j.id, undo } });
@@ -159,7 +188,10 @@ export default function OpportunitiesView() {
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!data) return <Skeleton />;
 
-  const visible = data.jobs.filter((j) => j.match?.disposition !== "dismissed");
+  const all = data.jobs.filter((j) => j.match?.disposition !== "dismissed");
+  // Con primer corte, los indicadores cuentan sobre las relevantes.
+  const visible = data.triage ? all.filter((j) => j.triage?.tier === "relevante") : all;
+  const t = data.triage;
   const newCount = visible.filter(isNew).length;
   const high = visible.filter((j) => j.action?.band === "alta").length;
   const unevaluated = visible.filter((j) => !j.match || j.match.score === null).length;
@@ -200,10 +232,50 @@ export default function OpportunitiesView() {
           <p className="mt-1 text-sm text-muted">El match compara cada vacante con tu CV y lo que declaraste en Automatización. Es una guía para ordenar, no una probabilidad de que te contraten.</p>
           {evalMsg && <div className="mt-3" role="status"><Notice tone={evalMsg.tone === "error" ? "error" : "info"}>{evalMsg.text}</Notice></div>}
 
+          {t ? (
+            <div className="mt-3 rounded-xl bg-surface-5 p-3 text-sm" aria-label="Primer corte">
+              <p>
+                De <b>{n(t.open)}</b> vacantes abiertas en tus empresas,{" "}
+                <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setF({ ...f, state: "relevantes", cut: "" })}>{n(t.relevante)} son relevantes para vos</button>
+                {" "}(hasta 20 por empresa). El match con IA se calcula sólo sobre esas.
+              </p>
+              <p className="mt-1 text-muted">
+                {(Object.keys(CUT_LABEL) as TriageCode[]).filter((c) => t.descartadas[c] > 0).length > 0 && <>Descartadas: </>}
+                {(Object.keys(CUT_LABEL) as TriageCode[])
+                  .filter((c) => t.descartadas[c] > 0)
+                  .map((c, i) => (
+                    <span key={c}>
+                      {i > 0 && " · "}
+                      <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => setF({ ...f, state: "corte_descartadas", cut: c })}>{n(t.descartadas[c])} {CUT_LABEL[c]}</button>
+                    </span>
+                  ))}
+              </p>
+              {(t.a_verificar > 0 || t.otras > 0) && (
+                <p className="mt-1 text-muted">
+                  {t.a_verificar > 0 && (
+                    <>
+                      <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => setF({ ...f, state: "corte_verificar", cut: "" })}>{n(t.a_verificar)} a verificar</button> (remotas desde otro país o ciudad sin identificar)
+                    </>
+                  )}
+                  {t.a_verificar > 0 && t.otras > 0 && " · "}
+                  {t.otras > 0 && <>{t.otras === 1 ? "1 pasa" : `${n(t.otras)} pasan`} los filtros pero se {t.otras === 1 ? "parece" : "parecen"} menos a lo que buscás</>}
+                </p>
+              )}
+              {!t.homeKnown && <p className="mt-1 text-xs"><Link href="/radar/automatizacion" className="underline">Decinos dónde vivís en Automatización</Link> para filtrar por ubicación y modalidad.</p>}
+              {t.homeKnown && t.descartadas.ubicacion > 0 && <p className="mt-1 text-xs text-muted">Las presenciales e híbridas fuera de donde vivís quedan afuera salvo que marques que te mudás (<Link href="/radar/automatizacion" className="underline">Automatización</Link>).</p>}
+            </div>
+          ) : (
+            <div className="mt-3"><Notice>Cargá tu CV en Match para que Maru haga un primer corte de las vacantes que tienen sentido para vos.</Notice></div>
+          )}
+
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <input type="search" aria-label="Buscar puesto o empresa" placeholder="Buscar puesto o empresa…" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} className={`${field} lg:col-span-2`} />
-            <select aria-label="Estado" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value as Filters["state"] })} className={field}>
-              <option value="activas">Para considerar</option>
+            <select aria-label="Estado" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value as Filters["state"], cut: "" })} className={field}>
+              {t && <option value="relevantes">Relevantes para vos ({n(t.relevante)})</option>}
+              {t && <option value="corte_verificar">A verificar ({n(t.a_verificar)})</option>}
+              {t && <option value="corte_descartadas">Fuera del primer corte</option>}
+              <option value="todas_abiertas">Todas las abiertas ({n(all.length)})</option>
+              <option value="activas">Para considerar (todas sin bloqueo)</option>
               <option value="por_verificar">Por verificar</option>
               <option value="bloqueadas">Bloqueadas</option>
               <option value="no_encajan">No encajan (función o nivel)</option>
@@ -265,6 +337,7 @@ export default function OpportunitiesView() {
                   <p className="mt-2 text-sm">{[j.location, REMOTE_LABEL[j.remoteType]].filter(Boolean).join(" · ") || "Ubicación sin dato"}</p>
                   {m?.mainReason && m.score !== null && <p className="mt-2 text-sm">{m.mainReason}</p>}
                   {m?.mainBarrier && m.score !== null && <p className="mt-1 text-xs text-muted"><b>Barrera:</b> {m.mainBarrier}</p>}
+                  {j.triage && j.triage.tier !== "relevante" && <p className="mt-1 text-xs text-muted"><b>{j.triage.tier === "descartada" ? "Fuera del corte" : j.triage.tier === "a_verificar" ? "A verificar" : "Menos parecida a lo que buscás"}:</b> {j.triage.reason}</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {m?.rejected && <Tag tone="danger">No encaja</Tag>}
                     {m && m.score !== null && !m.rejected && <Tag tone={ELIG_TONE[m.eligibility]}>{ELIGIBILITY_LABEL[m.eligibility]}</Tag>}
@@ -278,6 +351,7 @@ export default function OpportunitiesView() {
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" className={btnDark} onClick={() => openDetail(j)}>Analizar oportunidad</button>
                     <button type="button" className={btnGhost} onClick={() => save(j)} aria-label={`Guardar ${j.title} en Seguimiento`}>{tracked ? "Guardada" : "Guardar"}</button>
+                    {j.triage && j.triage.tier !== "relevante" && <button type="button" className={btnGhost} onClick={() => void keep(j)}>Esto sí me interesa</button>}
                     <button type="button" className={btnGhost} onClick={() => void dismiss(j, m?.disposition === "dismissed")}>{m?.disposition === "dismissed" ? "Volver a mostrar" : "Descartar"}</button>
                     <a href={j.url?.startsWith("https://") ? j.url : undefined} target="_blank" rel="noopener noreferrer" className={`${btnGhost} px-3`} aria-label={`Ver aviso original de ${j.title}`}>↗</a>
                   </div>

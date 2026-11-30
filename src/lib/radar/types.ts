@@ -275,7 +275,8 @@ export type RadarMatch = {
   /** El resultado es de un perfil o un aviso anterior: falta re-evaluar. */
   stale: boolean;
   /** Preferencia personal: descartar no borra la vacante global. */
-  disposition: "dismissed" | null;
+  /** «kept»: la rescató del corte («Esto sí me interesa») y queda entre las relevantes. */
+  disposition: "dismissed" | "kept" | null;
   dispositionAt: string | null;
 };
 

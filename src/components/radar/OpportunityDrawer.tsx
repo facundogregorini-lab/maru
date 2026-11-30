@@ -1,5 +1,6 @@
 "use client";
 
+import type { Triage } from "@/lib/radar/match/triage";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
@@ -16,6 +17,7 @@ export type DetectedJob = JobOpening & {
   industries: string[];
   match: RadarMatch | null;
   action: { value: number; band: "alta" | "media" | "baja"; why: string[] } | null;
+  triage?: Triage | null;
 };
 
 export const ELIG_TONE = { eligible: "ok", needs_verification: "warn", blocked: "danger" } as const;
