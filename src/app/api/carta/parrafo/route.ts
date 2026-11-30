@@ -1,4 +1,4 @@
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, errorResponse } from "@/lib/claude";
 import { PARRAFO_SYSTEM } from "@/lib/prompts";
 import { BulletSchema } from "@/lib/schemas";
@@ -21,7 +21,9 @@ type Body = {
   empresa: string;
 };
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

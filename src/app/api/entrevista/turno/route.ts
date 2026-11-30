@@ -1,4 +1,4 @@
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { clampHistorial, contextoEntrevista, historialTexto } from "@/lib/entrevista";
 import { ENTREVISTA_TURNO_SYSTEM } from "@/lib/prompts";
@@ -9,7 +9,9 @@ export const maxDuration = 60;
 type Body = { plan: EntrevistaPlan; opciones?: EntrevistaOpciones; historial: Intercambio[]; puede_repreguntar: boolean };
 
 /** Reacción a la última respuesta y, si hace falta, una repregunta. Rápido: esfuerzo bajo. */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

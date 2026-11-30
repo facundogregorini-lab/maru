@@ -2,6 +2,7 @@ import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { ContactosElegidosSchema, ContactosElegirRequestSchema, contactosBlocks, finalizeContacts } from "@/lib/contactos";
 import { extensionOutdated } from "@/lib/extensionVersion";
 import { CONTACTOS_SYSTEM } from "@/lib/prompts";
+import { withAccountModel } from "@/lib/billing/http";
 
 export const maxDuration = 60;
 
@@ -10,7 +11,9 @@ export const maxDuration = 60;
  * y redacta la nota de la invitación y el mensaje para cuando acepten. La persona revisa y envía cada invitación.
  * El cupo se cuenta en el paso 1 (/api/contactos/plan).
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   try {
     if (extensionOutdated(req.headers.get("X-Maru-Version"))) {
       throw new UserFacingError("Actualizá la extensión de Maru para buscar contactos.", "EXTENSION_OUTDATED", 426);

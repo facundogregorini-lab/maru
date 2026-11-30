@@ -1,4 +1,4 @@
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, cvBlocks, errorResponse, jobBlock } from "@/lib/claude";
 import { normalizeCvSource } from "@/lib/cvSource";
 import { CARTA_SYSTEM } from "@/lib/prompts";
@@ -16,7 +16,9 @@ type Body = {
   opciones: CartaOpciones;
 };
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

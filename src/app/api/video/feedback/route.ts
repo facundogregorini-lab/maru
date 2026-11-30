@@ -1,4 +1,4 @@
-import { paidFeatures, planGuard } from "@/lib/billing/http";
+import { paidFeatures, planGuard, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { VIDEO_FEEDBACK_SYSTEM } from "@/lib/prompts";
 import { VideoFeedbackSchema } from "@/lib/schemas";
@@ -17,7 +17,9 @@ type Body = {
 
 const MAX_FRAME_B64 = 400_000;
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

@@ -1,5 +1,9 @@
 # Estado y próximos pasos de Maru
 
+## Opus 5.5 para cuentas con plan (30/11/2026)
+
+Pedido del dueño: las cuentas con plan pago y las del equipo usan siempre Opus 5.5; el resto sigue con Haiku (y Sonnet para CV y carta). **Hecho:** `src/lib/planModel.ts`, `usesPlanModel` y `withAccountModel`; detalle y costos en `docs/COSTOS-IA.md`. Para apagarlo: `ANTHROPIC_MODEL_PLAN=off` en Vercel. **Pendiente (dueño):** mirar el gasto en la consola de Anthropic la primera semana y ajustar el límite mensual si hace falta.
+
 ## Radar laboral (plan en curso, desde 27/11/2026)
 
 Pedido del dueño: módulo nuevo para seguir empresas objetivo (P1/P2/P3), descubrir vacantes y recibir recomendaciones. Kit y prompts por sesión en `docs/radar/`; el traspaso detallado está en `docs/radar/ESTADO.md`.

@@ -4,6 +4,8 @@ import { userId } from "../sync/server";
 import { radarAllowedFor, radarFlagOn } from "./flag";
 import { RadarError } from "./service";
 import { TabularError } from "./tabular";
+import { usesPlanModel } from "@/lib/billing/server";
+import { withPlanModel } from "@/lib/planModel";
 
 /**
  * Envoltorio de las rutas /api/radar/*: flag apagado o cuenta fuera de la allowlist → 404 (como si no existiera);
@@ -31,7 +33,7 @@ export function radarRoute(handler: (ctx: Ctx) => Promise<Response>) {
     if (!email) return json({ error: "Ingresá con Google para usar Radar laboral.", code: "AUTH_REQUIRED" }, 401);
     if (!dbConfigured()) return json({ error: "La base de datos todavía no está conectada.", code: "DB_NOT_CONFIGURED" }, 503);
     try {
-      return await handler({ req, uid: userId(email), email });
+      return await withPlanModel(await usesPlanModel(email), () => handler({ req, uid: userId(email!), email: email! }));
     } catch (err) {
       if (err instanceof RadarError) return json({ error: err.message, code: err.code }, err.status);
       if (err instanceof TabularError) return json({ error: err.message, code: err.code }, 422);

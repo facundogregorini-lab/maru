@@ -4,6 +4,7 @@ import { recJson, recruiterEmail, reserveAi } from "@/lib/recruiters/http";
 import { publicBusqueda } from "@/lib/recruiters/logic";
 import { countBusquedas, dailyAiLimit, listBusquedas, newId, ownerId, refundAi, saveBusqueda } from "@/lib/recruiters/store";
 import { CrearBusquedaSchema, LIMITS, type Busqueda } from "@/lib/recruiters/types";
+import { withAccountModel } from "@/lib/billing/http";
 
 export const maxDuration = 120;
 
@@ -22,7 +23,9 @@ export async function GET(req: Request) {
 }
 
 /** Nueva búsqueda: con el brief (y opcionalmente el aviso y un CV de referencia) la IA arma la versión 1 del perfil ideal. */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   try {
     const email = recruiterEmail(req);
     const parsed = CrearBusquedaSchema.safeParse(await req.json().catch(() => null));

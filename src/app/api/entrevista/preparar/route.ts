@@ -1,4 +1,4 @@
-import { planGuard } from "@/lib/billing/http";
+import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, cvBlocks, errorResponse } from "@/lib/claude";
 import { normalizeCvSource } from "@/lib/cvSource";
 import { ENTREVISTA_PLAN_SYSTEM } from "@/lib/prompts";
@@ -9,7 +9,9 @@ export const maxDuration = 300;
 
 type Body = TargetInput & { source?: CvSource; opciones: EntrevistaOpciones };
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const auth = await planGuard(req);
   if (auth) return auth;
   try {

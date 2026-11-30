@@ -1,4 +1,4 @@
-import { paidFeatures } from "@/lib/billing/http";
+import { paidFeatures, withAccountModel } from "@/lib/billing/http";
 import { RankingRequestSchema, invalidFields, type ExternalJob } from "@/lib/match/api-schemas";
 import { workplaceFromText } from "@/lib/match/connectors";
 import { withHiddenSection } from "@/lib/match/hidden";
@@ -16,7 +16,9 @@ export const runtime = "nodejs";
  * Las mejores de la etapa por reglas se re-evalúan con IA (rerank.ts); esa evaluación queda
  * en memoria del proceso hasta una hora para no repetir llamadas al recargar.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   const raw = await req.text();
   if (raw.length > 200_000) return Response.json({ error: "El pedido es demasiado grande.", code: "TOO_LARGE" }, { status: 413 });
   let body: unknown;

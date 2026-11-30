@@ -3,10 +3,13 @@ import { normalizeCvSource } from "@/lib/cvSource";
 import { findGaps } from "@/lib/gaps";
 import { PROFILE_SYSTEM } from "@/lib/prompts";
 import { ProfileSchema } from "@/lib/schemas";
+import { withAccountModel } from "@/lib/billing/http";
 
 export const maxDuration = 300;
 
-export async function POST(req: Request) {
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
   try {
     const source = normalizeCvSource(await req.json());
     const content = await cvBlocks(source);
