@@ -264,6 +264,38 @@ export async function resolveSource(careersUrl: string, net: NetOptions = {}, op
 }
 
 /** Rutas típicas de empleos de un dominio, en orden. */
+const CAREERS_LINK = /(trabaj[aá]|emple(o|os)|careers?|jobs?|carreras?|sumate|unite|[uú]nete|b[uú]squedas|vacantes|join[- ]us|work[- ]with[- ]us|rrhh|talento)/i;
+
+/**
+ * Links de empleo en la home de la empresa («Trabajar en INVAP», «Sumate», «Careers»): del mismo dominio o de un ATS.
+ * Los más específicos primero; hasta `max`.
+ */
+export function careersLinksIn(html: string, baseUrl: string, max = 3): string[] {
+  const $ = load(html);
+  const domain = companyDomain(baseUrl);
+  const out: { url: string; score: number }[] = [];
+  $("a[href]").each((_, el) => {
+    const href = $(el).attr("href") ?? "";
+    const text = $(el).text().replace(/\s+/g, " ").trim().slice(0, 80);
+    let url: URL;
+    try {
+      url = new URL(href, baseUrl);
+    } catch {
+      return;
+    }
+    if (url.protocol !== "https:") return;
+    const own = companyDomain(url.toString()) === domain;
+    if (!own && !atsFromUrl(url.toString())) return;
+    const inText = CAREERS_LINK.test(text);
+    const inPath = CAREERS_LINK.test(url.pathname + url.hostname.split(".")[0]);
+    // Notas de prensa («los trabajos finalistas del concurso…») no son la página de empleos.
+    if (!inText && !inPath) return;
+    if (url.pathname.split("/").filter(Boolean).some((seg) => seg.length > 45)) return;
+    out.push({ url: url.toString().replace(/#.*$/, ""), score: (inText ? 2 : 0) + (inPath ? 1 : 0) + (atsFromUrl(url.toString()) ? 3 : 0) });
+  });
+  return [...new Map(out.sort((a, b) => b.score - a.score).map((x) => [x.url, x])).keys()].slice(0, max);
+}
+
 export function careersPaths(domain: string): string[] {
   return [`https://${domain}/careers`, `https://${domain}/careers/search`, `https://${domain}/jobs`, `https://careers.${domain}`, `https://jobs.${domain}`];
 }

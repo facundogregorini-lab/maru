@@ -86,6 +86,18 @@ describe("Careers sin ATS público (ARSAT, INVAP)", () => {
     expect(s?.statusNote).toMatch(/ATS|avisos/);
   });
 
+  it("encuentra la página de empleos enlazada desde la home (INVAP: «Trabajar en INVAP»)", async () => {
+    const n = net({
+      "https://invap.com.ar": html('<a href="https://www.invap.com.ar/invap-anuncio-los-trabajos-finalistas-de-la-4ta-edicion-del-concurso-nacional-de-tesis-de-ingenieria/">Concurso</a><a href="https://www.invap.com.ar/personas-y-organizacion/trabajar-en-invap/">Trabajar en INVAP</a>', "INVAP"),
+      "https://invap.com.ar/careers": () => new Response("", { status: 404 }),
+      "https://invap.com.ar/jobs": () => new Response("", { status: 404 }),
+      "https://www.invap.com.ar/personas-y-organizacion/trabajar-en-invap": html("<h1>Trabajar en INVAP</h1><p>Cargá tu CV.</p>", "Trabajar en INVAP"),
+    });
+    const s = await discoverSource({ id: "c", name: "INVAP", canonicalDomain: "invap.com.ar" }, n);
+    expect(s).toMatchObject({ status: "manual", careersUrl: "https://www.invap.com.ar/personas-y-organizacion/trabajar-en-invap/" });
+    expect(n.calls.some((u) => u.includes("concurso"))).toBe(false);
+  });
+
   it("si no hay ninguna página de empleos, no inventa una fuente", async () => {
     expect(await discoverSource({ id: "c", name: "INVAP", canonicalDomain: "invap.com.ar" }, net({}))).toBeNull();
   });
