@@ -1,5 +1,7 @@
 import { companyIdFrom, json, radarRoute, readJson } from "@/lib/radar/http";
-import { RadarError, completeCompany, follow, listTargets, reviewNow, unfollow, updateTarget, type CreateCompanyInput, type TargetPatch } from "@/lib/radar/service";
+import type { MatchState } from "@/lib/match/clientStore";
+import { RadarError, completeCompany, follow, listTargets, relevantCounts, reviewNow, unfollow, updateTarget, type CreateCompanyInput, type TargetPatch } from "@/lib/radar/service";
+import { readDocs } from "@/lib/sync/server";
 import type { Priority } from "@/lib/radar/types";
 
 /**
@@ -11,7 +13,12 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
-export const GET = radarRoute(async ({ uid }) => json(await listTargets(uid)));
+/** Con el CV de Match suma, por empresa, cuántas vacantes pasan el primer corte (`relevant`). */
+export const GET = radarRoute(async ({ uid, email }) => {
+  const state = ((await readDocs(email)).match?.data ?? null) as MatchState | null;
+  const [list, relevant] = await Promise.all([listTargets(uid), relevantCounts(uid, { profile: state?.profile ?? null, prefs: state?.prefs ?? null }).catch(() => null)]);
+  return json({ ...list, relevant });
+});
 
 const priorityOf = (x: unknown): Priority | null | undefined => (x === undefined ? undefined : x === null || x === "" ? null : (x as Priority));
 

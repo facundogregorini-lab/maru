@@ -8,6 +8,8 @@ import { radarNet, runMonitoring } from "./sources/worker";
 import { actionPriority } from "./match/score";
 import { EMPTY_PREFS, homeCountryOf } from "./match/engine";
 import { triageAll, type Triage, type TriageSummary } from "./match/triage";
+import { readFeedback, readVerdicts, recordTitleFeedback, titleTarget } from "./match/titles";
+import { learnedPhrases } from "./match/triage";
 import type { MatchPrefs, MatchProfile } from "../match/types";
 
 /** Operaciones de Radar. Reciben siempre el `userId` derivado de la sesión verificada. */
@@ -340,6 +342,36 @@ async function jobsForCompanies(companyIds: string[]) {
   return { jobs: dedupeAcrossSources(all, providers), sources, byCompany };
 }
 
+/** Contexto del primer corte: perfil, ajustes, dónde vive, títulos clasificados por IA y lo que la persona marcó. */
+export async function triageContext(uid: string, profile: MatchProfile, prefs: MatchPrefs | null, settings: RadarSettings) {
+  const [verdicts, feedback] = await Promise.all([readVerdicts(uid, titleTarget(profile, prefs)), readFeedback(uid)]);
+  return { profile, prefs: prefs ?? EMPTY_PREFS, settings, homeCountry: homeCountryOf(settings, prefs), verdicts, feedback, learned: learnedPhrases(feedback) };
+}
+
+/** Vacantes relevantes por empresa (paso 3: columna de Mis empresas). null sin CV en Match. */
+export async function relevantCounts(uid: string, source: { profile: MatchProfile | null; prefs: MatchPrefs | null }): Promise<Record<string, number> | null> {
+  if (!source.profile) return null;
+  const repos = radarRepos();
+  const doc = await repos.targets.read(uid);
+  const active = Object.values(doc.items).filter((t) => t.status === "activa");
+  const ids = active.map((t) => t.companyId);
+  const [{ jobs }, matchDocs, settings] = await Promise.all([jobsForCompanies(ids), repos.matches.readMany(uid, ids), readSettings(uid)]);
+  const kept = new Set(matchDocs.flatMap((d) => (d ? Object.values(d.items).filter((m) => m.disposition === "kept").map((m) => m.jobId) : [])));
+  const dismissed = new Set(matchDocs.flatMap((d) => (d ? Object.values(d.items).filter((m) => m.disposition === "dismissed").map((m) => m.jobId) : [])));
+  const prio = new Map(active.map((t) => [t.companyId, t.priority]));
+  const { byId } = triageAll(jobs.filter((j) => j.status === "open"), await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept });
+  const out: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (const j of jobs) if (byId.get(j.id)?.tier === "relevante" && !dismissed.has(j.id)) out[j.companyId] = (out[j.companyId] ?? 0) + 1;
+  return out;
+}
+
+/** Descartar o rescatar una vacante también enseña: el título queda marcado («no» o «encaja») para el corte. */
+export async function learnFromDisposition(uid: string, companyId: string, jobId: string, disposition: "dismissed" | "kept" | null): Promise<void> {
+  const { jobs } = await jobsForCompanies([companyId]);
+  const job = jobs.find((j) => j.id === jobId);
+  if (job) await recordTitleFeedback(uid, job.title, disposition === "dismissed" ? "no" : disposition === "kept" ? "encaja" : null);
+}
+
 async function assertFollows(uid: string, companyId: string) {
   const doc = await radarRepos().targets.read(uid);
   if (!doc.items[companyId]) throw new RadarError("No seguís esa empresa.", "NOT_FOUND", 404);
@@ -388,7 +420,8 @@ export async function detectedOpportunities(uid: string, source: { profile: Matc
   const checked = ids.filter((id) => (byCompany[id] ?? []).some((s) => s.lastSuccessAt)).length;
   const open = jobs.filter((j) => j.status === "open");
   const kept = new Set([...matches.values()].filter((m) => m.disposition === "kept").map((m) => m.jobId));
-  const cut = source.profile ? triageAll(open, { profile: source.profile, prefs: source.prefs ?? EMPTY_PREFS, settings, homeCountry: homeCountryOf(settings, source.prefs) }, (c) => prio.get(c) ?? null, { kept }) : null;
+  // La clasificación de títulos con IA se lee de la caché (la arma «Evaluar» o el cron); abrir la página no gasta IA.
+  const cut = source.profile ? triageAll(open, await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept }) : null;
   const last = Object.values(byCompany).flat().map((s) => s.lastSuccessAt).filter(Boolean).sort().pop() ?? null;
   return {
     triage: cut?.summary ?? null,

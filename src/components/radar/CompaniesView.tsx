@@ -17,7 +17,7 @@ import ImportDrawer from "./ImportDrawer";
 import { EmptyState, Monogram, Notice, PriorityPill, Skeleton, Stat, Tag, btnDark, btnGhost, btnNeon, card, field, useToast } from "./ui";
 
 type Summary = { p1: number; p2: number; p3: number; unclassified: number; archived: number; total: number; sourcesWithError: number; sourcesPending: number; pilotJobs: number };
-export type ListResponse = { items: TargetView[]; summary: Summary; lastImport: ImportRun | null; sectors?: SectorPrefs };
+export type ListResponse = { items: TargetView[]; summary: Summary; lastImport: ImportRun | null; sectors?: SectorPrefs; relevant?: Record<string, number> | null };
 
 const location = (v: TargetView) => [v.company.headquarters, v.company.region].filter(Boolean).join(" · ") || "A confirmar";
 
@@ -54,6 +54,8 @@ export default function CompaniesView() {
   const sectors = useMemo(() => data?.sectors ?? { custom: [], hidden: [] }, [data]);
   const options = useMemo(() => filterOptions(items.filter((v) => v.target.status === "activa"), sectors), [items, sectors]);
   const hidden = useMemo(() => new Set(sectors.hidden.map(fold)), [sectors]);
+  // Vacantes del primer corte por empresa (sólo con CV en Match y si la empresa ya tiene vacantes leídas).
+  const relevantOf = (v: TargetView): number | null => (data?.relevant && v.sources.some((x) => x.lastSuccessAt) ? (data.relevant[v.company.id] ?? 0) : null);
   const tagsShown = (v: TargetView) => [...new Map([...v.company.industries, ...v.target.tags].filter((t) => !hidden.has(fold(t))).map((t) => [fold(t), t])).values()];
   const visible = useMemo(() => applyFilters(items, filters), [items, filters]);
   const filtered = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS);
@@ -304,7 +306,14 @@ export default function CompaniesView() {
                             <td className="px-3 py-3">
                               <PrioritySelect label={`Prioridad de ${v.company.name}`} value={v.target.priority} disabled={busy === v.company.id} onChange={(p) => void patch(v.company.id, { priority: p }, `${v.company.name}: ${p ?? "por clasificar"}`)} />
                             </td>
-                            <td className="px-3 py-3 text-muted">{openJobsLabel(v)}</td>
+                            <td className="px-3 py-3 text-muted">
+                              {openJobsLabel(v)}
+                              {relevantOf(v) !== null && (
+                                <Link href="/radar/oportunidades" className={`block text-xs underline-offset-2 hover:underline ${relevantOf(v) ? "font-semibold text-ink" : ""}`}>
+                                  {relevantOf(v) === 1 ? "1 relevante" : `${relevantOf(v)} relevantes`}
+                                </Link>
+                              )}
+                            </td>
                             <td className="px-3 py-3 text-muted">{ago(lastSuccess(v))}</td>
                             <td className="px-3 py-3"><SourceTag view={v} /></td>
                             <td className="py-3 pl-3">
@@ -343,7 +352,10 @@ export default function CompaniesView() {
                       </div>
                       <div className="mt-3 flex items-center gap-2">
                         <PrioritySelect label={`Prioridad de ${v.company.name}`} value={v.target.priority} disabled={busy === v.company.id} onChange={(p) => void patch(v.company.id, { priority: p }, `${v.company.name}: ${p ?? "por clasificar"}`)} />
-                        <span className="flex-1 text-xs text-muted">{openJobsLabel(v)}</span>
+                        <span className="flex-1 text-xs text-muted">
+                          {openJobsLabel(v)}
+                          {relevantOf(v) !== null && <> · {relevantOf(v) === 1 ? "1 relevante" : `${relevantOf(v)} relevantes`}</>}
+                        </span>
                         <button type="button" className={`${btnGhost} h-10`} onClick={() => setOpenId(v.company.id)}>Ficha</button>
                       </div>
                     </li>

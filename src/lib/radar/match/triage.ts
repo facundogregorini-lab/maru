@@ -19,6 +19,12 @@ export type TriageCode = "ubicacion" | "remoto_otro_pais" | "area" | "nivel" | "
 export type Triage = { tier: TriageTier; code: TriageCode | null; reason: string; relevance: number; /** Se parece a lo que busca (título o área): requisito para ser relevante. */ onTarget?: boolean };
 
 export const RELEVANT_PER_COMPANY = 20;
+
+/** Veredicto de la IA sobre el título (paso 2), por título normalizado. */
+export type TitleVerdict = "encaja" | "quizas" | "no";
+export type TitleVerdicts = Record<string, TitleVerdict>;
+export const titleKey = (t: string) => fold(t).replace(/\s+/g, " ").trim().slice(0, 160);
+const VERDICT_POINTS: Record<TitleVerdict, number> = { encaja: 20, quizas: 5, no: -15 };
 /** Por debajo de esto no se muestra como relevante aunque haya lugar en su empresa. */
 export const MIN_RELEVANCE = 40;
 
@@ -47,7 +53,29 @@ export type TriageContext = {
   prefs: MatchPrefs;
   settings: RadarSettings;
   homeCountry: string | null;
+  /** Clasificación de títulos con IA (caché). Sin ella, el corte es sólo por reglas. */
+  verdicts?: TitleVerdicts;
+  /** Lo que marcó la persona por título (descartar = «no», rescatar = «encaja»). Pesa más que la IA. */
+  feedback?: TitleVerdicts;
+  /** Frases que se repiten en lo que descartó (3 o más veces): bajan la relevancia de títulos parecidos. */
+  learned?: string[];
 };
+
+const BIGRAM_MIN = 3;
+/** Frases de dos palabras que aparecen en 3 o más títulos descartados y en ninguno rescatado. */
+export function learnedPhrases(feedback: TitleVerdicts = {}): string[] {
+  const count = new Map<string, number>();
+  const kept = new Set<string>();
+  for (const [title, v] of Object.entries(feedback)) {
+    const t = tokens(title);
+    const grams = new Set(t.slice(1).map((w, i) => `${t[i]} ${w}`));
+    for (const g of grams) {
+      if (v === "no") count.set(g, (count.get(g) ?? 0) + 1);
+      else kept.add(g);
+    }
+  }
+  return [...count].filter(([g, n]) => n >= BIGRAM_MIN && !kept.has(g)).map(([g]) => g);
+}
 
 type Geo = { tier: "ok" | "a_verificar" | "descartada"; code?: TriageCode; reason: string; known: boolean };
 
@@ -118,15 +146,25 @@ export function triageJob(job: JobOpening, ctx: TriageContext, priority: Priorit
   const ls = levelScore(pl, range);
   const published = Date.parse(job.publishedAt ?? job.firstSeenAt);
   const fresh = Number.isFinite(published) && now - published < 30 * 86_400_000 ? 5 : 0;
-  const relevance = Math.round(Math.min(100, sim * 50 + famPts + (ls ?? 0.5) * 15 + PRIORITY_POINTS[String(priority)] + fresh));
+  const key = titleKey(job.title);
+  const marked = ctx.feedback?.[key];
+  const verdict = marked ?? ctx.verdicts?.[key];
+  const toks = tokens(job.title);
+  const bigrams = new Set(toks.slice(1).map((w, i) => `${toks[i]} ${w}`));
+  const learned = !marked && verdict !== "encaja" ? (ctx.learned ?? []).find((g) => bigrams.has(g)) : undefined;
+  const relevance = Math.round(Math.max(0, Math.min(100, sim * 50 + famPts + (ls ?? 0.5) * 15 + PRIORITY_POINTS[String(priority)] + fresh + (verdict ? VERDICT_POINTS[verdict] : 0) - (learned ? 20 : 0))));
 
   if (geo.tier === "descartada") return { tier: "descartada", code: geo.code ?? "ubicacion", reason: geo.reason, relevance };
   // Área distinta (salvo que esté buscando un cambio de carrera y el título se parezca a lo que busca).
-  if (prefs.carrera !== "cambio" && (functionMismatch(job.title, profile, prefs) || (fams.size > 0 && fam !== "otros" && !fams.has(fam))) && sim < 0.5) {
+  // Si la IA dice que el título encaja, no se descarta por área aunque las reglas lo vean distinto.
+  if (verdict !== "encaja" && prefs.carrera !== "cambio" && (functionMismatch(job.title, profile, prefs) || (fams.size > 0 && fam !== "otros" && !fams.has(fam))) && sim < 0.5) {
     return { tier: "descartada", code: "area", reason: `Área distinta: ${FAMILY_LABEL[fam] ?? fam}`, relevance };
   }
   if (levelVerdict(pl, range).action === "excluir") return { tier: "descartada", code: "nivel", reason: `Nivel fuera de tu rango: ${pl.level ? SENIORITY_LABEL[pl.level] : "?"}`, relevance };
-  const onTarget = sim >= 0.25 || famPts === 20;
+  const onTarget = verdict === "encaja" || (verdict !== "no" && (sim >= 0.25 || famPts === 20));
+  if (marked === "no" && geo.tier === "ok") return { tier: "otras", code: null, reason: "Descartaste una vacante con este título", relevance, onTarget: false };
+  if (verdict === "no" && geo.tier === "ok") return { tier: "otras", code: null, reason: "La IA lo ve lejos de los puestos que buscás", relevance, onTarget: false };
+  if (learned && geo.tier === "ok") return { tier: "otras", code: null, reason: `Parecida a vacantes que descartaste («${learned}»)`, relevance, onTarget: false };
   if (geo.tier === "a_verificar") return { tier: "a_verificar", code: geo.code ?? null, reason: geo.reason, relevance, onTarget };
   return { tier: "otras", code: null, reason: geo.reason, relevance, onTarget };
 }
