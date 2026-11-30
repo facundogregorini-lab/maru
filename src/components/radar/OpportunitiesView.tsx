@@ -24,7 +24,7 @@ type Data = {
   companies: { total: number; checked: number; lastSuccessAt: string | null };
   recentlyClosed: { id: string; title: string; companyName: string; url: string; closedAt: string | null }[];
 };
-type EvalResult = { total: number; unchanged: number; rules: number; ia: number; failed: number; pendingIa: number; staleKept: number; quotaLeft: number | null; outside?: number };
+type EvalResult = { total: number; unchanged: number; rules: number; ia: number; failed: number; pendingIa: number; staleKept: number; quotaLeft: number | null; outside?: number; titles?: { classified: number; pending: number } };
 
 const LAST_VISIT = "maru:radar:ultima-visita";
 const safeGet = (k: string) => {
@@ -139,6 +139,7 @@ export default function OpportunitiesView() {
       const { result: r } = await radarApi<{ result: EvalResult }>("/api/radar/oportunidades/evaluar", { method: "POST" });
       const parts = [`${r.ia} evaluadas con IA`, `${r.rules} descartadas por reglas`, `${r.unchanged} sin cambios`];
       if (r.outside) parts.push(`${n(r.outside)} fuera de las relevantes (no gastan IA)`);
+      if (r.titles?.classified) parts.push(`${n(r.titles.classified)} títulos clasificados con IA`);
       if (r.pendingIa) parts.push(`${r.pendingIa} quedan para la próxima${r.quotaLeft === 0 ? " (llegaste al cupo de hoy)" : ""}`);
       if (r.failed) parts.push(`${r.failed} no se pudieron evaluar`);
       setEvalMsg({ text: `Listo: ${parts.join(", ")}.`, tone: r.failed ? "error" : "info" });

@@ -1,6 +1,6 @@
 import { companyIdFrom, json, radarRoute, readJson } from "@/lib/radar/http";
 import { setDisposition } from "@/lib/radar/match/engine";
-import { RadarError, assertFollows } from "@/lib/radar/service";
+import { RadarError, assertFollows, learnFromDisposition } from "@/lib/radar/service";
 
 /**
  * Descartar (o volver a mostrar) una vacante: POST {companyId, jobId, undo?}. Con keep: true, «Esto sí me interesa»:
@@ -15,6 +15,9 @@ export const POST = radarRoute(async ({ req, uid }) => {
   const jobId = typeof body.jobId === "string" && /^job_[a-f0-9]{20}$/.test(body.jobId) ? body.jobId : null;
   if (!jobId) throw new RadarError("Vacante inválida.", "BAD_REQUEST");
   await assertFollows(uid, companyId);
-  await setDisposition(uid, companyId, jobId, body.undo === true ? null : body.keep === true ? "kept" : "dismissed");
+  const disposition = body.undo === true ? null : body.keep === true ? "kept" : "dismissed";
+  await setDisposition(uid, companyId, jobId, disposition);
+  // El título queda marcado para el primer corte (descartar = «no», rescatar = «encaja»).
+  await learnFromDisposition(uid, companyId, jobId, disposition);
   return json({ ok: true });
 });

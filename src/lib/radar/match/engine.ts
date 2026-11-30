@@ -13,7 +13,8 @@ import { radarNet } from "../sources/worker";
 import type { JobOpening, MatchesDoc, Priority, RadarMatch, RadarSettings } from "../types";
 import { eligibilityFor, placesIn } from "./eligibility";
 import { BATCH, PROMPT_VERSION, defaultEvaluator, llmEnabled, profileBlock, type Evaluator, type JobEval } from "./llm";
-import { triageAll, type TriageSummary } from "./triage";
+import { learnedPhrases, triageAll, type TriageSummary } from "./triage";
+import { classifyTitles, defaultTitleClassifier, readFeedback, titleTarget, type TitleClassifier } from "./titles";
 import { PRIORITY_INTEREST, SCORING_VERSION, compose, type CriterionInput } from "./score";
 
 /**
@@ -153,6 +154,8 @@ export type EvaluateOptions = {
   net?: import("../sources/net").NetOptions;
   /** Diagnóstico (scripts): recibe el error de una tanda que falló. En la app no se usa ni se loguea el contenido. */
   onError?: (err: unknown) => void;
+  /** Clasificador de títulos (tests). null: sin IA para títulos. */
+  titleClassifier?: TitleClassifier | null;
 };
 
 export type EvaluateResult = {
@@ -160,6 +163,8 @@ export type EvaluateResult = {
   /** Quedaron fuera del primer corte (no son de las relevantes): no van a la IA. */
   outside: number;
   triage: TriageSummary;
+  /** Títulos clasificados con IA en esta corrida y los que quedaron para la próxima (tope diario). */
+  titles: { classified: number; pending: number };
 };
 
 export class NoProfileError extends Error {
@@ -188,12 +193,19 @@ export async function evaluateForUser(uid: string, source: ProfileSource, settin
 
   // Primer corte: sólo las relevantes (y las que la persona rescató) van al match completo con IA.
   const kept = new Set([...docs.values()].flatMap((d) => Object.values(d.items).filter((m) => m.disposition === "kept").map((m) => m.jobId)));
-  const { byId: triage, summary } = triageAll(jobs, { profile, prefs: source.prefs ?? EMPTY_PREFS, settings, homeCountry: homeCountryOf(settings, source.prefs) }, (c) => prio.get(c) ?? null, { kept });
+  const feedback = await readFeedback(uid);
+  const tctx = { profile, prefs: source.prefs ?? EMPTY_PREFS, settings, homeCountry: homeCountryOf(settings, source.prefs), feedback, learned: learnedPhrases(feedback) };
+  // Paso 2: Haiku clasifica los títulos que pasan la ubicación (también los que las reglas sacaron por área o nivel).
+  const first = triageAll(jobs, tctx, (c) => prio.get(c) ?? null, { kept });
+  const toClassify = jobs.filter((j) => { const t = first.byId.get(j.id)!; return t.tier !== "descartada" || t.code === "area" || t.code === "nivel"; }).map((j) => j.title);
+  const titleClassifier = opts.titleClassifier === undefined ? (llmEnabled() ? defaultTitleClassifier : null) : opts.titleClassifier;
+  const titles = await classifyTitles(uid, titleTarget(profile, source.prefs), toClassify, { classifier: titleClassifier, now, onUsage: opts.onUsage });
+  const { byId: triage, summary } = triageAll(jobs, { ...tctx, verdicts: titles.verdicts }, (c) => prio.get(c) ?? null, { kept });
   const todo = jobs.filter((j) => {
     const m = docs.get(j.companyId)?.items[j.id];
     return !(m && !m.stale && m.scoringVersion === VERSION && m.profileHash === ph && m.jobHash === j.contentHash);
   });
-  const res: EvaluateResult = { total: jobs.length, unchanged: jobs.length - todo.length, rules: 0, ia: 0, failed: 0, pendingIa: 0, staleKept: 0, quotaLeft: null, outside: 0, triage: summary };
+  const res: EvaluateResult = { total: jobs.length, unchanged: jobs.length - todo.length, rules: 0, ia: 0, failed: 0, pendingIa: 0, staleKept: 0, quotaLeft: null, outside: 0, triage: summary, titles: { classified: titles.classified, pending: titles.pending } };
   const descs = await repos.jobs.readDescriptions(todo.map((j) => j.id));
   const llmQueue: { job: JobOpening; pre: Precheck; desc: string }[] = [];
   todo.forEach((job, i) => {

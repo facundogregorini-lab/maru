@@ -174,12 +174,14 @@ export async function askStructured<T extends z.ZodType>(opts: {
   nivel?: Nivel;
   /** Modelo exacto para esta llamada; tiene prioridad sobre `nivel`. */
   model?: string;
+  /** Tareas simples (clasificar títulos): usan `model`/`nivel` aunque la cuenta tenga plan (no pasan a Opus). */
+  ignorePlan?: boolean;
   /** Tope por llamada, sin reintentos. Sin esto rigen los valores del SDK. */
   timeoutMs?: number;
   /** Recibe tokens y costo de cada llamada (borrador y editorial). */
   onUsage?: (u: UsageReport) => void;
 }): Promise<z.infer<T>> {
-  const model = usingPlanModel() ? planModel() : opts.model ?? MODELS[opts.nivel ?? "rapido"]();
+  const model = usingPlanModel() && !opts.ignorePlan ? planModel() : opts.model ?? MODELS[opts.nivel ?? "rapido"]();
   const request = opts.timeoutMs ? { timeout: opts.timeoutMs, maxRetries: 0 } : undefined;
   const response = await anthropic().beta.messages.parse({
     model,
