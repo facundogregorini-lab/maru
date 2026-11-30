@@ -93,7 +93,9 @@ export type TargetCompany = {
   updatedAt: string;
 };
 
-export type TargetsDoc = { items: Record<string, TargetCompany>; updatedAt: number };
+/** Sectores de la persona: los que creó (aunque todavía no tengan empresas) y los que ocultó. */
+export type SectorPrefs = { custom: string[]; hidden: string[] };
+export type TargetsDoc = { items: Record<string, TargetCompany>; updatedAt: number; sectors?: SectorPrefs };
 
 export type Frequency = "diaria" | "semanal" | "mensual" | "pausada";
 export const FREQUENCIES: readonly Frequency[] = ["diaria", "semanal", "mensual", "pausada"];

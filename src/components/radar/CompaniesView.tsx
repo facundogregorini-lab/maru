@@ -5,17 +5,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { requestLogin } from "@/lib/loginRequest";
 import { DEFAULT_FILTERS, MONITOR_LABELS, applyFilters, filterOptions, type CompanyFilters, type MonitorState } from "@/lib/radar/filters";
-import type { ImportRun, TargetView } from "@/lib/radar/types";
+import { fold } from "@/lib/radar/identity";
+import type { ImportRun, SectorPrefs, TargetView } from "@/lib/radar/types";
 import { PrioritySelect, SourceTag, ago, lastSuccess, openJobsLabel } from "./bits";
 import { trackRadar } from "@/lib/radar/analytics";
 import { radarApi } from "./api";
 import AddCompanyDrawer from "./AddCompanyDrawer";
 import CompanyDrawer from "./CompanyDrawer";
+import ExploreCompanies from "./ExploreCompanies";
 import ImportDrawer from "./ImportDrawer";
 import { EmptyState, Monogram, Notice, PriorityPill, Skeleton, Stat, Tag, btnDark, btnGhost, btnNeon, card, field, useToast } from "./ui";
 
 type Summary = { p1: number; p2: number; p3: number; unclassified: number; archived: number; total: number; sourcesWithError: number; sourcesPending: number; pilotJobs: number };
-export type ListResponse = { items: TargetView[]; summary: Summary; lastImport: ImportRun | null };
+export type ListResponse = { items: TargetView[]; summary: Summary; lastImport: ImportRun | null; sectors?: SectorPrefs };
 
 const location = (v: TargetView) => [v.company.headquarters, v.company.region].filter(Boolean).join(" · ") || "A confirmar";
 
@@ -29,6 +31,7 @@ export default function CompaniesView() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [newSector, setNewSector] = useState<string | null>(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
@@ -48,7 +51,10 @@ export default function CompaniesView() {
   }, [email, load]);
 
   const items = useMemo(() => data?.items ?? [], [data]);
-  const options = useMemo(() => filterOptions(items.filter((v) => v.target.status === "activa")), [items]);
+  const sectors = useMemo(() => data?.sectors ?? { custom: [], hidden: [] }, [data]);
+  const options = useMemo(() => filterOptions(items.filter((v) => v.target.status === "activa"), sectors), [items, sectors]);
+  const hidden = useMemo(() => new Set(sectors.hidden.map(fold)), [sectors]);
+  const tagsShown = (v: TargetView) => [...new Map([...v.company.industries, ...v.target.tags].filter((t) => !hidden.has(fold(t))).map((t) => [fold(t), t])).values()];
   const visible = useMemo(() => applyFilters(items, filters), [items, filters]);
   const filtered = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS);
   const set = (patch: Partial<CompanyFilters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -64,6 +70,31 @@ export default function CompaniesView() {
       toast.show(e instanceof Error ? e.message : "No se pudo guardar.", "error");
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function saveSector(name: string) {
+    const clean = name.trim();
+    if (!clean) return setNewSector(null);
+    try {
+      await radarApi("/api/radar/sectores", { method: "POST", body: { name: clean } });
+      setNewSector(null);
+      await load();
+      set({ industry: clean });
+    } catch (e) {
+      toast.show(e instanceof Error ? e.message : "No se pudo crear el sector.", "error");
+    }
+  }
+
+  async function dropSector(name: string) {
+    if (!window.confirm(`¿Quitar el sector «${name}»? Las empresas siguen en tu lista.`)) return;
+    try {
+      await radarApi("/api/radar/sectores", { method: "DELETE", body: { name } });
+      if (fold(filters.industry) === fold(name)) set({ industry: "Todas" });
+      await load();
+      toast.show(`Quitaste el sector ${name}`);
+    } catch (e) {
+      toast.show(e instanceof Error ? e.message : "No se pudo quitar el sector.", "error");
     }
   }
 
@@ -142,18 +173,59 @@ export default function CompaniesView() {
         {data && items.length > 0 && (
           <>
             <div className="-mx-1 mt-4 overflow-x-auto px-1 pb-1">
-              <div className="flex w-max gap-2" role="group" aria-label="Sector">
-                {["Todas", ...options.industries].map((ind) => (
-                  <button
-                    key={ind}
-                    type="button"
-                    aria-pressed={filters.industry === ind}
-                    onClick={() => set({ industry: ind })}
-                    className={`press min-h-9 whitespace-nowrap rounded-full px-3.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${filters.industry === ind ? "bg-ink text-white" : "bg-surface hover:bg-line"}`}
-                  >
-                    {ind}
+              <div className="flex w-max items-center gap-2" role="group" aria-label="Sector">
+                {["Todas", ...options.industries].map((ind) => {
+                  const on = filters.industry === ind;
+                  return (
+                    <span key={ind} className={`inline-flex min-h-9 items-center rounded-full text-sm font-medium ${on ? "bg-ink text-white" : "bg-surface hover:bg-line"}`}>
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set({ industry: ind })}
+                        className={`press min-h-9 whitespace-nowrap rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 ${ind === "Todas" ? "px-3.5" : "pl-3.5 pr-1.5"}`}
+                      >
+                        {ind}
+                      </button>
+                      {ind !== "Todas" && (
+                        <button
+                          type="button"
+                          aria-label={`Quitar el sector ${ind}`}
+                          title="Quitar sector"
+                          onClick={() => void dropSector(ind)}
+                          className={`mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-ink ${on ? "hover:bg-white/20" : "text-muted hover:bg-black/10 hover:text-ink"}`}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+                {newSector === null ? (
+                  <button type="button" onClick={() => setNewSector("")} className="press min-h-9 whitespace-nowrap rounded-full px-3.5 text-sm font-medium border border-dashed border-black/25 hover:border-black/50">
+                    + Sector
                   </button>
-                ))}
+                ) : (
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveSector(newSector);
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={newSector}
+                      onChange={(e) => setNewSector(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && setNewSector(null)}
+                      maxLength={40}
+                      placeholder="Nuevo sector"
+                      aria-label="Nombre del sector nuevo"
+                      className="min-h-9 w-40 rounded-full px-3.5 text-sm ring-1 ring-black/20 outline-none focus:ring-ink"
+                    />
+                    <button type="submit" className="min-h-9 rounded-full bg-ink px-3 text-sm font-medium text-white">Crear</button>
+                    <button type="button" onClick={() => setNewSector(null)} className="min-h-9 rounded-full px-2 text-sm text-muted" aria-label="Cancelar">×</button>
+                  </form>
+                )}
               </div>
             </div>
 
@@ -223,7 +295,7 @@ export default function CompaniesView() {
                                     {v.company.name}
                                   </button>
                                   <div className="mt-0.5 flex flex-wrap gap-1">
-                                    {[...v.company.industries, ...v.target.tags].map((t) => <Tag key={t}>{t}</Tag>)}
+                                    {tagsShown(v).map((t) => <Tag key={t}>{t}</Tag>)}
                                   </div>
                                 </div>
                               </div>
@@ -263,7 +335,7 @@ export default function CompaniesView() {
                           <button type="button" onClick={() => setOpenId(v.company.id)} className="text-left font-semibold outline-none focus-visible:underline">{v.company.name}</button>
                           <p className="text-xs text-muted">{location(v)}</p>
                           <div className="mt-1 flex flex-wrap gap-1">
-                            {[...v.company.industries, ...v.target.tags].map((t) => <Tag key={t}>{t}</Tag>)}
+                            {tagsShown(v).map((t) => <Tag key={t}>{t}</Tag>)}
                             <SourceTag view={v} />
                           </div>
                         </div>
@@ -282,6 +354,16 @@ export default function CompaniesView() {
           </>
         )}
       </section>
+
+      {data && items.length > 0 && (
+        <ExploreCompanies
+          sector={filters.industry === "Todas" ? null : filters.industry}
+          onAdded={async (names) => {
+            await load();
+            toast.show(names.length === 1 ? `${names[0]} quedó en tus empresas` : `Agregaste ${names.length} empresas`);
+          }}
+        />
+      )}
 
       {openView && (
         <CompanyDrawer

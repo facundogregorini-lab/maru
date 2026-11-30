@@ -1,5 +1,5 @@
 import { fold } from "./identity";
-import type { CompanySource, Priority, SourceStatus, TargetView } from "./types";
+import type { CompanySource, Priority, SectorPrefs, SourceStatus, TargetView } from "./types";
 
 /** Filtros combinables de "Mis empresas". Corre en el navegador sobre la lista ya ordenada por el servidor. */
 
@@ -49,11 +49,13 @@ export function applyFilters(items: TargetView[], f: CompanyFilters): TargetView
 }
 
 /** Opciones de los filtros a partir de los datos de la persona (sectores y regiones reales). */
-export function filterOptions(items: TargetView[]): { industries: string[]; regions: string[] } {
+export function filterOptions(items: TargetView[], sectors: SectorPrefs = { custom: [], hidden: [] }): { industries: string[]; regions: string[] } {
   const ind = new Map<string, string>();
   const reg = new Map<string, string>();
+  const hidden = new Set(sectors.hidden.map(fold));
+  for (const t of sectors.custom) if (!ind.has(fold(t))) ind.set(fold(t), t);
   for (const v of items) {
-    for (const t of tagsOf(v)) if (!ind.has(fold(t))) ind.set(fold(t), t);
+    for (const t of tagsOf(v)) if (!ind.has(fold(t)) && !hidden.has(fold(t))) ind.set(fold(t), t);
     if (v.company.region && !reg.has(fold(v.company.region))) reg.set(fold(v.company.region), v.company.region);
   }
   const order = ["ia", "space", "tech startups"];

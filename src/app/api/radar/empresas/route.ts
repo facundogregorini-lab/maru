@@ -18,7 +18,8 @@ const priorityOf = (x: unknown): Priority | null | undefined => (x === undefined
 export const POST = radarRoute(async ({ req, uid }) => {
   const body = await readJson(req);
   const priority = priorityOf(body.priority);
-  if (body.companyId !== undefined) return json(await follow(uid, { companyId: companyIdFrom(body), priority }), 201);
+  const tags = Array.isArray(body.tags) ? body.tags.filter((x): x is string => typeof x === "string").slice(0, 5) : undefined;
+  if (body.companyId !== undefined) return json(await follow(uid, { companyId: companyIdFrom(body), priority, tags }), 201);
   const c = body.create as Record<string, unknown> | undefined;
   if (!c || typeof c !== "object") throw new RadarError("Falta la empresa.", "BAD_REQUEST");
   const create: CreateCompanyInput = {
@@ -27,7 +28,7 @@ export const POST = radarRoute(async ({ req, uid }) => {
     careersUrl: typeof c.careersUrl === "string" ? c.careersUrl : undefined,
     industry: typeof c.industry === "string" ? c.industry : undefined,
   };
-  const view = await follow(uid, { create, priority });
+  const view = await follow(uid, { create, priority, tags });
   // Sin link de Careers: completar la ficha (IA + verificación) y leer lo que encuentre.
   if (body.verify === true && !view.sources.length) {
     try {
