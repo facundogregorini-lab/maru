@@ -180,3 +180,72 @@ export function sanitizeError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return msg.replace(/https?:\/\/\S+/g, "[url]").replace(/[\r\n]+/g, " ").slice(0, 120) || "Error";
 }
+
+/**
+ * Lee sólo el principio de una respuesta (para sondear si un board existe sin bajarlo entero).
+ * Devuelve el status y los primeros `bytes`; corta la descarga después.
+ */
+export async function safeGetPrefix(raw: string, bytes: number, opts: NetOptions = {}): Promise<{ status: number; url: string; text: string }> {
+  const { resolve, fetchImpl = fetch as FetchLike, timeoutMs = 10_000, accept = "application/json" } = opts;
+  let url = (await assertSafeUrl(raw, resolve)).toString();
+  for (let hop = 0; hop < 4; hop++) {
+    opts.onAttempt?.();
+    const res = await fetchImpl(url, { redirect: "manual", headers: { "User-Agent": RADAR_USER_AGENT, Accept: accept }, signal: AbortSignal.timeout(timeoutMs) });
+    const loc = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && loc) {
+      url = (await assertSafeUrl(new URL(loc, url).toString(), resolve)).toString();
+      continue;
+    }
+    if (!res.body) return { status: res.status, url, text: "" };
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < bytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    await reader.cancel().catch(() => {});
+    const buf = new Uint8Array(Math.min(total, bytes));
+    let off = 0;
+    for (const c of chunks) {
+      const part = c.subarray(0, Math.max(0, buf.byteLength - off));
+      buf.set(part, off);
+      off += part.byteLength;
+      if (off >= buf.byteLength) break;
+    }
+    return { status: res.status, url, text: new TextDecoder("utf-8").decode(buf) };
+  }
+  throw new NetError("Demasiadas redirecciones", "invalid");
+}
+
+/**
+ * Mensaje para la persona: qué pasó y qué puede hacer. Nunca detalles técnicos crudos ni URLs.
+ */
+export function explainError(err: unknown, ctx: { provider?: string; board?: string | null } = {}): string {
+  const where = ctx.provider && ctx.provider !== "careers" && ctx.provider !== "jsonld" ? `${PROVIDER_NAMES[ctx.provider] ?? ctx.provider}${ctx.board ? ` («${ctx.board}»)` : ""}` : "La página de empleos";
+  if (err instanceof NetError) {
+    switch (err.kind) {
+      case "too_large":
+        return `${where} publica más datos de los que Radar puede leer de una vez. Ya quedó registrado; mientras tanto, «Revisar ahora» vuelve a intentar con la lectura liviana.`;
+      case "timeout":
+        return `${where} tardó demasiado en responder. Se reintenta sola en la próxima revisión; también podés tocar «Revisar ahora» en unos minutos.`;
+      case "rate_limited":
+        return `${where} pidió esperar porque recibió muchos pedidos. Radar reintenta solo más tarde; no hace falta hacer nada.`;
+      case "blocked":
+        return err.message.includes("robots") ? "La página de empleos no permite que la lean programas (robots.txt). Agregá el link del ATS (Greenhouse, Lever, Ashby…) si lo conocés." : "El link no es una página pública con https. Revisalo o agregá el link del ATS.";
+      case "invalid":
+        return `${where} respondió en un formato que Radar no entiende. Probá «Reintentar verificación» o agregá el link directo del ATS.`;
+      case "network":
+        return `No pudimos conectarnos con ${where === "La página de empleos" ? "la página de empleos" : where}. Revisá que el link funcione y probá de nuevo.`;
+      case "http":
+        if (err.status === 404 || err.status === 410) return `${where} no existe o ya no está publicada (error ${err.status}). Revisá el link de Careers o tocá «Reintentar verificación».`;
+        if (err.status === 401 || err.status === 403) return `${where} no deja leer sus vacantes sin iniciar sesión (error ${err.status}). Agregá el link del ATS si lo conocés.`;
+        return `${where} tuvo un error de su lado (error ${err.status}). Se reintenta sola en la próxima revisión.`;
+    }
+  }
+  return "No pudimos leer la fuente. Probá «Reintentar verificación» o agregá el link del ATS.";
+}
+
+const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio" };

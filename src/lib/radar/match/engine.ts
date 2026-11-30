@@ -8,8 +8,10 @@ import type { MatchPrefs, MatchProfile, RoleFamily } from "../../match/types";
 import type { UsageReport } from "../../claude";
 import { fold } from "../identity";
 import { radarRepos } from "../repo";
+import { fetchDescription } from "../sources/adapters";
+import { radarNet } from "../sources/worker";
 import type { JobOpening, MatchesDoc, Priority, RadarMatch, RadarSettings } from "../types";
-import { eligibilityFor } from "./eligibility";
+import { eligibilityFor, placesIn } from "./eligibility";
 import { BATCH, PROMPT_VERSION, defaultEvaluator, llmEnabled, profileBlock, type Evaluator, type JobEval } from "./llm";
 import { PRIORITY_INTEREST, SCORING_VERSION, compose, type CriterionInput } from "./score";
 
@@ -25,8 +27,15 @@ export const REJECTED_CAP = 30;
 
 export function profileHash(profile: MatchProfile, prefs: MatchPrefs | null, settings: RadarSettings): string {
   const p = prefs ?? EMPTY_PREFS;
-  const relevant = { profile, prefs: { roles: p.rolesDeseados, seniorities: p.seniorities, carrera: p.carrera, evitar: p.evitar }, eligibility: settings.eligibility, weights: settings.weights };
+  const relevant = { profile, prefs: { roles: p.rolesDeseados, seniorities: p.seniorities, carrera: p.carrera, evitar: p.evitar, pais: p.pais, ciudad: p.ciudad }, eligibility: settings.eligibility, weights: settings.weights };
   return createHash("sha256").update(JSON.stringify(relevant)).digest("hex").slice(0, 24);
+}
+
+/** Dónde vive: lo declarado en Automatización o, si no, el país que cargó en Match. Nunca se infiere del CV. */
+export function homeCountryOf(settings: RadarSettings, prefs: MatchPrefs | null): string | null {
+  if (settings.eligibility.homeCountry) return settings.eligibility.homeCountry;
+  const text = [prefs?.pais, prefs?.ciudad].filter(Boolean).join(" ");
+  return text ? (placesIn(text).countries[0] ?? null) : null;
 }
 
 export type Precheck = {
@@ -51,7 +60,7 @@ export function precheck(job: JobOpening, description: string, profile: MatchPro
   inputs.interes = { score: PRIORITY_INTEREST[String(priority)], evidence: [priority ? `La empresa está en tu ${priority}` : "Empresa todavía sin clasificar"] };
 
   // Elegibilidad y ubicación.
-  const eligibility = eligibilityFor(job, description, settings.eligibility);
+  const eligibility = eligibilityFor(job, description, { ...settings.eligibility, homeCountry: homeCountryOf(settings, prefs) });
   inputs.ubicacion = { score: eligibility.location.score, evidence: eligibility.location.evidence };
   if (eligibility.status === "blocked") reject = eligibility.evidence[0] ?? "Requisito excluyente confirmado";
 
@@ -139,6 +148,8 @@ export type EvaluateOptions = {
   onUsage?: (u: UsageReport) => void;
   /** Sólo estas empresas (por defecto, todas las activas). */
   companyIds?: string[];
+  /** Red para pedir descripciones bajo demanda (tests). */
+  net?: import("../sources/net").NetOptions;
   /** Diagnóstico (scripts): recibe el error de una tanda que falló. En la app no se usa ni se loguea el contenido. */
   onError?: (err: unknown) => void;
 };
@@ -197,7 +208,39 @@ export async function evaluateForUser(uid: string, source: ProfileSource, settin
     res.quotaLeft = Math.max(0, limit - Math.min(used, limit));
   } else if (!evaluator) allowed = 0;
 
-  const batch = llmQueue.slice(0, allowed);
+  // Descripciones bajo demanda (los listados grandes llegan sin texto): sólo para lo que va a la IA.
+  const firstBatch = llmQueue.slice(0, allowed);
+  const missing = firstBatch.filter((it) => !it.desc);
+  if (missing.length) {
+    const byId = new Map(sources.map((x) => [x.id, x]));
+    const fetched: Record<string, string> = {};
+    let k = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, missing.length) }, async () => {
+        while (k < missing.length) {
+          const it = missing[k++];
+          const src = byId.get(it.job.sourceId);
+          if (!src) continue;
+          const text = await fetchDescription(src, { externalId: it.job.externalJobId, url: it.job.url }, opts.net ?? radarNet());
+          if (text) {
+            it.desc = text;
+            fetched[it.job.id] = text;
+          }
+        }
+      }),
+    );
+    if (Object.keys(fetched).length) await repos.jobs.writeDescriptions(fetched);
+  }
+  // Con el texto completo, las reglas pueden descartar o bloquear antes de gastar IA.
+  const batch: typeof firstBatch = [];
+  for (const it of firstBatch) {
+    if (it.desc) it.pre = precheck(it.job, it.desc, profile, source.prefs, settings, prio.get(it.job.companyId) ?? null);
+    if (it.pre.reject) {
+      const doc = docs.get(it.job.companyId)!;
+      doc.items[it.job.id] = build(it.job, it.pre, settings, { profileHash: ph }, null, now, doc.items[it.job.id]);
+      res.rules++;
+    } else batch.push(it);
+  }
   const pb = profileBlock(profile, source.prefs);
   const groups: (typeof batch)[] = [];
   for (let i = 0; i < batch.length; i += BATCH) groups.push(batch.slice(i, i + BATCH));

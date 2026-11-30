@@ -89,7 +89,7 @@ export function applySnapshot(prev: SourceJobsDoc | null, snap: Snapshot, ctx: {
         missedCompleteSnapshots: 0,
         history: [{ at: now, event: "opened" }],
       };
-      changedDescriptions[id] = p.description;
+      if (p.description) changedDescriptions[id] = p.description;
       counts.created++;
       continue;
     }
@@ -105,7 +105,7 @@ export function applySnapshot(prev: SourceJobsDoc | null, snap: Snapshot, ctx: {
       Object.assign(next, { title: p.title, location: p.location, remoteType: p.remoteType, department: p.department, contentHash: hash, url: p.url, canonicalUrl: canonicalUrl(p.url) });
       if (p.publishedAt) next.publishedAt = p.publishedAt;
       pushEvent(next, { at: now, event: "modified" });
-      changedDescriptions[id] = p.description;
+      if (p.description) changedDescriptions[id] = p.description;
       counts.modified++;
     } else if (cur.status !== "closed") counts.unchanged++;
     jobs[id] = next;

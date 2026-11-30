@@ -129,26 +129,60 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
     ev.push(`Pide estar en ${listCountries(required)} y no declaraste dónde podés trabajar (Automatización).`);
     return out("needs_verification", null);
   }
-  if (required.some((c) => covers(declared, c))) {
-    const modeScore = remote ? 100 : hybrid ? (prefs.remote === "solo_remoto" ? 50 : 90) : prefs.remote === "cualquiera" ? 85 : 60;
-    ev.push(`${remote ? "Remoto" : hybrid ? "Híbrido" : "Presencial"} en ${listCountries(required.filter((c) => covers(declared, c)))}, donde declaraste que podés trabajar.`);
-    return out("eligible", modeScore);
-  }
-  // El país no está entre los declarados.
-  if (authReq.length) {
+  const home = prefs.homeCountry ?? null;
+  const atHome = !!home && (required.includes(home) || (home === "EU" && required.some((c) => EU.includes(c))));
+  const authorized = required.some((c) => covers(declared, c));
+  const homeName = home ? (NAMES[home] ?? home) : "";
+  const mode = remote ? "Remoto" : hybrid ? "Híbrido" : onsite ? "Presencial" : "Con oficina";
+
+  if (authReq.length && !authReq.some((c) => covers(declared, c))) {
     ev.push(`Pide permiso de trabajo en ${listCountries(authReq)}, que no está entre los países que declaraste.`);
     return out("blocked", 0);
   }
-  if (!remote && prefs.relocation === "no") {
-    ev.push(`${hybrid ? "Híbrido" : "Presencial"} en ${listCountries(required)}: no declaraste permiso para trabajar ahí y no querés relocalizarte.`);
+
+  if (remote) {
+    // Un remoto restringido a un país casi siempre exige vivir ahí.
+    if (home && !atHome) {
+      ev.push(`Remoto, pero sólo desde ${listCountries(required)} (vivís en ${homeName}): hay que confirmar si contratan desde ahí.`);
+      return out("needs_verification", 40);
+    }
+    if (authorized) {
+      ev.push(`Remoto desde ${listCountries(required.filter((c) => covers(declared, c)))}, donde declaraste que podés trabajar.`);
+      return out("eligible", 100);
+    }
+    ev.push(`Remoto restringido a ${listCountries(required)}: hay que confirmar si contratan desde donde podés trabajar.`);
+    return out("needs_verification", 40);
+  }
+
+  // Presencial, híbrido o sin modalidad informada: importa dónde vivís.
+  if (atHome && authorized) {
+    const score = hybrid ? (prefs.remote === "solo_remoto" ? 50 : 90) : prefs.remote === "cualquiera" ? 85 : prefs.remote === "remoto_o_hibrido" ? 55 : 70;
+    ev.push(`${mode} en ${listCountries(required.filter((c) => c === home || covers(declared, c)))}, donde vivís y podés trabajar.`);
+    return out(prefs.remote === "remoto_o_hibrido" && onsite ? "needs_verification" : "eligible", score);
+  }
+  if (!home) {
+    ev.push(`${mode} en ${listCountries(required)}. Contanos en Automatización dónde vivís para saber si implica mudarte.`);
+    return out("needs_verification", authorized ? 50 : 30);
+  }
+  if (atHome && !authorized) {
+    ev.push(`${mode} en ${homeName}, pero no declaraste que podés trabajar ahí.`);
+    return out("needs_verification", 40);
+  }
+  // Implica mudarse.
+  if (prefs.relocation === "no") {
+    ev.push(`${mode} en ${listCountries(required)}: vivís en ${homeName} y declaraste que no te mudarías.`);
     return out("blocked", 0);
   }
-  ev.push(
-    remote
-      ? `Remoto restringido a ${listCountries(required)}: hay que confirmar si contratan desde donde podés trabajar.`
-      : `${hybrid ? "Híbrido" : "Presencial"} en ${listCountries(required)}: hay que confirmar permiso de trabajo${noSponsor ? " (el aviso dice que no patrocinan visas)" : ""}.`,
-  );
-  return out("needs_verification", remote ? 40 : 30);
+  if (!authorized) {
+    ev.push(`${mode} en ${listCountries(required)}: implica mudarte desde ${homeName} y no declaraste permiso para trabajar ahí${noSponsor ? " (el aviso dice que no patrocinan visas)" : ""}.`);
+    return out("needs_verification", 25);
+  }
+  if (prefs.relocation === "si") {
+    ev.push(`${mode} en ${listCountries(required)}: implica mudarte desde ${homeName}; declaraste que podés trabajar ahí y que te mudarías.`);
+    return out("eligible", 60);
+  }
+  ev.push(`${mode} en ${listCountries(required)}: implica mudarte desde ${homeName}. Confirmá si te interesa.`);
+  return out("needs_verification", 40);
 }
 
 const NAMES: Record<string, string> = { US: "Estados Unidos", CA: "Canadá", GB: "Reino Unido", IE: "Irlanda", FR: "Francia", DE: "Alemania", ES: "España", PT: "Portugal", NL: "Países Bajos", IT: "Italia", CH: "Suiza", SE: "Suecia", PL: "Polonia", FI: "Finlandia", DK: "Dinamarca", AR: "Argentina", BR: "Brasil", CL: "Chile", UY: "Uruguay", CO: "Colombia", MX: "México", PE: "Perú", IN: "India", SG: "Singapur", JP: "Japón", AU: "Australia", KR: "Corea", IL: "Israel", AE: "Emiratos Árabes", EU: "la Unión Europea" };

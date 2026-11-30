@@ -10,7 +10,7 @@ const site = (title: string, desc = "") => new Response(`<html><head><title>${ti
 
 function net(routes: Record<string, () => Response>): NetOptions {
   const fetchImpl: FetchLike = async (url) => {
-    const k = Object.keys(routes).find((r) => url === r || url.startsWith(`${r}?`) || url.startsWith(`${r}/`));
+    const k = Object.keys(routes).sort((a, b) => b.length - a.length).find((r) => url === r || url.startsWith(`${r}?`) || url.startsWith(`${r}/`));
     return k ? routes[k]() : new Response("", { status: 404 });
   };
   return { fetchImpl, resolve: async () => ["93.184.216.34"], sleep: async () => {} };
@@ -19,6 +19,7 @@ function net(routes: Record<string, () => Response>): NetOptions {
 const ANTHROPIC_NET = net({
   "https://anthropic.com": () => site("Home \\ Anthropic", "AI research and products that put safety at the frontier."),
   "https://boards-api.greenhouse.io/v1/boards/anthropic": () => Response.json({ name: "Anthropic" }),
+  "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs": () => Response.json({ jobs: [{ id: 1, title: "Growth", absolute_url: "https://job-boards.greenhouse.io/anthropic/jobs/1" }] }),
 });
 
 beforeEach(() => {
@@ -34,7 +35,7 @@ async function add(name: string) {
 describe("completar ficha", () => {
   it("con IA: verifica el dominio en el sitio, encuentra el ATS y marca lo no comprobado", async () => {
     const id = await add("anthropic");
-    const suggester: Suggester = async () => ({ dominio: "anthropic.com", careers: null, sede: "San Francisco, EE. UU.", etapa: "Privada", empleados: "1000+", descripcion: "Investigación y productos de IA.", sectores: ["IA"], esConocida: true });
+    const suggester: Suggester = async () => ({ dominio: "anthropic.com", careers: null, sede: "San Francisco, EE. UU.", etapa: "Privada", empleados: "1000+", descripcion: "Investigación y productos de IA.", sectores: ["IA"], areas: [], esConocida: true });
     const r = await enrichCompany(id, { suggester, net: ANTHROPIC_NET });
     expect(r).toMatchObject({ verifiedDomain: true, usedAi: true });
     expect(r.company).toMatchObject({ canonicalDomain: "anthropic.com", identity: "dominio", industries: ["IA"], headquarters: "San Francisco, EE. UU." });
@@ -47,7 +48,7 @@ describe("completar ficha", () => {
 
   it("un dominio que la IA inventa y el sitio no confirma no se usa", async () => {
     const id = await add("Acme Robotics");
-    const suggester: Suggester = async () => ({ dominio: "acme.com", careers: "https://acme.com/careers", sede: null, etapa: null, empleados: null, descripcion: null, sectores: [], esConocida: true });
+    const suggester: Suggester = async () => ({ dominio: "acme.com", careers: "https://acme.com/careers", sede: null, etapa: null, empleados: null, descripcion: null, sectores: [], areas: [], esConocida: true });
     const r = await enrichCompany(id, { suggester, net: net({ "https://acme.com": () => site("Acme Corporation — Anvils") }) });
     expect(r.company.canonicalDomain).toBeNull();
     expect(r.verifiedDomain).toBe(false);
@@ -56,7 +57,7 @@ describe("completar ficha", () => {
 
   it("si la IA no conoce la empresa, no completa nada inventado", async () => {
     const id = await add("Startup Ignota");
-    const suggester: Suggester = async () => ({ dominio: "ignota.io", careers: null, sede: "Lima", etapa: null, empleados: null, descripcion: null, sectores: [], esConocida: false });
+    const suggester: Suggester = async () => ({ dominio: "ignota.io", careers: null, sede: "Lima", etapa: null, empleados: null, descripcion: null, sectores: [], areas: [], esConocida: false });
     const r = await enrichCompany(id, { suggester, net: net({}) });
     expect(r.company.canonicalDomain).toBeNull();
     expect(r.filled).toEqual(["sede"]);
@@ -75,7 +76,7 @@ describe("completar ficha", () => {
     const id = await add("anthropic");
     const [c] = await radarRepos().companies.getMany([id]);
     await radarRepos().companies.saveMany([{ ...c!, headquarters: "Londres" }]);
-    const suggester: Suggester = async () => ({ dominio: null, careers: null, sede: "San Francisco", etapa: null, empleados: null, descripcion: null, sectores: [], esConocida: true });
+    const suggester: Suggester = async () => ({ dominio: null, careers: null, sede: "San Francisco", etapa: null, empleados: null, descripcion: null, sectores: [], areas: [], esConocida: true });
     const r = await enrichCompany(id, { suggester, net: ANTHROPIC_NET });
     expect(r.company.headquarters).toBe("Londres");
   });

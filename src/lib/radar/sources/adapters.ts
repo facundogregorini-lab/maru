@@ -75,33 +75,75 @@ const board = (source: CompanySource, sourceId: Board["sourceId"]): Board => ({
   company: "",
 });
 
+/* ---------- Límites por proveedor ---------- */
+
+/**
+ * Tope de bytes y de tiempo por proveedor (no uno global chico): los listados sin descripción de boards
+ * grandes pesan varios MB (SpaceX en Greenhouse: 2,9k avisos, 2,8 MB; OpenAI en Ashby: 874 avisos, 14,6 MB).
+ */
+export const LIMITS = {
+  greenhouse: { maxBytes: 25 * 1024 * 1024, timeoutMs: 40_000 },
+  ashby: { maxBytes: 45 * 1024 * 1024, timeoutMs: 45_000 },
+  lever: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
+  workable: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
+  smartrecruiters: { maxBytes: 5 * 1024 * 1024, timeoutMs: 30_000 },
+  teamtailor: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
+  recruitee: { maxBytes: 20 * 1024 * 1024, timeoutMs: 30_000 },
+  personio: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
+  page: { maxBytes: 5 * 1024 * 1024, timeoutMs: 20_000 },
+  detail: { maxBytes: 3 * 1024 * 1024, timeoutMs: 15_000 },
+} as const;
+
+const withLimit = (net: NetOptions, l: { maxBytes: number; timeoutMs: number }): NetOptions => ({ maxBytes: l.maxBytes, timeoutMs: l.timeoutMs, ...net });
+
+/* ---------- Modalidad: una sola regla para todos los proveedores ---------- */
+
+/**
+ * 1. El texto de la ubicación manda si dice híbrido o remoto ("Remote-Friendly, United States", "US - Remote").
+ * 2. Si no, el tipo de lugar estructurado (workplaceType / remote / hybrid / on_site).
+ * 3. Si no, isRemote. 4. Si no, lo que dedujo el normalizador. Si nada, desconocido.
+ */
+export function remoteTypeFrom(input: { location?: string | null; workplaceType?: string | null; isRemote?: boolean | null; fallback?: RemoteType }): RemoteType {
+  const t = ` ${(input.location ?? "").toLowerCase()} `;
+  if (/\b(hybrid|h[ií]brido)\b/.test(t)) return "hibrido";
+  if (/\b(remote|remoto|anywhere|work from home|distributed|teletrabajo)\b/.test(t)) return "remoto";
+  const w = (input.workplaceType ?? "").toLowerCase().replace(/[\s_-]+/g, "");
+  if (w === "remote") return "remoto";
+  if (w === "hybrid") return "hibrido";
+  if (w === "onsite" || w === "inoffice" || w === "inperson" || w === "office") return "presencial";
+  if (input.isRemote === true) return "remoto";
+  if (input.isRemote === false) return "presencial";
+  if (/\b(on-?site|in office|presencial|in-person)\b/.test(t)) return "presencial";
+  return input.fallback && input.fallback !== "desconocido" ? input.fallback : "desconocido";
+}
+
 /* ---------- Greenhouse (Job Board API) ---------- */
 
-const ghSchema = z.object({
-  jobs: z.array(
-    z.looseObject({
-      id: z.union([z.number(), z.string()]),
-      title: z.string().min(1),
-      absolute_url: z.string().url(),
-      content: z.string().optional().nullable(),
-      updated_at: z.string().optional().nullable(),
-      first_published: z.string().optional().nullable(),
-      location: z.looseObject({ name: z.string().optional().nullable() }).optional().nullable(),
-    }),
-  ),
-  meta: z.looseObject({ total: z.number().optional() }).optional(),
+const ghJob = z.looseObject({
+  id: z.union([z.number(), z.string()]),
+  title: z.string().min(1),
+  absolute_url: z.string().url(),
+  content: z.string().optional().nullable(),
+  updated_at: z.string().optional().nullable(),
+  first_published: z.string().optional().nullable(),
+  location: z.looseObject({ name: z.string().optional().nullable() }).optional().nullable(),
 });
+const ghSchema = z.object({ jobs: z.array(ghJob), meta: z.looseObject({ total: z.number().optional() }).optional() });
 
+/** Greenhouse: el listado SIEMPRE sin content (las descripciones se piden por vacante, bajo demanda). */
 export const greenhouse: Adapter = async (source, net) => {
-  const host = source.region === "eu" ? "boards-api.eu.greenhouse.io" : "boards-api.greenhouse.io";
-  // Boards grandes (600+ avisos con descripción) pesan 10-20 MB.
-  const raw = await safeGetJson(`https://${host}/v1/boards/${slugOf(source)}/jobs?content=true`, { maxBytes: 30 * 1024 * 1024, ...net });
+  const raw = await safeGetJson(`https://boards-api.greenhouse.io/v1/boards/${slugOf(source)}/jobs`, withLimit(net, LIMITS.greenhouse));
   const r = ghSchema.safeParse(raw);
   if (!r.success) throw new NetError("Respuesta de Greenhouse con un formato inesperado", "invalid");
   const b = board(source, "greenhouse");
-  const jobs = r.data.jobs.map((j) => fromNormalized(normalizeGreenhouse({ ...j, id: Number(j.id), content: j.content ?? undefined, location: { name: j.location?.name ?? undefined } } as Parameters<typeof normalizeGreenhouse>[0], b), source.careersUrl));
+  const jobs = r.data.jobs.map((j) => {
+    const n = fromNormalized(normalizeGreenhouse({ ...j, id: Number(j.id), content: undefined, location: { name: j.location?.name ?? undefined } } as Parameters<typeof normalizeGreenhouse>[0], b), source.careersUrl);
+    return { ...n, remoteType: remoteTypeFrom({ location: j.location?.name, fallback: n.remoteType }) };
+  });
   const total = r.data.meta?.total;
-  return { jobs, complete: total === undefined || total === jobs.length, received: jobs.length };
+  // Boards EU (job-boards.eu.greenhouse.io) se leen por la misma API; la región queda para los links.
+  const eu = r.data.jobs.some((j) => /\.eu\.greenhouse\.io/.test(j.absolute_url));
+  return { jobs, complete: total === undefined || total === jobs.length, received: jobs.length, ...(eu ? { patch: { region: "eu" as const } } : {}) };
 };
 
 /* ---------- Lever (Postings API, US y EU, paginada) ---------- */
@@ -113,11 +155,12 @@ const leverSchema = z.array(
     hostedUrl: z.string().url(),
     categories: z.looseObject({}).optional(),
     createdAt: z.number().optional(),
+    workplaceType: z.string().optional().nullable(),
   }),
 );
 
 export const LEVER_PAGE = 100;
-const LEVER_MAX_PAGES = 20;
+const LEVER_MAX_PAGES = 40;
 
 export const lever: Adapter = async (source, net) => {
   const regions: ("us" | "eu")[] = source.region ? [source.region] : ["us", "eu"];
@@ -128,11 +171,16 @@ export const lever: Adapter = async (source, net) => {
       const out: RadarPosting[] = [];
       let complete = false;
       for (let page = 0; page < LEVER_MAX_PAGES; page++) {
-        const raw = await safeGetJson(`https://${host}/v0/postings/${slugOf(source)}?mode=json&skip=${page * LEVER_PAGE}&limit=${LEVER_PAGE}`, net);
+        const raw = await safeGetJson(`https://${host}/v0/postings/${slugOf(source)}?mode=json&skip=${page * LEVER_PAGE}&limit=${LEVER_PAGE}`, withLimit(net, LIMITS.lever));
         const r = leverSchema.safeParse(raw);
         if (!r.success) throw new NetError("Respuesta de Lever con un formato inesperado", "invalid");
         const b = board(source, "lever");
-        out.push(...r.data.map((p) => fromNormalized(normalizeLever(p as Parameters<typeof normalizeLever>[0], b), source.careersUrl)));
+        out.push(
+          ...r.data.map((p) => {
+            const n = fromNormalized(normalizeLever(p as Parameters<typeof normalizeLever>[0], b), source.careersUrl);
+            return { ...n, remoteType: remoteTypeFrom({ location: n.location, workplaceType: p.workplaceType, fallback: n.remoteType }) };
+          }),
+        );
         if (r.data.length < LEVER_PAGE) {
           complete = true;
           break;
@@ -157,19 +205,190 @@ const ashbySchema = z.object({
       title: z.string().min(1),
       jobUrl: z.string().url(),
       isListed: z.boolean().optional(),
+      isRemote: z.boolean().optional().nullable(),
+      workplaceType: z.string().optional().nullable(),
+      location: z.string().optional().nullable(),
     }),
   ),
 });
 
+/** Campos que se descartan al parsear (las descripciones de un board grande son la mayor parte del peso). */
+const ASHBY_DROP = new Set(["descriptionHtml", "descriptionPlain", "compensation", "address"]);
+
+/** Ashby: guarda sólo id, título, área, equipo, ubicaciones, modalidad, fecha y link. Las descripciones, bajo demanda. */
 export const ashby: Adapter = async (source, net) => {
-  const raw = await safeGetJson(`https://api.ashbyhq.com/posting-api/job-board/${slugOf(source)}`, net);
+  const res = await safeGet(`https://api.ashbyhq.com/posting-api/job-board/${slugOf(source)}`, { accept: "application/json", ...withLimit(net, LIMITS.ashby) });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(res.text, (k, v) => (ASHBY_DROP.has(k) ? undefined : v));
+  } catch {
+    throw new NetError("La respuesta no es JSON", "invalid", res.status);
+  }
   const r = ashbySchema.safeParse(raw);
   if (!r.success) throw new NetError("Respuesta de Ashby con un formato inesperado", "invalid");
   const b = board(source, "ashby");
   // isListed=false: el empleador no quiere que aparezca en listados.
   const listed = r.data.jobs.filter((j) => j.isListed !== false);
-  return { jobs: listed.map((j) => fromNormalized(normalizeAshby(j as Parameters<typeof normalizeAshby>[0], b), source.careersUrl)), complete: true, received: r.data.jobs.length };
+  return {
+    jobs: listed.map((j) => {
+      const n = fromNormalized(normalizeAshby(j as Parameters<typeof normalizeAshby>[0], b), source.careersUrl);
+      return { ...n, description: "", remoteType: remoteTypeFrom({ location: j.location, workplaceType: j.workplaceType, isRemote: j.isRemote, fallback: n.remoteType }) };
+    }),
+    complete: true,
+    received: r.data.jobs.length,
+  };
 };
+
+/* ---------- Workable (sólo si se detectó en la página: sondear cuentas inexistentes lo bloquea) ---------- */
+
+const workableSchema = z.object({
+  jobs: z.array(z.looseObject({ title: z.string().min(1), shortcode: z.string().min(1), url: z.string().optional(), city: z.string().optional().nullable(), country: z.string().optional().nullable(), telecommuting: z.boolean().optional().nullable(), published_on: z.string().optional().nullable(), department: z.string().optional().nullable() })),
+});
+
+export const workable: Adapter = async (source, net) => {
+  const raw = await safeGetJson(`https://apply.workable.com/api/v1/widget/accounts/${slugOf(source)}`, withLimit(net, LIMITS.workable));
+  const r = workableSchema.safeParse(raw);
+  if (!r.success) throw new NetError("Respuesta de Workable con un formato inesperado", "invalid");
+  const jobs = r.data.jobs.map((j) => {
+    const location = clip([j.city, j.country].filter(Boolean).join(", "), 200);
+    return {
+      externalId: clip(j.shortcode, 120),
+      title: clip(j.title, 200),
+      url: httpsOr(j.url ?? `https://apply.workable.com/${source.externalBoardId}/j/${j.shortcode}/`, source.careersUrl),
+      location,
+      remoteType: remoteTypeFrom({ location, isRemote: j.telecommuting ?? null }),
+      department: clip(j.department, 120),
+      publishedAt: isoOrNull(j.published_on),
+      description: "",
+    };
+  });
+  return { jobs, complete: true, received: jobs.length };
+};
+
+/* ---------- SmartRecruiters (paginada) ---------- */
+
+const srSchema = z.object({
+  totalFound: z.number().optional(),
+  content: z.array(z.looseObject({ id: z.string().min(1), name: z.string().min(1), releasedDate: z.string().optional().nullable(), location: z.looseObject({ city: z.string().optional().nullable(), country: z.string().optional().nullable(), fullLocation: z.string().optional().nullable(), remote: z.boolean().optional().nullable(), hybrid: z.boolean().optional().nullable() }).optional().nullable(), department: z.looseObject({ label: z.string().optional().nullable() }).optional().nullable() })),
+});
+
+export const smartrecruiters: Adapter = async (source, net) => {
+  const out: RadarPosting[] = [];
+  let total = 0;
+  for (let page = 0; page < 30; page++) {
+    const raw = await safeGetJson(`https://api.smartrecruiters.com/v1/companies/${slugOf(source)}/postings?limit=100&offset=${page * 100}`, withLimit(net, LIMITS.smartrecruiters));
+    const r = srSchema.safeParse(raw);
+    if (!r.success) throw new NetError("Respuesta de SmartRecruiters con un formato inesperado", "invalid");
+    total = r.data.totalFound ?? total;
+    for (const j of r.data.content) {
+      const location = clip(j.location?.fullLocation ?? [j.location?.city, j.location?.country].filter(Boolean).join(", "), 200);
+      out.push({
+        externalId: j.id,
+        title: clip(j.name, 200),
+        url: `https://jobs.smartrecruiters.com/${source.externalBoardId}/${j.id}`,
+        location,
+        remoteType: remoteTypeFrom({ location, workplaceType: j.location?.hybrid ? "hybrid" : null, isRemote: j.location?.remote ?? null }),
+        department: clip(j.department?.label, 120),
+        publishedAt: isoOrNull(j.releasedDate),
+        description: "",
+      });
+    }
+    if (r.data.content.length < 100) break;
+  }
+  return { jobs: out, complete: !total || out.length >= total, received: out.length };
+};
+
+/* ---------- Teamtailor (RSS público del sitio de empleos, también en dominios propios) ---------- */
+
+export const teamtailor: Adapter = async (source, net) => {
+  const host = source.externalBoardId ?? "";
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) throw new NetError("Sitio de Teamtailor inválido", "invalid");
+  const out: RadarPosting[] = [];
+  let complete = false;
+  for (let page = 0; page < 20; page++) {
+    const res = await safeGet(`https://${host}/jobs.rss?per_page=100&offset=${page * 100}`, { accept: "application/rss+xml, application/xml", ...withLimit(net, LIMITS.teamtailor) });
+    const $ = load(res.text, { xml: true });
+    const items = $("item").toArray();
+    for (const it of items) {
+      const el = $(it);
+      const link = el.children("link").text().trim();
+      const location = clip(el.find("tt\\:location, location").map((_, x) => $(x).find("tt\\:city, city").text() || $(x).text()).get().join(" · "), 200);
+      const remote = el.children("remote_status, tt\\:remote-status").text();
+      out.push({
+        externalId: clip(el.children("guid").text() || link, 120),
+        title: clip(el.children("title").text(), 200),
+        url: httpsOr(link, source.careersUrl),
+        location,
+        remoteType: remoteTypeFrom({ location: `${location} ${remote}` }),
+        department: clip(el.find("tt\\:department, department").first().text(), 120),
+        publishedAt: isoOrNull(el.children("pubDate").text()),
+        description: "",
+      });
+    }
+    if (items.length < 100) {
+      complete = true;
+      break;
+    }
+  }
+  return { jobs: out.filter((j) => j.title && j.externalId), complete, received: out.length };
+};
+
+/* ---------- Recruitee ---------- */
+
+const recruiteeSchema = z.object({
+  offers: z.array(z.looseObject({ id: z.union([z.number(), z.string()]), title: z.string().min(1), careers_url: z.string().optional().nullable(), location: z.string().optional().nullable(), remote: z.boolean().optional().nullable(), hybrid: z.boolean().optional().nullable(), on_site: z.boolean().optional().nullable(), published_at: z.string().optional().nullable(), department: z.string().optional().nullable() })),
+});
+
+export const recruitee: Adapter = async (source, net) => {
+  const raw = await safeGetJson(`https://${slugOf(source)}.recruitee.com/api/offers/`, withLimit(net, LIMITS.recruitee));
+  const r = recruiteeSchema.safeParse(raw);
+  if (!r.success) throw new NetError("Respuesta de Recruitee con un formato inesperado", "invalid");
+  const jobs = r.data.offers.map((o) => ({
+    externalId: String(o.id),
+    title: clip(o.title, 200),
+    url: httpsOr(o.careers_url ?? "", source.careersUrl),
+    location: clip(o.location, 200),
+    remoteType: remoteTypeFrom({ location: o.location, workplaceType: o.hybrid ? "hybrid" : o.on_site ? "onsite" : null, isRemote: o.remote ?? null }),
+    department: clip(o.department, 120),
+    publishedAt: isoOrNull(o.published_at),
+    description: "",
+  }));
+  return { jobs, complete: true, received: jobs.length };
+};
+
+/* ---------- Personio (XML público) ---------- */
+
+export const personio: Adapter = async (source, net) => {
+  const slug = slugOf(source);
+  const res = await safeGet(`https://${slug}.jobs.personio.de/xml`, { accept: "application/xml", ...withLimit(net, LIMITS.personio) });
+  if (!/<workzag-jobs/i.test(res.text)) throw new NetError("Respuesta de Personio con un formato inesperado", "invalid");
+  const $ = load(res.text, { xml: true });
+  const jobs = $("position")
+    .toArray()
+    .map((p) => {
+      const el = $(p);
+      const id = el.children("id").text().trim();
+      const location = clip([el.children("office").text(), ...el.find("additionalOffices office").map((_, x) => $(x).text()).get()].filter(Boolean).join(" · "), 200);
+      return {
+        externalId: id,
+        title: clip(el.children("name").text(), 200),
+        url: `https://${slug}.jobs.personio.de/job/${id}`,
+        location,
+        remoteType: remoteTypeFrom({ location }),
+        department: clip(el.children("department").text(), 120),
+        publishedAt: isoOrNull(el.children("createdAt").text()),
+        description: "",
+      };
+    })
+    .filter((j) => j.externalId && j.title);
+  return { jobs, complete: true, received: jobs.length };
+};
+
+function isoOrNull(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
 
 /* ---------- robots.txt ---------- */
 
@@ -288,10 +507,47 @@ export function parseJsonLdJobs(html: string, pageUrl: string): RadarPosting[] {
 export const jsonld: Adapter = async (source, net) => {
   const url = source.resolvedUrl || source.careersUrl;
   if (!(await robotsAllowed(url, net))) throw new NetError("robots.txt no permite leer la página", "blocked");
-  const page = await safeGet(url, { ...net, accept: "text/html", maxBytes: 3 * 1024 * 1024 });
+  const page = await safeGet(url, { accept: "text/html", ...withLimit(net, LIMITS.page) });
   const jobs = parseJsonLdJobs(page.text, page.url);
   // Una página de Careers puede mostrar sólo una parte: nunca cuenta como snapshot completo.
   return { jobs, complete: false, received: jobs.length, note: "JSON-LD: lectura parcial por diseño (no cierra vacantes)" };
 };
 
-export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, jsonld };
+export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, jsonld };
+
+/* ---------- Descripción bajo demanda (al evaluar o analizar una vacante) ---------- */
+
+const robotsCache = new Map<string, { at: number; ok: boolean }>();
+async function robotsOk(url: string, net: NetOptions): Promise<boolean> {
+  const origin = new URL(url).origin;
+  const hit = robotsCache.get(origin);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.ok;
+  const ok = await robotsAllowed(url, net);
+  robotsCache.set(origin, { at: Date.now(), ok });
+  return ok;
+}
+
+/**
+ * Texto de UNA vacante. Greenhouse y Lever por su API; Ashby y el resto, del JSON-LD de la página del aviso
+ * (si robots.txt lo permite). Devuelve "" si no se pudo: la vacante queda sin descripción, nunca inventada.
+ */
+export async function fetchDescription(source: Pick<CompanySource, "provider" | "externalBoardId" | "region">, job: { externalId: string; url: string }, net: NetOptions = {}): Promise<string> {
+  const lim = withLimit(net, LIMITS.detail);
+  try {
+    if (source.provider === "greenhouse" && source.externalBoardId && /^\d+$/.test(job.externalId)) {
+      const raw = (await safeGetJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(source.externalBoardId)}/jobs/${job.externalId}`, lim)) as { content?: string };
+      return htmlToText(raw?.content ?? "", MAX_DESC);
+    }
+    if (source.provider === "lever" && source.externalBoardId) {
+      const host = source.region === "eu" ? "api.eu.lever.co" : "api.lever.co";
+      const raw = (await safeGetJson(`https://${host}/v0/postings/${encodeURIComponent(source.externalBoardId)}/${encodeURIComponent(job.externalId)}?mode=json`, lim)) as { descriptionPlain?: string; lists?: { text?: string; content?: string }[] };
+      const lists = (raw?.lists ?? []).map((l) => `${l.text ?? ""}\n${htmlToText(l.content, 2000)}`).join("\n");
+      return [raw?.descriptionPlain ?? "", lists].filter(Boolean).join("\n\n").slice(0, MAX_DESC);
+    }
+    if (!/^https:\/\//.test(job.url) || !(await robotsOk(job.url, net))) return "";
+    const page = await safeGet(job.url, { accept: "text/html", ...lim });
+    return parseJsonLdJobs(page.text, page.url)[0]?.description ?? "";
+  } catch {
+    return "";
+  }
+}

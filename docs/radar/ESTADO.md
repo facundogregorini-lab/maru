@@ -2,6 +2,15 @@
 
 Traspaso entre sesiones. Lo actualiza cada sesión al terminar.
 
+## 30/11/2026: fuentes grandes y sondeo de ATS
+
+- **Causas reales:** el board Ashby de OpenAI pesa 14,6 MB (tope anterior 5 MB); SpaceX con `content=true` pesa 33,8 MB; `openai.com/careers` no enlaza el ATS (sí `/careers/search`); Fever usa un front propio sobre Greenhouse EU (board `feverup`, sin señales en el HTML); `boards-api.eu.greenhouse.io` no existe: la API de EE. UU. sirve también los boards EU.
+- **Lectura:** Greenhouse sin `content`, descripción bajo demanda (`fetchDescription`); Ashby sin descripciones al parsear; `LIMITS` por proveedor; mensajes de error accionables (`explainError` en `net.ts`). Adaptadores nuevos: Workable, SmartRecruiters, Teamtailor (RSS), Recruitee y Personio (XML).
+- **Detección:** `probeBoards` en `resolve.ts` (candidatos fuertes del dominio/subdominio; el nombre sólo en Greenhouse confirmado por nombre del board o job id). Workable no se sondea a ciegas (estrangula IPs). SmartRecruiters responde 200 aunque la cuenta no exista: se exige al menos una vacante.
+- **Ficha:** `discoverSource` en `enrich.ts`; `companyFacts` (`sources/facts.ts`) completa áreas y región desde las vacantes, sin pisar datos.
+- **Match:** modalidad consistente (`remoteTypeFrom`), elegibilidad con país de residencia (`homeCountry`), prompt neutro en género.
+- **Worker:** `POST /api/radar/worker` acepta `reresolve: true`.
+
 ## 28/11/2026: rollout para el dueño y alta por nombre
 
 - **Production:** `RADAR_ENABLED=true` y `RADAR_ALLOWLIST` (sólo la cuenta del dueño). Cualquier otra visita recibe 404.

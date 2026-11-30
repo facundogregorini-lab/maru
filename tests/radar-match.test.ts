@@ -32,7 +32,7 @@ const PROFILE: MatchProfile = {
   leadership: { teamSize: 8, evidence: ["equipo de 8"] },
 };
 const PREFS: MatchPrefs = { ...EMPTY_PREFS, rolesDeseados: ["Head of Growth", "Director de Marketing"], seniorities: ["manager", "director", "ejecutivo"] };
-const elig = (over: Partial<RadarEligibilityPrefs> = {}): RadarEligibilityPrefs => ({ authorizedCountries: ["AR", "EU"], relocation: "a_conversar", remote: "cualquiera", minMonthlyUsd: null, ...over });
+const elig = (over: Partial<RadarEligibilityPrefs> = {}): RadarEligibilityPrefs => ({ authorizedCountries: ["AR", "EU"], relocation: "a_conversar", remote: "cualquiera", minMonthlyUsd: null, homeCountry: "AR", ...over });
 const settings = (over: Partial<RadarEligibilityPrefs> = {}): RadarSettings => ({ ...defaultSettings(), eligibility: elig(over) });
 
 const job = (over: Partial<JobOpening> = {}): JobOpening => ({
@@ -81,7 +81,15 @@ describe("score", () => {
 describe("elegibilidad (sólo lo declarado)", () => {
   const e = (j: Partial<JobOpening>, desc = "", p: Partial<RadarEligibilityPrefs> = {}) => eligibilityFor(job(j), desc, elig(p));
   it("remoto global: elegible", () => expect(e({}).status).toBe("eligible"));
-  it("presencial en un país declarado: elegible", () => expect(e({ location: "Berlin, Germany", remoteType: "presencial" }).status).toBe("eligible"));
+  it("presencial donde vive y puede trabajar: elegible", () => expect(e({ location: "Buenos Aires, Argentina", remoteType: "presencial" }).status).toBe("eligible"));
+  it("presencial en otro país (aunque tenga permiso): por verificar si la mudanza está a conversar", () => expect(e({ location: "Berlin, Germany", remoteType: "presencial" }).status).toBe("needs_verification"));
+  it("presencial en otro país con permiso y dispuesto a mudarse: elegible", () => expect(e({ location: "Berlin, Germany", remoteType: "presencial" }, "", { relocation: "si" }).status).toBe("eligible"));
+  it("San Francisco o Nueva York presencial para alguien de Buenos Aires que no se muda: bloqueada", () => {
+    expect(e({ location: "San Francisco, CA", remoteType: "presencial" }, "", { relocation: "no", authorizedCountries: ["AR", "US"] }).status).toBe("blocked");
+    expect(e({ location: "New York, NY", remoteType: "hibrido" }, "", { relocation: "no", authorizedCountries: ["AR", "US"] }).status).toBe("blocked");
+  });
+  it("remoto sólo desde EE. UU. para alguien que vive en Argentina: por verificar aunque tenga permiso", () => expect(e({ location: "Remote-Friendly, United States", remoteType: "remoto" }, "", { authorizedCountries: ["AR", "US"] }).status).toBe("needs_verification"));
+  it("sin saber dónde vive, lo presencial queda por verificar", () => expect(e({ location: "Madrid, Spain", remoteType: "presencial" }, "", { homeCountry: null }).status).toBe("needs_verification"));
   it("presencial en EE. UU. sin permiso y sin relocalización: bloqueada", () => expect(e({ location: "San Francisco, CA", remoteType: "presencial" }, "", { relocation: "no" }).status).toBe("blocked"));
   it("mismo caso con relocalización a conversar: por verificar", () => expect(e({ location: "San Francisco, CA", remoteType: "presencial" }).status).toBe("needs_verification"));
   it("sin países declarados: por verificar (nunca se infiere)", () => expect(e({ location: "London, UK", remoteType: "presencial" }, "", { authorizedCountries: [] }).status).toBe("needs_verification"));

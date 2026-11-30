@@ -275,7 +275,7 @@ export async function readSettings(uid: string): Promise<RadarSettings> {
 
 /* ---------- Vacantes detectadas ---------- */
 
-const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, jsonld: 1, careers: 2 };
+const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, workable: 0, smartrecruiters: 0, teamtailor: 0, recruitee: 0, personio: 0, jsonld: 1, careers: 2 };
 
 /**
  * Duplicados entre fuentes de una misma empresa: misma URL canónica = misma vacante (gana la del ATS).
@@ -369,12 +369,22 @@ export const REVIEW_COOLDOWN_MS = 10 * 60_000;
 /** "Revisar ahora": lee ya las fuentes de una empresa seguida. Cooldown global por empresa. */
 export async function reviewNow(uid: string, companyId: string, opts: { reresolve?: boolean } = {}): Promise<MonitoringRun> {
   await assertFollows(uid, companyId);
-  const sources = (await radarRepos().sources.forCompanies([companyId]))[companyId] ?? [];
-  if (!sources.length) throw new RadarError("Esta empresa no tiene página de Careers. Agregala desde la ficha.", "NO_SOURCE", 409);
   if (!(await radarRepos().leases.acquire(`cooldown:${companyId}`, uid, REVIEW_COOLDOWN_MS))) {
     throw new RadarError("Se revisó hace menos de 10 minutos. Probá un poco más tarde.", "COOLDOWN", 429);
   }
-  return runMonitoring({ companyIds: [companyId], trigger: "manual", budgetMs: 25_000, reresolve: opts.reresolve });
+  let sources = (await radarRepos().sources.forCompanies([companyId]))[companyId] ?? [];
+  // Sin una fuente que funcione: se busca una (ATS probados por dominio y nombre, y rutas típicas de empleos).
+  if (!sources.some((x) => x.status !== "manual" && x.status !== "error")) {
+    const [company] = await radarRepos().companies.getMany([companyId]);
+    const { discoverSource } = await import("./enrich");
+    const found = company ? await discoverSource(company, radarNet()) : null;
+    if (found && !sources.some((x) => x.provider === found.provider && x.externalBoardId === found.externalBoardId)) {
+      sources = [...sources, found];
+      await radarRepos().sources.saveMany({ [companyId]: sources });
+    }
+  }
+  if (!sources.length) throw new RadarError("No encontramos su página de empleos. Agregá el link de Careers en la ficha o tocá «Completar ficha».", "NO_SOURCE", 409);
+  return runMonitoring({ companyIds: [companyId], trigger: "manual", budgetMs: 45_000, reresolve: opts.reresolve });
 }
 
 /** Agrega una página de Careers a una empresa seguida (la fuente queda pendiente). */
@@ -400,7 +410,16 @@ export async function jobForHandoff(uid: string, companyId: string, jobId: strin
   const job = jobs.find((j) => j.id === jobId);
   if (!job) throw new RadarError("No encontramos esa vacante.", "NOT_FOUND", 404);
   const [company] = await radarRepos().companies.getMany([companyId]);
-  return { job, description: (await radarRepos().jobs.readDescription(jobId)) ?? "", company: company?.name ?? "" };
+  let description = (await radarRepos().jobs.readDescription(jobId)) ?? "";
+  if (!description) {
+    const src = ((await radarRepos().sources.forCompanies([companyId]))[companyId] ?? []).find((x) => x.id === job.sourceId);
+    if (src) {
+      const { fetchDescription } = await import("./sources/adapters");
+      description = await fetchDescription(src, { externalId: job.externalJobId, url: job.url }, radarNet());
+      if (description) await radarRepos().jobs.writeDescriptions({ [jobId]: description });
+    }
+  }
+  return { job, description, company: company?.name ?? "" };
 }
 
 export { assertFollows };
@@ -413,6 +432,12 @@ export async function completeCompany(uid: string, companyId: string): Promise<{
   }
   const { enrichCompany } = await import("./enrich");
   const r = await enrichCompany(companyId, { net: radarNet() });
-  if (r.sources.length) await runMonitoring({ companyIds: [companyId], trigger: "manual", budgetMs: 25_000 });
-  return { filled: r.filled, verifiedDomain: r.verifiedDomain, usedAi: r.usedAi };
+  if (r.sources.length) await runMonitoring({ companyIds: [companyId], trigger: "manual", budgetMs: 45_000 });
+  // Áreas: primero las de sus vacantes (las completa la lectura); si no hay, las que estima la IA.
+  const [after] = await radarRepos().companies.getMany([companyId]);
+  if (after && !after.suggestedAreas.length && r.suggestedAreas.length) {
+    await radarRepos().companies.saveMany([{ ...after, suggestedAreas: r.suggestedAreas.slice(0, 5), estimated: [...new Set([...(after.estimated ?? []), "suggestedAreas"])], updatedAt: new Date().toISOString() }]);
+    r.filled.push("áreas");
+  } else if (after && after.suggestedAreas.length && !r.filled.includes("áreas")) r.filled.push("áreas");
+  return { filled: [...new Set(r.filled)], verifiedDomain: r.verifiedDomain, usedAi: r.usedAi };
 }
