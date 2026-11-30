@@ -1867,6 +1867,16 @@
       "evidence": "https://x28.hiringroom.com/portal",
       "addedAt": "2026-10-22",
       "status": "candidata"
+    },
+    {
+      "name": "BlackBox Strategies",
+      "sourceId": "ashby",
+      "slug": "blackbox-strategies",
+      "region": "us",
+      "sector": "",
+      "evidence": "https://jobs.ashbyhq.com/blackbox-strategies",
+      "addedAt": "2026-11-30",
+      "status": "candidata"
     }
   ]
 }
