@@ -6,7 +6,7 @@ import { llmEnabled } from "./match/llm";
 import { radarRepos } from "./repo";
 import { safeGet, type NetOptions } from "./sources/net";
 import { regionFrom } from "./sources/facts";
-import { careersPaths, probeBoards, resolveSource } from "./sources/resolve";
+import { careersLinksIn, careersPaths, probeBoards, resolveSource } from "./sources/resolve";
 import type { Company, CompanySource } from "./types";
 
 /**
@@ -187,6 +187,18 @@ export async function discoverSource(c: Pick<Company, "id" | "name" | "canonical
     // La página existe pero no se puede leer sola (ATS no soportado, sin avisos estructurados, robots): queda
     // registrada para revisión manual, con el motivo, en vez de dejar la ficha sin Careers.
     if (r.status === "manual" && !manual) manual = mkSource(c.id, r.resolvedUrl ?? path, r, now);
+  }
+  if (manual) return manual;
+  // Sin rutas típicas: los links de empleo de la home («Trabajar en INVAP», «Sumate»…).
+  try {
+    const home = await safeGet(`https://${c.canonicalDomain}`, { ...net, retries: 0, accept: "text/html", maxBytes: 3 * 1024 * 1024 });
+    for (const link of careersLinksIn(home.text, home.url)) {
+      const r = await resolveSource(link, { ...net, retries: 0 }, { companyDomain: c.canonicalDomain });
+      if (r.status === "pending") return mkSource(c.id, r.resolvedUrl ?? link, r, now);
+      if (r.status === "manual" && !manual) manual = mkSource(c.id, r.resolvedUrl ?? link, r, now);
+    }
+  } catch {
+    // la home no se pudo leer
   }
   return manual;
 }
