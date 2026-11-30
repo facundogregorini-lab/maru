@@ -290,7 +290,7 @@ describe("board deducido del nombre", () => {
     expect(atsInHtml('<a href="https://apply.workable.com/acme/j/ABC/">x</a>', "https://acme.com")).toMatchObject({ provider: "workable", boardId: "acme" });
     expect(greenhouseJobIds('<a href="/jobs?gh_jid=5054948101">x</a>')).toEqual(["5054948101"]);
     expect(atsInHtml('<a href="https://satellogic.bamboohr.com/jobs/">x</a>', "https://satellogic.com/careers")).toEqual({ provider: "bamboohr", boardId: "satellogic" });
-    expect(unsupportedAts('<a href="https://acme.wd5.myworkdayjobs.com/es">x</a>')).toBe("Workday");
+    expect(unsupportedAts('<a href="https://careers-acme.icims.com/jobs">x</a>')).toBe("iCIMS");
   });
 });
 

@@ -6,7 +6,7 @@ import { llmEnabled } from "./match/llm";
 import { radarRepos } from "./repo";
 import { safeGet, type NetOptions } from "./sources/net";
 import { regionFrom } from "./sources/facts";
-import { careersLinksIn, careersPaths, probeBoards, resolveSource } from "./sources/resolve";
+import { careersLinksIn, careersPaths, probeBoards, resolveSource, workdayBoardUrl } from "./sources/resolve";
 import type { Company, CompanySource } from "./types";
 
 /**
@@ -214,6 +214,7 @@ function atsUrl(a: { provider: string; boardId: string; region?: "us" | "eu" }):
     case "recruitee": return `https://${a.boardId}.recruitee.com/`;
     case "personio": return `https://${a.boardId}.jobs.personio.de/`;
     case "bamboohr": return `https://${a.boardId}.bamboohr.com/careers`;
+    case "workday": return workdayBoardUrl(a.boardId);
     default: return "";
   }
 }
