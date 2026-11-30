@@ -14,7 +14,7 @@ import { resolveSource } from "./resolve";
  * "Revisar ahora", el script `scripts/radar-monitor.ts` o la ruta protegida /api/radar/worker.
  */
 
-export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, workable: 1, smartrecruiters: 2, teamtailor: 2, recruitee: 2, personio: 2, bamboohr: 2, jsonld: 1, careers: 2 };
+export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, workable: 1, smartrecruiters: 2, teamtailor: 2, recruitee: 2, personio: 2, bamboohr: 2, workday: 2, jsonld: 1, careers: 2 };
 
 export type WorkerOptions = {
   companyIds?: string[];

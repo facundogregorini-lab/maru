@@ -14,7 +14,7 @@ import { NetError, assertSafeUrl, explainError, safeGet, safeGetJson, safeGetPre
  * 4. si no hay ATS y robots lo permite, JSON-LD JobPosting; 5. si nada, `manual`.
  */
 
-export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr">;
+export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday">;
 export type AtsRef = { provider: AtsProvider; boardId: string; region?: "us" | "eu" };
 
 const BAD_SLUGS = new Set(["embed", "jobs", "job_board", "v1", "v3", "api", "posting-api", "careers", "js", "www", "apply", "j", "widget", "accounts", "postings", "job-board", "static", "assets", "cdn"]);
@@ -58,6 +58,12 @@ export function atsFromUrl(raw: string): AtsRef | null {
   if (rc && okSlug(rc[1])) return { provider: "recruitee", boardId: rc[1] };
   const ps = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(de|com)$/);
   if (ps && okSlug(ps[1])) return { provider: "personio", boardId: ps[1] };
+  const wd = host.match(/^([a-z0-9-]+)\.(wd\d{1,3})\.myworkdayjobs\.com$/);
+  if (wd) {
+    // El sitio es el primer segmento que no es un idioma (/en-US/External/… → External).
+    const site = parts.find((p) => !/^[a-z]{2}(-[A-Z]{2})?$/.test(p));
+    if (site && /^[A-Za-z0-9_-]{1,80}$/.test(site) && !["wday", "job", "jobs"].includes(site.toLowerCase())) return { provider: "workday", boardId: `${wd[1]}.${wd[2]}/${site}` };
+  }
   const bb = host.match(/^([a-z0-9-]+)\.bamboohr\.com$/);
   if (bb && okSlug(bb[1]) && bb[1] !== "www" && bb[1] !== "api") return { provider: "bamboohr", boardId: bb[1] };
   return null;
@@ -77,6 +83,7 @@ const INLINE: RegExp[] = [
   /https?:\\?\/\\?\/[a-z0-9-]+\.recruitee\.com/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.jobs\.personio\.(?:de|com)/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.bamboohr\.com/g,
+  /https?:\\?\/\\?\/[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com(?:\\?\/[A-Za-z]{2}-[A-Z]{2})?\\?\/[A-Za-z0-9_-]+/g,
 ];
 
 /** Busca un ATS en el HTML (links, iframes, scripts y su código). Devuelve el más frecuente. */
@@ -116,7 +123,6 @@ export function greenhouseJobIds(html: string): string[] {
 
 /** ATS que Radar todavía no lee: se informa en la nota para que la persona sepa por qué queda manual. */
 const UNSUPPORTED: [RegExp, string][] = [
-  [/myworkdayjobs\.com/i, "Workday"],
   [/rippling(-ats)?\.com\/[^"']*jobs|ats\.rippling\.com/i, "Rippling"],
   [/jobs\.gem\.com/i, "Gem"],
   [/icims\.com/i, "iCIMS"],
@@ -294,6 +300,12 @@ export function careersLinksIn(html: string, baseUrl: string, max = 3): string[]
     out.push({ url: url.toString().replace(/#.*$/, ""), score: (inText ? 2 : 0) + (inPath ? 1 : 0) + (atsFromUrl(url.toString()) ? 3 : 0) });
   });
   return [...new Map(out.sort((a, b) => b.score - a.score).map((x) => [x.url, x])).keys()].slice(0, max);
+}
+
+/** Workday: boardId «tenant.wdN/sitio» → página pública del sitio. */
+export function workdayBoardUrl(boardId: string): string {
+  const [hostPart, site] = boardId.split("/");
+  return `https://${hostPart}.myworkdayjobs.com/${site}`;
 }
 
 export function careersPaths(domain: string): string[] {

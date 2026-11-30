@@ -34,6 +34,8 @@ export type NetOptions = {
   retries?: number;
   maxRetryAfterMs?: number;
   accept?: string;
+  /** Si está, el pedido es POST con este cuerpo JSON (APIs de búsqueda como la de Workday). No sigue redirecciones. */
+  jsonBody?: unknown;
   /** Cuenta cada intento (para monitoring_run_items). */
   onAttempt?: () => void;
 };
@@ -128,7 +130,9 @@ export async function safeGet(raw: string, opts: NetOptions = {}): Promise<NetRe
     maxRetryAfterMs = 30_000,
     accept = "application/json",
     onAttempt,
+    jsonBody,
   } = opts;
+  const post = jsonBody !== undefined;
   let attempt = 0;
   for (;;) {
     let url = (await assertSafeUrl(raw, resolve)).toString();
@@ -136,8 +140,14 @@ export async function safeGet(raw: string, opts: NetOptions = {}): Promise<NetRe
     try {
       onAttempt?.();
       for (let hop = 0; ; hop++) {
-        res = await fetchImpl(url, { redirect: "manual", headers: { "User-Agent": RADAR_USER_AGENT, Accept: accept }, signal: AbortSignal.timeout(timeoutMs) });
+        res = await fetchImpl(url, {
+          redirect: "manual",
+          ...(post ? { method: "POST", body: JSON.stringify(jsonBody) } : {}),
+          headers: { "User-Agent": RADAR_USER_AGENT, Accept: accept, ...(post ? { "Content-Type": "application/json" } : {}) },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
         const loc = res.headers.get("location");
+        if (post && res.status >= 300 && res.status < 400) throw new NetError("Redirección inesperada", "invalid", res.status);
         if (res.status >= 300 && res.status < 400 && loc) {
           if (hop >= 4) throw new NetError("Demasiadas redirecciones", "invalid", res.status);
           url = (await assertSafeUrl(new URL(loc, url).toString(), resolve)).toString();
@@ -248,4 +258,4 @@ export function explainError(err: unknown, ctx: { provider?: string; board?: str
   return "No pudimos leer la fuente. Probá «Reintentar verificación» o agregá el link del ATS.";
 }
 
-const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio", bamboohr: "BambooHR" };
+const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio", bamboohr: "BambooHR", workday: "Workday" };

@@ -91,6 +91,7 @@ export const LIMITS = {
   recruitee: { maxBytes: 20 * 1024 * 1024, timeoutMs: 30_000 },
   personio: { maxBytes: 10 * 1024 * 1024, timeoutMs: 30_000 },
   bamboohr: { maxBytes: 5 * 1024 * 1024, timeoutMs: 30_000 },
+  workday: { maxBytes: 1024 * 1024, timeoutMs: 20_000 },
   page: { maxBytes: 5 * 1024 * 1024, timeoutMs: 20_000 },
   detail: { maxBytes: 3 * 1024 * 1024, timeoutMs: 15_000 },
 } as const;
@@ -543,7 +544,56 @@ export const bamboohr: Adapter = async (source, net) => {
   return { jobs, complete: true, received: jobs.length };
 };
 
-export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, bamboohr, jsonld };
+/* ---------- Workday (API pública del sitio de empleos, de a 20) ---------- */
+
+const workdayPage = z.object({
+  total: z.number().int().nonnegative().optional(),
+  jobPostings: z.array(z.looseObject({ title: z.string().min(1), externalPath: z.string().min(2), locationsText: z.string().optional().nullable(), bulletFields: z.array(z.string()).optional().nullable() })),
+});
+const WORKDAY_PAGE = 20;
+const WORKDAY_MAX_PAGES = 150;
+
+/** boardId «tenant.wdN/sitio» → host, tenant y sitio. */
+export function workdayParts(boardId: string): { host: string; tenant: string; site: string } | null {
+  const m = boardId.match(/^([a-z0-9-]+)\.(wd\d{1,3})\/([A-Za-z0-9_-]{1,80})$/);
+  return m ? { host: `${m[1]}.${m[2]}.myworkdayjobs.com`, tenant: m[1], site: m[3] } : null;
+}
+
+export const workday: Adapter = async (source, net) => {
+  const w = workdayParts(source.externalBoardId ?? "");
+  if (!w) throw new NetError("Falta el sitio de Workday", "invalid");
+  const api = `https://${w.host}/wday/cxs/${w.tenant}/${w.site}/jobs`;
+  const out: RadarPosting[] = [];
+  let total = 0;
+  let complete = false;
+  for (let page = 0; page < WORKDAY_MAX_PAGES; page++) {
+    const raw = await safeGetJson(api, { ...withLimit(net, LIMITS.workday), jsonBody: { appliedFacets: {}, limit: WORKDAY_PAGE, offset: page * WORKDAY_PAGE, searchText: "" } });
+    const r = workdayPage.safeParse(raw);
+    if (!r.success) throw new NetError("Respuesta de Workday con un formato inesperado", "invalid");
+    // Workday informa el total sólo en la primera página.
+    if (page === 0) total = r.data.total ?? 0;
+    for (const j of r.data.jobPostings) {
+      const location = clip(j.locationsText, 200);
+      out.push({
+        externalId: clip(j.bulletFields?.[0] || j.externalPath.split("_").pop() || j.externalPath, 120),
+        title: clip(j.title, 200),
+        url: `https://${w.host}/${w.site}${j.externalPath.startsWith("/") ? "" : "/"}${j.externalPath}`,
+        location,
+        remoteType: remoteTypeFrom({ location }),
+        department: "",
+        publishedAt: null,
+        description: "",
+      });
+    }
+    if (r.data.jobPostings.length < WORKDAY_PAGE || out.length >= total) {
+      complete = true;
+      break;
+    }
+  }
+  return { jobs: out.filter((j) => j.title && j.externalId), complete, received: out.length };
+};
+
+export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, bamboohr, workday, jsonld };
 
 /* ---------- Descripción bajo demanda (al evaluar o analizar una vacante) ---------- */
 
@@ -573,6 +623,15 @@ export async function fetchDescription(source: Pick<CompanySource, "provider" | 
       const raw = (await safeGetJson(`https://${host}/v0/postings/${encodeURIComponent(source.externalBoardId)}/${encodeURIComponent(job.externalId)}?mode=json`, lim)) as { descriptionPlain?: string; lists?: { text?: string; content?: string }[] };
       const lists = (raw?.lists ?? []).map((l) => `${l.text ?? ""}\n${htmlToText(l.content, 2000)}`).join("\n");
       return [raw?.descriptionPlain ?? "", lists].filter(Boolean).join("\n\n").slice(0, MAX_DESC);
+    }
+    if (source.provider === "workday" && source.externalBoardId) {
+      const w = workdayParts(source.externalBoardId);
+      const path = w ? new URL(job.url).pathname.replace(new RegExp(`^/${w.site}`), "") : "";
+      if (w && path.startsWith("/job/")) {
+        const raw = (await safeGetJson(`https://${w.host}/wday/cxs/${w.tenant}/${w.site}${path}`, lim)) as { jobPostingInfo?: { jobDescription?: string } };
+        return htmlToText(raw?.jobPostingInfo?.jobDescription ?? "", MAX_DESC);
+      }
+      return "";
     }
     if (source.provider === "bamboohr" && source.externalBoardId && /^\d+$/.test(job.externalId)) {
       const raw = (await safeGetJson(`https://${encodeURIComponent(source.externalBoardId)}.bamboohr.com/careers/${job.externalId}/detail`, lim)) as { result?: { jobOpening?: { description?: string } } };
