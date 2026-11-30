@@ -566,8 +566,12 @@ export const workday: Adapter = async (source, net) => {
   const out: RadarPosting[] = [];
   let total = 0;
   let complete = false;
+  const headers = { Origin: `https://${w.host}`, Referer: `https://${w.host}/${w.site}`, "Accept-Language": "en-US" };
+  const pause = net.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   for (let page = 0; page < WORKDAY_MAX_PAGES; page++) {
-    const raw = await safeGetJson(api, { ...withLimit(net, LIMITS.workday), jsonBody: { appliedFacets: {}, limit: WORKDAY_PAGE, offset: page * WORKDAY_PAGE, searchText: "" } });
+    // Workday limita a quien pide rápido: medio segundo entre páginas.
+    if (page) await pause(500);
+    const raw = await safeGetJson(api, { ...withLimit(net, LIMITS.workday), headers, jsonBody: { appliedFacets: {}, limit: WORKDAY_PAGE, offset: page * WORKDAY_PAGE, searchText: "" } });
     const r = workdayPage.safeParse(raw);
     if (!r.success) throw new NetError("Respuesta de Workday con un formato inesperado", "invalid");
     // Workday informa el total sólo en la primera página.
