@@ -36,6 +36,8 @@ export type NetOptions = {
   accept?: string;
   /** Si está, el pedido es POST con este cuerpo JSON (APIs de búsqueda como la de Workday). No sigue redirecciones. */
   jsonBody?: unknown;
+  /** Encabezados extra (p. ej. Origin y Referer del propio sitio del ATS). */
+  headers?: Record<string, string>;
   /** Cuenta cada intento (para monitoring_run_items). */
   onAttempt?: () => void;
 };
@@ -131,6 +133,7 @@ export async function safeGet(raw: string, opts: NetOptions = {}): Promise<NetRe
     accept = "application/json",
     onAttempt,
     jsonBody,
+    headers: extraHeaders,
   } = opts;
   const post = jsonBody !== undefined;
   let attempt = 0;
@@ -143,7 +146,7 @@ export async function safeGet(raw: string, opts: NetOptions = {}): Promise<NetRe
         res = await fetchImpl(url, {
           redirect: "manual",
           ...(post ? { method: "POST", body: JSON.stringify(jsonBody) } : {}),
-          headers: { "User-Agent": RADAR_USER_AGENT, Accept: accept, ...(post ? { "Content-Type": "application/json" } : {}) },
+          headers: { "User-Agent": RADAR_USER_AGENT, Accept: accept, ...(post ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
           signal: AbortSignal.timeout(timeoutMs),
         });
         const loc = res.headers.get("location");
