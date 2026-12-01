@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { askStructured, planModel, usingPlanModel } from "../claude";
+import { dbConfigured, getManyJson, pipeline } from "../db";
 import { monthlyWanted } from "./fit";
 import { SENIORITY_LABEL } from "./labels";
 import { ROLE_CAP, ROLE_FIT_FLOOR, type RankedItem, type RankOutput, type ScoreBreakdown } from "./ranking";
@@ -113,6 +114,55 @@ function cacheSet(key: string, value: AiEval, now: number) {
 /** Para tests. */
 export function resetRerankCache() {
   cache.clear();
+}
+
+/*
+ * Caché en la base (pedido del dueño, 01/12/2026): la memoria de cada servidor dura poco en Vercel, así que el mismo
+ * perfil volvía a pagar la IA al entrar otra vez al match. La evaluación de cada aviso se guarda 7 días bajo una clave
+ * que depende del modelo, del perfil, de las preferencias y del contenido del aviso: cambiar el CV o lo que busca
+ * vuelve a evaluar; entrar de nuevo, guardar o descartar no. Va cifrada (AES-256-GCM) con una clave que sale del
+ * perfil mismo: sin el perfil, que sólo tiene el navegador de la persona, no se puede leer.
+ */
+export const DB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const dbKey = (key: string) => `maru:match:ia:${key}`;
+
+function seal(value: AiEval, secret: Buffer): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", secret, iv);
+  const body = Buffer.concat([c.update(JSON.stringify(value), "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), body]).toString("base64");
+}
+
+function unseal(sealed: string, secret: Buffer): AiEval | null {
+  try {
+    const raw = Buffer.from(sealed, "base64");
+    const d = createDecipheriv("aes-256-gcm", secret, raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    const parsed = AvisoSchema.safeParse(JSON.parse(Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function dbCacheGet(keys: string[], secret: Buffer): Promise<(AiEval | null)[]> {
+  if (!keys.length || !dbConfigured()) return keys.map(() => null);
+  try {
+    const raw = await getManyJson<string>(keys.map(dbKey));
+    return raw.map((r) => (typeof r === "string" ? unseal(r, secret) : null));
+  } catch {
+    console.warn("MARU_MATCH_RERANK_CACHE_UNAVAILABLE");
+    return keys.map(() => null);
+  }
+}
+
+async function dbCacheSet(entries: [string, AiEval][], secret: Buffer): Promise<void> {
+  if (!entries.length || !dbConfigured()) return;
+  try {
+    await pipeline(entries.map(([key, value]) => ["SET", dbKey(key), JSON.stringify(seal(value, secret)), "PX", DB_CACHE_TTL_MS]));
+  } catch {
+    console.warn("MARU_MATCH_RERANK_CACHE_UNAVAILABLE");
+  }
 }
 
 /* ---------- armado del pedido ---------- */
@@ -251,7 +301,9 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
   const now = input.now ?? Date.now();
   const evaluate = input.evaluate ?? defaultEvaluate;
   const model = rerankModel();
-  const profileKey = createHash("sha256").update(JSON.stringify([profile, prefs])).digest("hex");
+  const profileJson = JSON.stringify([profile, prefs]);
+  const profileKey = createHash("sha256").update(profileJson).digest("hex");
+  const secret = createHash("sha256").update(`maru-match-ia-cifrado|${profileJson}`).digest();
 
   const candidates = [
     ...result.eligible.slice(0, RERANK_ELIGIBLE).map((item) => ({ item, bucket: "eligible" as const })),
@@ -259,17 +311,30 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
   ].filter((c) => opportunities.has(c.item.id));
 
   const evals = new Map<string, AiEval>();
-  const missing: typeof candidates = [];
+  const notInMemory: typeof candidates = [];
   let cached = 0;
+  const keyOf = (id: string) => keyFor(model, profileKey, opportunities.get(id)!);
   for (const c of candidates) {
-    const hit = cacheGet(keyFor(model, profileKey, opportunities.get(c.item.id)!), now);
+    const hit = cacheGet(keyOf(c.item.id), now);
     if (hit) {
       evals.set(c.item.id, hit);
       cached++;
-    } else missing.push(c);
+    } else notInMemory.push(c);
   }
+  // Lo que no está en la memoria de este servidor puede estar en la base (otra visita, otro servidor).
+  const stored = await dbCacheGet(notInMemory.map((c) => keyOf(c.item.id)), secret);
+  const missing: typeof candidates = [];
+  notInMemory.forEach((c, i) => {
+    const hit = stored[i];
+    if (hit && hit.id === c.item.id) {
+      evals.set(c.item.id, hit);
+      cacheSet(keyOf(c.item.id), hit, now);
+      cached++;
+    } else missing.push(c);
+  });
 
   let failed = 0;
+  const fresh: [string, AiEval][] = [];
   const head = profileBlock(profile, prefs);
   const batches: (typeof missing)[] = [];
   for (let i = 0; i < missing.length; i += BATCH) batches.push(missing.slice(i, i + BATCH));
@@ -281,7 +346,8 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
       for (const ev of out) {
         if (!ids.includes(ev.id)) continue;
         evals.set(ev.id, ev);
-        cacheSet(keyFor(model, profileKey, opportunities.get(ev.id)!), ev, now);
+        cacheSet(keyOf(ev.id), ev, now);
+        fresh.push([keyOf(ev.id), ev]);
       }
       failed += ids.filter((id) => !evals.has(id)).length;
     } catch {
@@ -290,6 +356,7 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
       failed += ids.length;
     }
   }));
+  await dbCacheSet(fresh, secret);
 
   const eligible: RankedItem[] = [];
   const pending: RankedItem[] = [];

@@ -10,10 +10,10 @@ import type { NormalizedPosting, StoredPosting } from "@/lib/match/types";
 export const runtime = "nodejs";
 
 /**
- * Ranking personalizado. Es sin estado: el perfil, las preferencias y las búsquedas propias
- * llegan en el pedido, se usan para ordenar y no se guardan ni se registran en logs.
- * Las mejores de la etapa por reglas se re-evalúan con IA (rerank.ts); esa evaluación queda
- * en memoria del proceso hasta una hora para no repetir llamadas al recargar.
+ * Ranking personalizado. El perfil, las preferencias y las búsquedas propias llegan en el pedido,
+ * se usan para ordenar y no se registran en logs.
+ * Las mejores de la etapa por reglas se re-evalúan con IA (rerank.ts); esa evaluación se guarda
+ * cifrada 7 días en la base (y una hora en memoria) para no repetir llamadas hasta que cambie el perfil o lo que busca.
  */
 export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
 

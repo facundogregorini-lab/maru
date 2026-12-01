@@ -5,6 +5,8 @@
 Pedido del dueño: sin recortes por plan en el ranking del match, sin la sección aparte de búsquedas «directo de la empresa», y que los planes digan que incluyen el modelo de frontera.
 
 - **Hecho (PR de esta rama):** el ranking ya no saca las búsquedas leídas del sitio de la empresa para el plan gratis (`excludeHidden`, `hiddenPool` y `withHiddenSection` borrados). Van en el mismo orden para todos, con la etiqueta «Directo de la empresa» en la tarjeta. Sin pestaña «Ocultas», sin tarjetas difuminadas y sin la función paga `ocultas` en el paywall. `/precios` suma la fila «IA de frontera: Claude Opus 5.5» y lo menciona en el texto de arriba.
+- **Hecho (PR 2):** caché del ranking con IA en la base, 7 días y cifrado con una clave que sale del perfil (ver `docs/COSTOS-IA.md`); privacidad actualizada. `/precios` dice «IA de frontera» sin nombrar modelos (pedido del dueño: no mencionar Opus ni Haiku al usuario).
+- **Maqueta revisada:** sólo «IA de frontera» como llave, sin nombrar modelos ni la alternativa; se pregunta únicamente cuando cambia el CV o lo que busca.
 - **Pendiente (decisión del dueño):** selector de modelo cada vez que corre el ciclo (gratis: «Usar el modelo de frontera» con plan o «Seguir gratis con el modelo actual»; con plan: aviso de que corre con Opus 5.5). Hay una maqueta para revisar; no está implementado.
 
 ## Opus 5.5 para cuentas con plan (30/11/2026)

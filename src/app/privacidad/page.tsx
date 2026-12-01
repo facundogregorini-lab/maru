@@ -35,7 +35,7 @@ export default function PrivacidadPage() {
           Para leer tu CV, analizar un aviso y redactar (CV, respuestas, carta, guion, entrevista, informe y autocompletado), enviamos el contenido necesario a un proveedor de inteligencia artificial
           (Anthropic, con su modelo Claude). Se usa para responder en el momento; Maru no lo guarda en una base de datos.
         </li>
-        <li>Para ordenar las búsquedas del match, tu perfil y tus preferencias viajan al servidor, se usan para el ranking y no se guardan ni se registran.</li>
+        <li>Para ordenar las búsquedas del match, tu perfil y tus preferencias viajan al servidor y se usan para el ranking; no se registran. Para no repetir el trabajo de la IA cada vez que entrás, guardamos hasta 7 días cómo evaluó cada búsqueda, cifrado con una clave que sale de tu propio perfil: sin tu perfil no se puede leer.</li>
         <li>Para el feedback del video, se envían la transcripción y 3 fotogramas de la toma. El video completo no sale de tu navegador.</li>
         <li>El copiloto de Maru envía tu consulta y el historial visible a la IA. Si dejás activado «Usar mi CV y mi match», también tu CV (sin nombre ni datos de contacto), lo que buscás y tus búsquedas guardadas en este navegador. Podés desactivarlo desde el copiloto. La conversación queda en esta pestaña del navegador y Maru no la guarda en su base.</li>
         <li>Cuando pegás el link de un aviso, nuestro servidor lo lee desde el sitio público donde está publicado.</li>

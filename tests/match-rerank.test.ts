@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { rankOpportunities } from "@/lib/match/ranking";
+import { resetMemoryDb } from "@/lib/db";
 import { rerank, resetRerankCache, type AiEval } from "@/lib/match/rerank";
 import { EVAL_CASES, EVAL_NOW, evalInventory } from "./match-eval-cases";
 
@@ -30,7 +31,10 @@ function fakeEval(id: string, title: string): AiEval {
 
 const titleOf = (id: string) => oppMap.get(id)!.title;
 
-beforeEach(() => resetRerankCache());
+beforeEach(() => {
+  resetRerankCache();
+  resetMemoryDb();
+});
 
 describe("re-evaluación con IA", () => {
   it("aplica los descartes del servidor, reordena por el puntaje de la IA y usa su razón principal", async () => {
@@ -65,6 +69,28 @@ describe("re-evaluación con IA", () => {
     const again = await rerank({ result: stage1(), ...args });
     expect(evaluate.mock.calls.length).toBe(calls);
     expect(again.ia.cached).toBeGreaterThan(0);
+  });
+
+  it("otra visita (otro servidor) usa lo guardado en la base y no vuelve a pagar la IA", async () => {
+    const evaluate = vi.fn(async (_s: string, _c: string, ids: string[]) => ids.map((id) => fakeEval(id, titleOf(id))));
+    const args = { profile: leader.profile, prefs: leader.prefs, opportunities: oppMap, postings: postingMap, evaluate };
+    const first = await rerank({ result: stage1(), ...args });
+    const calls = evaluate.mock.calls.length;
+    resetRerankCache(); // memoria del servidor vacía: sólo queda la base
+    const again = await rerank({ result: stage1(), ...args });
+    expect(evaluate.mock.calls.length).toBe(calls);
+    expect(again.ia.cached).toBe(first.ia.evaluated);
+    expect(again.eligible.map((x) => [x.id, x.score])).toEqual(first.eligible.map((x) => [x.id, x.score]));
+  });
+
+  it("cambiar lo que busca vuelve a evaluar", async () => {
+    const evaluate = vi.fn(async (_s: string, _c: string, ids: string[]) => ids.map((id) => fakeEval(id, titleOf(id))));
+    const base = { opportunities: oppMap, postings: postingMap, evaluate };
+    await rerank({ result: stage1(), profile: leader.profile, prefs: leader.prefs, ...base });
+    const calls = evaluate.mock.calls.length;
+    resetRerankCache();
+    await rerank({ result: stage1(), profile: leader.profile, prefs: { ...leader.prefs, objetivo: `${leader.prefs.objetivo} y algo más` }, ...base });
+    expect(evaluate.mock.calls.length).toBe(calls * 2);
   });
 
   it("si la IA falla, queda el orden por reglas", async () => {
