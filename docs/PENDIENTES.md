@@ -1,5 +1,12 @@
 # Estado y próximos pasos de Maru
 
+## Match unificado y planes con IA de frontera (plan en curso, desde 01/12/2026)
+
+Pedido del dueño: sin recortes por plan en el ranking del match, sin la sección aparte de búsquedas «directo de la empresa», y que los planes digan que incluyen el modelo de frontera.
+
+- **Hecho (PR de esta rama):** el ranking ya no saca las búsquedas leídas del sitio de la empresa para el plan gratis (`excludeHidden`, `hiddenPool` y `withHiddenSection` borrados). Van en el mismo orden para todos, con la etiqueta «Directo de la empresa» en la tarjeta. Sin pestaña «Ocultas», sin tarjetas difuminadas y sin la función paga `ocultas` en el paywall. `/precios` suma la fila «IA de frontera: Claude Opus 5.5» y lo menciona en el texto de arriba.
+- **Pendiente (decisión del dueño):** selector de modelo cada vez que corre el ciclo (gratis: «Usar el modelo de frontera» con plan o «Seguir gratis con el modelo actual»; con plan: aviso de que corre con Opus 5.5). Hay una maqueta para revisar; no está implementado.
+
 ## Opus 5.5 para cuentas con plan (30/11/2026)
 
 Pedido del dueño: las cuentas con plan pago y las del equipo usan siempre Opus 5.5; el resto sigue con Haiku (y Sonnet para CV y carta). **Hecho:** `src/lib/planModel.ts`, `usesPlanModel` y `withAccountModel`; detalle y costos en `docs/COSTOS-IA.md`. Para apagarlo: `ANTHROPIC_MODEL_PLAN=off` en Vercel. **Pendiente (dueño):** mirar el gasto en la consola de Anthropic la primera semana y ajustar el límite mensual si hace falta.

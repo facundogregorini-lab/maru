@@ -1,7 +1,6 @@
-import { paidFeatures, withAccountModel } from "@/lib/billing/http";
+import { withAccountModel } from "@/lib/billing/http";
 import { RankingRequestSchema, invalidFields, type ExternalJob } from "@/lib/match/api-schemas";
 import { workplaceFromText } from "@/lib/match/connectors";
-import { withHiddenSection } from "@/lib/match/hidden";
 import { analyzeStandalone, buildOpportunities } from "@/lib/match/inventory";
 import { loadInventory, resolveId } from "@/lib/match/load";
 import { rankOpportunities, weightsFromEnv, type RankOutput } from "@/lib/match/ranking";
@@ -49,8 +48,6 @@ async function handlePost(req: Request) {
     // La web pide primero sin IA (resultados en segundos) y después el afinado, que puede tardar más.
     const available = rerankEnabled();
     const ai = available && ia !== false;
-    // Plan gratis: las ocultas (directo de la empresa) no van en las listas; sólo su % difuminado.
-    const paid = await paidFeatures(req);
     const ranked = rankOpportunities({
       opportunities,
       postings: allPostings,
@@ -62,13 +59,12 @@ async function handlePost(req: Request) {
       // Con IA, la primera etapa entrega las 200 mejores para re-evaluar; después se recorta a la página.
       limit: ai ? Math.max(limit ?? 40, RERANK_ELIGIBLE, RERANK_PENDING) : limit,
       now,
-      excludeHidden: !paid,
     });
     // Segunda etapa: la IA re-evalúa las mejores que pasaron los filtros. Sin clave o con error, quedan las reglas.
-    const paged = ai
+    // Un solo ranking para todos: las búsquedas leídas directo del sitio de la empresa van en el mismo orden, con o sin plan.
+    const result = ai
       ? pageOf(await rerank({ result: ranked, profile, prefs, opportunities: new Map(opportunities.map((o) => [o.id, o])), postings: allPostings }), limit ?? 40)
       : ranked;
-    const result = withHiddenSection(paged, paid);
 
     return Response.json(
       {
@@ -92,7 +88,7 @@ async function handlePost(req: Request) {
 function pageOf<T extends RankOutput>(r: T, limit: number): T {
   const eligible = r.eligible.slice(0, limit);
   const pending = r.pending.slice(0, limit);
-  return { ...r, eligible, pending, ...(r.hiddenPool ? { hiddenPool: r.hiddenPool.slice(0, limit) } : {}), counts: { ...r.counts, shown: eligible.length + pending.length } };
+  return { ...r, eligible, pending, counts: { ...r.counts, shown: eligible.length + pending.length } };
 }
 
 function externalToPosting(e: ExternalJob): NormalizedPosting {

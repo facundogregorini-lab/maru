@@ -3,10 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExternalJob } from "@/lib/match/api-schemas";
-import { rememberReturnTo } from "@/lib/billing/returnTo";
-import { notifyPlanFeature } from "@/lib/tracking/paywall";
 import { handoffToPostulacion } from "@/lib/match/clientStore";
-import { TEASER_POSITIONS, type HiddenSection, type HiddenTeaser } from "@/lib/match/hidden";
 import { itemProps, track } from "@/lib/match/events";
 import ScoreRing, { matchLevel } from "@/components/ScoreRing";
 import { FAMILY_LABEL, SENIORITY_LABEL, WORKPLACE_OPTIONS } from "@/lib/match/labels";
@@ -22,8 +19,8 @@ import { MultiChips } from "./fields";
 import CompanyName from "@/components/busquedas/CompanyName";
 import { displayCompany } from "@/lib/match/labels";
 
-type RankingResponse = RankOutput & { hidden?: HiddenSection; ia?: { disponible: boolean; aplicada: boolean }; inventory: { generatedAt: string | null; open: number } };
-type Tab = "elegibles" | "pendientes" | "ocultas" | "guardadas";
+type RankingResponse = RankOutput & { ia?: { disponible: boolean; aplicada: boolean }; inventory: { generatedAt: string | null; open: number } };
+type Tab = "elegibles" | "pendientes" | "guardadas";
 const PAGE = 40;
 
 const DISCARD_REASONS: [DiscardReason, string][] = [
@@ -118,15 +115,7 @@ export default function Results({
     return () => clearTimeout(t);
   }, [load]);
 
-  const hidden = data?.hidden;
-  const list = !data ? [] : tab === "elegibles" ? data.eligible : tab === "pendientes" ? data.pending : tab === "guardadas" ? data.saved : [];
-  // Plan gratis: en «Para vos», las posiciones 2 y 4 son ocultas difuminadas (sólo llega su %).
-  const rows: ({ item: RankedItem; position: number } | { teaser: HiddenTeaser })[] = list.map((item, i) => ({ item, position: i + 1 }));
-  if (tab === "elegibles" && hidden && !hidden.full)
-    TEASER_POSITIONS.forEach((pos, k) => {
-      const teaser = hidden.teasers[k];
-      if (teaser && pos <= rows.length) rows.splice(pos, 0, { teaser });
-    });
+  const list = !data ? [] : tab === "elegibles" ? data.eligible : tab === "pendientes" ? data.pending : data.saved;
 
   function save(item: RankedItem) {
     const on = interactions.saved.includes(item.id);
@@ -190,16 +179,6 @@ export default function Results({
             </button>
           ))}
         </div>
-        {/* Las ocultas (directo del sitio de empleos de la empresa), aparte y a la derecha: con plan se ven todas; sin plan, sólo cuántas hay. */}
-        <button
-          type="button"
-          onClick={() => setTab("ocultas")}
-          aria-pressed={tab === "ocultas"}
-          className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition ${tab === "ocultas" ? "bg-ink text-white" : "bg-neon/20 text-ink ring-1 ring-neon hover:bg-neon/30"}`}
-        >
-          {hidden && !hidden.full && <span aria-hidden>🔒</span>}
-          Ocultas · directo de la empresa{hidden ? ` (${hidden.total.toLocaleString("es-AR")})` : ""}
-        </button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setShowFilters((x) => !x)} className={`rounded-full border px-4 py-2 text-sm transition ${hasActiveFilters ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-paper hover:border-brand"}`}>
@@ -216,12 +195,6 @@ export default function Results({
       {tab === "pendientes" && (
         <p className="mt-4 rounded-2xl bg-honey/15 px-4 py-3 text-sm leading-relaxed text-ink">
           Estas búsquedas pueden servirte, pero el aviso no deja claro si contratan a personas que viven en Argentina (o falta otro dato importante). Confirmalo antes de postularte.
-        </p>
-      )}
-
-      {tab === "ocultas" && hidden?.full && (
-        <p className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-sm leading-relaxed text-ink">
-          Las leímos del sitio de empleos de cada empresa, no de un portal. Te postulás en la fuente, con el aviso actualizado.
         </p>
       )}
 
@@ -255,87 +228,25 @@ export default function Results({
           </p>
         )}
         {data && !data.inventory.generatedAt && tab !== "guardadas" && !external.length && <EmptyInventory />}
-        {data && tab !== "ocultas" && (data.inventory.generatedAt || external.length > 0 || tab === "guardadas") && list.length === 0 && !loading && (
+        {data && (data.inventory.generatedAt || external.length > 0 || tab === "guardadas") && list.length === 0 && !loading && (
           <EmptyResults tab={tab} hasFilters={hasActiveFilters} pending={data.counts.pending} onShowPending={() => setTab("pendientes")} onClearFilters={() => setFilters({})} />
         )}
         <div className={`space-y-4 transition ${loading && data ? "opacity-60" : ""}`}>
-          {rows.map((row, i) =>
-            "teaser" in row ? (
-              <LockedCard key={`teaser-${i}`} score={row.teaser.score} preliminary={refining} />
-            ) : (
+          {list.map((item, i) => (
             <JobCard
-              key={row.item.id}
-              item={row.item}
-              position={row.position}
-              saved={interactions.saved.includes(row.item.id)}
-              onSave={() => save(row.item)}
-              onDiscard={(r) => discard(row.item, r)}
-              onRemoveExternal={row.item.external ? () => setExternal(external.filter((e) => e.id !== row.item.id)) : undefined}
-              external={external.find((e) => e.id === row.item.id)}
+              key={item.id}
+              item={item}
+              position={i + 1}
+              saved={interactions.saved.includes(item.id)}
+              onSave={() => save(item)}
+              onDiscard={(r) => discard(item, r)}
+              onRemoveExternal={item.external ? () => setExternal(external.filter((e) => e.id !== item.id)) : undefined}
+              external={external.find((e) => e.id === item.id)}
               preliminary={refining}
             />
-            ),
-          )}
-          {tab === "ocultas" &&
-            hidden?.full &&
-            hidden.items.map((entry, i) => (
-              <JobCard
-                key={entry.id}
-                item={entry}
-                position={i + 1}
-                saved={interactions.saved.includes(entry.id)}
-                onSave={() => save(entry)}
-                onDiscard={(r) => discard(entry, r)}
-                preliminary={refining}
-              />
-            ))}
+          ))}
         </div>
-        {data && tab === "ocultas" && hidden && hidden.total === 0 && !loading && (
-          <div className="rounded-3xl border border-line bg-paper p-8 text-center">
-            <p className="font-display text-2xl">Entre tus resultados no hay búsquedas ocultas</p>
-            <p className="mt-2 text-sm text-muted">Probá sumar roles en “Lo que busco” o quitar algún filtro.</p>
-          </div>
-        )}
-        {data && tab === "ocultas" && hidden?.full && hidden.items.length >= limit && hidden.total > hidden.items.length && (
-          <div className="mt-6 text-center">
-            <button
-              type="button"
-              onClick={() => setLimit((l) => l + PAGE)}
-              disabled={loading}
-              className="press rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white hover:bg-black disabled:opacity-60"
-            >
-              {loading ? "Buscando…" : "Ver más búsquedas"}
-            </button>
-            <p className="mt-2 text-xs text-muted">
-              Viendo {hidden.items.length} de {hidden.total.toLocaleString("es-AR")}
-            </p>
-          </div>
-        )}
-        {data && tab === "ocultas" && hidden && !hidden.full && hidden.total > 0 && (
-          <div className="rounded-3xl bg-ink p-6 text-center text-white sm:p-10">
-            <p className="text-3xl" aria-hidden>
-              🔒
-            </p>
-            <p className="mt-2 font-display text-2xl sm:text-3xl">
-              {hidden.total === 1 ? "Hay 1 búsqueda para vos directo de la empresa" : `Hay ${hidden.total.toLocaleString("es-AR")} búsquedas para vos directo de la empresa`}
-            </p>
-            <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-white/80">
-              Las leímos del sitio de empleos de cada empresa, no de un portal, y te postulás en la fuente. Para verlas, pasate a un plan de Maru.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                rememberReturnTo("/match");
-                track("match_ocultas_desbloquear", { ocultas: hidden.total });
-                notifyPlanFeature("ocultas");
-              }}
-              className="press mt-5 inline-flex min-h-11 items-center rounded-full bg-neon px-6 py-2.5 text-sm font-bold text-ink hover:bg-neon/80"
-            >
-              Ver los planes
-            </button>
-          </div>
-        )}
-        {data && tab !== "guardadas" && tab !== "ocultas" && list.length >= limit && (tab === "elegibles" ? data.counts.eligible : data.counts.pending) > list.length && (
+        {data && tab !== "guardadas" && list.length >= limit && (tab === "elegibles" ? data.counts.eligible : data.counts.pending) > list.length && (
           <div className="mt-6 text-center">
             <button
               type="button"
@@ -350,7 +261,7 @@ export default function Results({
             </p>
           </div>
         )}
-        {data && tab !== "guardadas" && tab !== "ocultas" && data.counts.lowMatch > 0 && list.length >= (tab === "elegibles" ? data.counts.eligible : data.counts.pending) && (
+        {data && tab !== "guardadas" && data.counts.lowMatch > 0 && list.length >= (tab === "elegibles" ? data.counts.eligible : data.counts.pending) && (
           <p className="mt-6 text-center text-sm text-muted">
             Hay {data.counts.lowMatch.toLocaleString("es-AR")} búsquedas más que coinciden menos del {MIN_SCORE}% con tu perfil y lo que buscás. Para verlas, filtrá por área o sumá roles en “Lo que busco”.
           </p>
@@ -427,7 +338,7 @@ function JobCard({
             <p className="flex flex-wrap gap-1.5 text-[11px] font-medium">
               {item.seniority && <span className="rounded-md bg-neon/10 px-1.5 py-1">{SENIORITY_LABEL[item.seniority]}</span>}
               <span className="rounded-md bg-[rgba(20,200,240,0.1)] px-1.5 py-1">{FAMILY_LABEL[item.family]}</span>
-              {item.hidden && <span className="rounded-md bg-brand-soft px-1.5 py-1 text-brand-dark" title="La leímos del sitio de empleos de la empresa, no de un portal.">Oculta · directo de la empresa</span>}
+              {item.hidden && <span className="rounded-md bg-brand-soft px-1.5 py-1 text-brand-dark" title="La leímos del sitio de empleos de la empresa, no de un portal.">Directo de la empresa</span>}
               {item.external && <span className="rounded-md bg-sage-soft px-1.5 py-1 text-sage">Agregada por vos · privada</span>}
               {item.status === "cerrada" && <span className="rounded-md bg-danger-soft px-1.5 py-1 text-danger-dark">Ya no figura en la fuente</span>}
             </p>
@@ -601,55 +512,6 @@ function JobCard({
               <br />
               Información {item.confidence === "alta" ? "amplia" : item.confidence === "media" ? "parcial" : "escasa"}
             </p>
-          </>
-        )}
-      </div>
-    </article>
-  );
-}
-
-/** Oculta difuminada del plan gratis: el servidor sólo manda el porcentaje, el resto es relleno ilustrativo. */
-function LockedCard({ score, preliminary }: { score: number; preliminary: boolean }) {
-  const level = matchLevel(score);
-  return (
-    <article className="relative flex overflow-hidden rounded-2xl bg-white">
-      <div aria-hidden className="min-w-0 flex-1 select-none p-4 blur-[6px] sm:p-5">
-        <div className="flex gap-4">
-          <div className="h-[60px] w-[60px] shrink-0 rounded-xl bg-black/10" />
-          <div className="min-w-0 flex-1 space-y-2 pt-1">
-            <div className="h-3 w-24 rounded bg-black/10" />
-            <div className="h-5 w-3/4 rounded bg-black/15" />
-            <div className="h-4 w-1/2 rounded bg-black/10" />
-          </div>
-        </div>
-        <div className="mt-5 space-y-2">
-          <div className="h-3 w-full rounded bg-black/10" />
-          <div className="h-3 w-5/6 rounded bg-black/10" />
-          <div className="h-3 w-2/3 rounded bg-black/10" />
-        </div>
-      </div>
-      <div className="absolute inset-y-0 left-0 right-[128px] flex flex-col items-center justify-center gap-2 bg-white/40 px-4 text-center sm:right-[172px]">
-        <p className="text-sm font-semibold">🔒 Búsqueda directo de la empresa</p>
-        <p className="max-w-xs text-xs text-muted">La leímos del sitio de empleos de la empresa. Desbloqueala para ver cuál es y postularte.</p>
-        <button
-          type="button"
-          onClick={() => {
-            rememberReturnTo("/match");
-            track("match_ocultas_desbloquear", { lista: "elegibles" });
-            notifyPlanFeature("ocultas");
-          }}
-          className="press mt-1 inline-flex min-h-10 items-center rounded-full bg-neon px-5 text-sm font-bold text-ink hover:bg-neon/80"
-        >
-          Desbloquear
-        </button>
-      </div>
-      <div className="m-1 flex w-[120px] shrink-0 flex-col items-center justify-center rounded-xl bg-[linear-gradient(180deg,#000_0%,#2c3a3a_100%)] px-3 py-5 text-center text-white sm:w-[164px]">
-        {preliminary ? (
-          <Calculating dark />
-        ) : (
-          <>
-            <ScoreRing value={score} size="dark" />
-            <p className="mt-3 text-sm font-semibold uppercase">{level.label}</p>
           </>
         )}
       </div>
