@@ -372,8 +372,6 @@ export type RankInput = {
   now?: Date;
   /** Coincidencia mínima para listar (por defecto MIN_SCORE). */
   minScore?: number;
-  /** Plan gratis: las ocultas no van en las listas (sólo cuentan y arman `hiddenPool`). */
-  excludeHidden?: boolean;
 };
 
 export type RankOutput = {
@@ -381,9 +379,7 @@ export type RankOutput = {
   pending: RankedItem[];
   saved: RankedItem[];
   /** lowMatch: abiertas que pasan las condiciones pero con coincidencia menor a MIN_SCORE (no se listan). */
-  counts: { open: number; eligible: number; pending: number; lowMatch: number; afterHardFilters: number; shown: number; hidden?: number };
-  /** Las mejores ocultas (hidden.ts) de todo el ranking, no sólo de la página: arman su sección. */
-  hiddenPool?: RankedItem[];
+  counts: { open: number; eligible: number; pending: number; lowMatch: number; afterHardFilters: number; shown: number };
 };
 
 type Scored = { item: RankedItem; raw: number };
@@ -434,8 +430,6 @@ export function rankOpportunities(input: RankInput): RankOutput {
   const elig: Scored[] = [];
   const pend: Scored[] = [];
   const savedOut: Scored[] = [];
-  /** Ocultas listables (las de las listas o, en el plan gratis, las que se quedan afuera). */
-  const hid: Scored[] = [];
 
   for (const o of input.opportunities) {
     const isSaved = savedIds.has(o.id);
@@ -773,16 +767,14 @@ export function rankOpportunities(input: RankInput): RankOutput {
       ...(external ? { external: true, reviewedLabel: "Agregada por vos" } : {}),
     };
     const scored = { item, raw: order };
-    const lockedOut = !!input.excludeHidden && !!item.hidden;
-    if (isSaved && !lockedOut) savedOut.push(scored);
+    if (isSaved) savedOut.push(scored);
     if (o.status !== "abierta" || excludedByHard || (o.eligibility.status === "no_elegible" && bucket === "eligible")) continue;
     // Lo que casi no se parece a lo que busca no es "para vos": se cuenta aparte. Si filtra por área, se muestra igual.
     if (item.score < minScore && !f.families?.length && !external) {
       lowMatch++;
       continue;
     }
-    if (item.hidden) hid.push(scored);
-    if (!lockedOut) (bucket === "eligible" ? elig : pend).push(scored);
+    (bucket === "eligible" ? elig : pend).push(scored);
   }
 
   const sort = (a: Scored, b: Scored) => b.raw - a.raw
@@ -792,8 +784,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
     eligible: sortTop(elig),
     pending: sortTop(pend),
     saved: savedOut.sort(sort).map((s) => s.item),
-    counts: { open, eligible: elig.length, pending: pend.length, lowMatch, afterHardFilters: afterHard, shown: Math.min(limit, elig.length) + Math.min(limit, pend.length), hidden: hid.length },
-    hiddenPool: sortTop(hid),
+    counts: { open, eligible: elig.length, pending: pend.length, lowMatch, afterHardFilters: afterHard, shown: Math.min(limit, elig.length) + Math.min(limit, pend.length) },
   };
 }
 

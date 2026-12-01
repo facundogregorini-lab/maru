@@ -14,6 +14,7 @@ const free = (k: keyof typeof FREE_LIMITS) => `${FREE_LIMITS[k].limit} por ${FRE
 
 /** Fila de la tabla: `true` es ✓, `false` es ✕, un texto se muestra tal cual. */
 const FEATURES: { name: string; benefit: string; paid: string | true; free: string | boolean; strong?: boolean }[] = [
+  { name: "IA de frontera: Claude Opus 5.5", benefit: "Tu CV, tus cartas, tus entrevistas y el orden del match, con el modelo más avanzado que usamos", paid: true, free: "Modelos rápidos", strong: true },
   { name: "CV a medida y CV perfecto", benefit: "Pasá el ATS con las palabras exactas de la búsqueda", paid: "Ilimitado", free: free("cv"), strong: true },
   { name: "Carta de presentación", benefit: "Una carta distinta para cada empresa", paid: "Ilimitado", free: free("carta"), strong: true },
   { name: "Entrená para tu entrevista", benefit: "Practicá con repreguntas, como en la real", paid: "Ilimitado", free: free("entrevista") },
@@ -48,7 +49,7 @@ export default async function PreciosPage() {
     <section className="mx-auto max-w-5xl py-8 sm:py-14" aria-labelledby="planes-titulo">
       <p className="text-center text-sm font-bold uppercase tracking-wider text-ink/60">Tu próxima oportunidad empieza con vos</p>
       <h1 id="planes-titulo" className="mt-4 text-center font-display text-4xl font-bold uppercase leading-tight sm:text-6xl">Postulate sin esperar<br />a mañana.</h1>
-      <p className="mx-auto mt-5 max-w-2xl text-center text-lg leading-relaxed text-ink/70">El plan gratis te da pedidos cada día. Con un plan de Maru armás un CV y una carta para cada búsqueda que te interesa, y practicás todas las veces que quieras.</p>
+      <p className="mx-auto mt-5 max-w-2xl text-center text-lg leading-relaxed text-ink/70">El plan gratis te da pedidos cada día. Con un plan de Maru armás un CV y una carta para cada búsqueda que te interesa, practicás todas las veces que quieras y todo corre con Claude Opus 5.5, un modelo de IA de frontera.</p>
 
       <div className="mt-12"><BillingPanel /></div>
 
