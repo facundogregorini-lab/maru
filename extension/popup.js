@@ -69,7 +69,11 @@ function renderQuota(quota) {
 }
 
 async function render() {
-  const { profile, cv, extras, server, quota } = await chrome.storage.local.get(["profile", "cv", "extras", "server", "quota"]);
+  const stored = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "server", "quota"]);
+  const { cv, extras, server, quota } = stored;
+  // Sin CV propio de la extensión, el que ya leyó Maru en el sitio (Postulación personalizada, Match…).
+  const fromSite = !stored.profile && !!stored.siteProfile;
+  const profile = stored.profile || stored.siteProfile;
   $("advanced").hidden = fromStore;
   renderQuota(quota);
   $("server").value = server || "";
@@ -78,7 +82,9 @@ async function render() {
   if (!profile) return;
   $("name").textContent = profile.nombre || "Tu perfil";
   $("headline").textContent = profile.titulo || "";
-  $("cv-file").textContent = cv ? `CV para adjuntar: ${cv.name}` : "Sin archivo para adjuntar (cargaste texto)";
+  $("cv-file").textContent = fromSite
+    ? "Tomado de tu CV en Maru. Si preparaste la postulación en Maru, se adjunta ese CV personalizado."
+    : cv ? `CV para adjuntar: ${cv.name}` : "Sin archivo para adjuntar (cargaste texto)";
   $("extras").value = extras || "";
 }
 
@@ -138,7 +144,7 @@ $("read").addEventListener("click", async () => {
 });
 
 $("change").addEventListener("click", async () => {
-  await chrome.storage.local.remove(["profile", "cv"]);
+  await chrome.storage.local.remove(["profile", "cv", "siteProfile", "siteProfileAt"]);
   pickedFile = null;
   $("file").value = "";
   $("file-name").textContent = "Elegí tu CV o el PDF de tu LinkedIn (PDF o Word)";
