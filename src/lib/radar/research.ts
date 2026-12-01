@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { anthropicClient, askStructured, fallbackFor, logUsage, type UsageReport } from "../claude";
+import { MODELS, anthropicClient, askStructured, fallbackFor, logUsage, type UsageReport } from "../claude";
 import { getManyJson, setJson } from "../db";
-import { planModel } from "../planModel";
 import { exploreCompanies, type ExploreHit, type ExploreInput } from "./enrich";
 import { companyDomain } from "./identity";
 
@@ -15,9 +14,16 @@ import { companyDomain } from "./identity";
  */
 
 export const RESEARCH_DAILY = 5;
-/** Búsquedas web por tramo y tramos (pause_turn): como mucho unas 24 búsquedas por investigación. */
-const MAX_USES = 12;
+/**
+ * Tope de costo (pedido del dueño, 01/12/2026: con Opus y hasta 24 búsquedas, cada investigación costó US$0,90–1,70,
+ * casi todo por leer los resultados de las búsquedas como entrada). Ahora: Sonnet (la mitad por token), 6 búsquedas
+ * por tramo y salida de hasta 8.000 tokens: unos US$0,30–0,50 por investigación. El segundo tramo sólo corre si el
+ * servidor pausó su ciclo a mitad del informe.
+ */
+const MAX_USES = 6;
 const MAX_TURNS = 2;
+/** Modelo de la investigación: `RADAR_RESEARCH_MODEL` en Vercel, o el de redacción (Sonnet). */
+const researchModel = () => process.env.RADAR_RESEARCH_MODEL?.trim() || MODELS.redaccion();
 const MAX_RESULTS = 40;
 
 export type ResearchHit = ExploreHit & { verified: boolean; sources: string[] };
@@ -59,7 +65,7 @@ export type Researcher = (input: ExploreInput, onProgress: (step: string, search
 
 /** Paso 1: el modelo del plan con búsqueda web. Devuelve el informe en texto (con el formato de líneas pedido). */
 export const defaultResearcher: Researcher = async (input, onProgress, onUsage) => {
-  const model = planModel();
+  const model = researchModel();
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     {
       role: "user",
@@ -72,7 +78,7 @@ export const defaultResearcher: Researcher = async (input, onProgress, onUsage) 
     const res = await anthropicClient().beta.messages.create(
       {
         model,
-        max_tokens: 16000,
+        max_tokens: 8000,
         ...fallbackFor(model),
         system: SYSTEM,
         output_config: { effort: "medium" },

@@ -28,8 +28,10 @@ describe("investigador con búsqueda web", () => {
     const text = await research.defaultResearcher(input, async (s) => void steps.push(s));
     expect(text).toBe("EMPRESA: INVAP | DOMINIO: invap.com.ar");
     const first = create.mock.calls[0][0];
-    expect(first.model).toBe("claude-opus-5-5");
-    expect(first.tools).toEqual([{ type: "web_search_20260209", name: "web_search", max_uses: 12 }]);
+    // Tope de costo (01/12/2026): Sonnet, 6 búsquedas por tramo y salida de hasta 8.000 tokens.
+    expect(first.model).toBe("claude-sonnet-5-5");
+    expect(first.max_tokens).toBe(8000);
+    expect(first.tools).toEqual([{ type: "web_search_20260209", name: "web_search", max_uses: 6 }]);
     expect(first.messages[0].content).toContain("<excluir>");
     // El segundo tramo reenvía lo que el servidor ya hizo, sin un «continuá» extra.
     expect(create.mock.calls[1][0].messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
