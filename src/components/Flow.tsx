@@ -461,6 +461,9 @@ function ApplyWithExtension({ jobUrl }: { jobUrl: string }) {
             <li>
               Tocá el ícono de Maru en Chrome o usá <strong>Alt + Shift + M</strong>. Completa los campos con este CV y estas respuestas; vos revisás y enviás.
             </li>
+            <li>
+              Si la extensión te pide <strong>«Cargá tu CV una vez»</strong>, descargá este CV en PDF, cargalo ahí y tocá <strong>Leer mi CV</strong> (tarda unos 20 segundos). Es una sola vez por navegador; después completa con este CV y estas respuestas.
+            </li>
           </ol>
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
             <a
