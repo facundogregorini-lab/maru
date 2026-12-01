@@ -1,5 +1,9 @@
 # Estado y próximos pasos de Maru
 
+## Extensión 0.5.1: usa el CV que ya leyó Maru (01/12/2026)
+
+Problema que encontró el dueño: después de una «Postulación personalizada» en Maru, la extensión pedía «Cargá tu CV una vez» y no completaba nada, porque exigía un CV cargado en la propia extensión aunque ya tuviera la postulación. Ahora `bridge.js` también pasa el último CV que leyó el sitio (`maru:perfil:v1`) y la extensión lo usa si no tiene uno propio (`siteProfile`; uno cargado en la extensión tiene prioridad). **Pendiente (dueño):** subir la 0.5.1 a la Chrome Web Store (`npm run ext:pack` o el zip de `/extension`) y esperar la revisión.
+
 ## Match unificado y planes con IA de frontera (plan en curso, desde 01/12/2026)
 
 Pedido del dueño: sin recortes por plan en el ranking del match, sin la sección aparte de búsquedas «directo de la empresa», y que los planes digan que incluyen el modelo de frontera.

@@ -3,7 +3,7 @@
 // prepareInvite: en un perfil, toca «Conectar», agrega la nota y resalta «Enviar». Nunca envía la invitación:
 // el botón lo aprieta la persona.
 (() => {
-  const VERSION = "0.5.0";
+  const VERSION = "0.5.1";
   if (window.__maruLinkedIn?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";

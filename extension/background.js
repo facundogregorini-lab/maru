@@ -30,8 +30,9 @@ async function installId() {
 }
 
 async function settings() {
-  const data = await chrome.storage.local.get(["profile", "cv", "extras", "server", "postulaciones"]);
-  return { ...data, server: (data.server || DEFAULT_SERVER).replace(/\/+$/, "") };
+  const data = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "server", "postulaciones"]);
+  // Sin un CV cargado en la extensión, se usa el que ya leyó Maru en el sitio (lo pasa bridge.js).
+  return { ...data, profile: data.profile || data.siteProfile || null, server: (data.server || DEFAULT_SERVER).replace(/\/+$/, "") };
 }
 
 /** Corre `func` en los frames de la pestaña (en el mundo aislado de la extensión, donde vive window.__maru). */
@@ -541,6 +542,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
     if (sender.id !== chrome.runtime.id || !MARU_ORIGINS.test(origin)) return;
     chrome.storage.local.set({ postulaciones: cleanPostulaciones(msg.list) });
+    return;
+  }
+  if (msg.type === "perfil") {
+    // El CV que leyó Maru en el sitio. Sólo desde el puente del sitio de Maru y con forma de perfil.
+    const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
+    if (sender.id !== chrome.runtime.id || !MARU_ORIGINS.test(origin)) return;
+    const p = msg.profile;
+    if (!p || typeof p !== "object" || !Array.isArray(p.experiencia) || JSON.stringify(p).length > 300000) return;
+    chrome.storage.local.set({ siteProfile: p, siteProfileAt: typeof msg.savedAt === "number" ? msg.savedAt : Date.now() });
     return;
   }
   if (msg.type === "ats-permissions" && typeof msg.tabId === "number") {
