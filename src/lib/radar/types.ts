@@ -37,9 +37,21 @@ export type Company = {
   metadataSource: { label: string; at: string } | null;
   /** Campos completados por IA que no se pudieron comprobar en una fuente (se muestran «estimado por IA»). */
   estimated?: string[];
+  /** Qué tan probable es que tramite visa, estimado desde una fuente pública (siempre «estimado»). */
+  sponsorship?: SponsorshipInfo;
   createdAt: string;
   updatedAt: string;
 };
+
+/* ---------- Visa tramitada por la empresa (01/12/2026) ---------- */
+
+export type SponsorshipLikelihood = "alta" | "media" | "baja" | "desconocida";
+/** Dato de la empresa: lo cargó la persona («manual») o sale de una fuente pública («estimado»). */
+export type SponsorshipInfo = { likelihood: SponsorshipLikelihood; source: "manual" | "estimado"; evidence: string; at: string };
+/** Lo que dice el aviso sobre visa: la tramitan, no la tramitan, exige ser U.S. person (ITAR/EAR) o no dice nada. */
+export type VisaSignal = "sponsorship_offered" | "sponsorship_excluded" | "us_person_required" | "unknown";
+/** Resultado de la vía con visa para un aviso: elegible (la tramitan o es probable), descartado o a verificar. */
+export type VisaVerdict = { status: "offered" | "probable" | "excluded" | "us_person" | "unknown"; evidence: string; key: string };
 
 /** careers = página propia sin ATS reconocido (todavía sin resolver); jsonld = la página publica JobPosting. */
 export type SourceProvider = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday" | "jsonld" | "careers";
@@ -88,6 +100,8 @@ export type TargetCompany = {
   status: TargetStatus;
   /** Etiquetas personales (además de las del catálogo). */
   tags: string[];
+  /** Qué tan probable es que la empresa tramite visa, según la persona (pesa más que el estimado). */
+  sponsorship?: SponsorshipInfo;
   origin: "importacion" | "manual" | "catalogo";
   createdAt: string;
   updatedAt: string;
@@ -130,6 +144,10 @@ export type RadarEligibilityPrefs = {
   homeCountry?: string | null;
   /** Mínimo bruto mensual en USD; null = no lo declaró. */
   minMonthlyUsd: number | null;
+  /** «Aceptaría mudarme con visa tramitada por la empresa»: no, sólo para P1 o para P1 y P2. */
+  visaSponsorship?: "no" | "p1" | "p1_p2";
+  /** Países donde aplica la visa (ISO-2). Por defecto, EE. UU., Canadá y Reino Unido. */
+  visaCountries?: string[];
 };
 
 /** Vacante histórica del piloto (sección JOB OPENINGS · PILOTO). Sin vigencia verificada. */
@@ -277,6 +295,8 @@ export type RadarMatch = {
   /** Preferencia personal: descartar no borra la vacante global. */
   /** «kept»: la rescató del corte («Esto sí me interesa») y queda entre las relevantes. */
   disposition: "dismissed" | "kept" | null;
+  /** Vía con visa (sólo si la persona la aceptó para la prioridad de la empresa y no tiene permiso en el país). */
+  visa?: VisaVerdict | null;
   dispositionAt: string | null;
 };
 

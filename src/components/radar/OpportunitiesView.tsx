@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { requestLogin } from "@/lib/loginRequest";
 import { fold } from "@/lib/radar/identity";
 import { ELIGIBILITY_LABEL } from "@/lib/radar/match/score";
+import { VISA_LABEL } from "@/lib/radar/match/visa";
 import { trackInputFor, trackedFor } from "@/lib/radar/tracking";
 import type { TriageCode, TriageSummary } from "@/lib/radar/match/triage";
 import type { PilotJob } from "@/lib/radar/types";
@@ -41,11 +42,11 @@ const safeGet = (k: string) => {
   }
 };
 
-type State = "relevantes" | "todas_abiertas" | "corte_verificar" | "corte_descartadas" | "activas" | "por_verificar" | "bloqueadas" | "no_encajan" | "guardadas" | "descartadas" | "sin_evaluar";
+type State = "relevantes" | "con_visa" | "todas_abiertas" | "corte_verificar" | "corte_descartadas" | "activas" | "por_verificar" | "bloqueadas" | "no_encajan" | "guardadas" | "descartadas" | "sin_evaluar";
 type Filters = { view: "todas" | "nuevas"; industry: string; priority: string; q: string; remote: boolean; minScore: number; state: State; cut: TriageCode | ""; sort: "accion" | "match" | "novedad" };
 const DEFAULT: Filters = { view: "todas", industry: "Todas", priority: "Todas", q: "", remote: false, minScore: 0, state: "relevantes", cut: "", sort: "accion" };
 
-const CUT_LABEL: Record<TriageCode, string> = { ubicacion: "por ubicación", remoto_otro_pais: "remotas de otro país", area: "por área", nivel: "por nivel", generico: "genéricas" };
+const CUT_LABEL: Record<TriageCode, string> = { ubicacion: "por ubicación", remoto_otro_pais: "remotas de otro país", area: "por área", nivel: "por nivel", generico: "genéricas", visa: "por visa" };
 const n = (x: number) => x.toLocaleString("es-AR");
 
 /** Oportunidades: vacantes reales de las empresas que seguís, con su match, gates y prioridad de acción. */
@@ -124,6 +125,7 @@ export default function OpportunitiesView() {
       if (f.state === "por_verificar" && (m?.eligibility !== "needs_verification" || m?.rejected)) return false;
       if (f.state === "guardadas" && !tracked) return false;
       if (f.state === "sin_evaluar" && m && m.score !== null) return false;
+      if (f.state === "con_visa" && !(m?.visa && (m.visa.status === "offered" || m.visa.status === "probable") && !m.stale)) return false;
       if (f.minScore && (m?.score ?? -1) < f.minScore) return false;
       if (f.view === "nuevas" && !isNew(j)) return false;
       if (f.industry !== "Todas" && !j.industries.includes(f.industry)) return false;
@@ -296,6 +298,7 @@ export default function OpportunitiesView() {
               <option value="bloqueadas">Bloqueadas</option>
               <option value="no_encajan">No encajan (función o nivel)</option>
               <option value="sin_evaluar">Sin evaluar</option>
+              <option value="con_visa">Con visa</option>
               <option value="guardadas">Guardadas</option>
               <option value="descartadas">Descartadas</option>
             </select>
@@ -356,6 +359,7 @@ export default function OpportunitiesView() {
                   {j.triage && j.triage.tier !== "relevante" && <p className="mt-1 text-xs text-muted"><b>{j.triage.tier === "descartada" ? "Fuera del corte" : j.triage.tier === "a_verificar" ? "A verificar" : "Menos parecida a lo que buscás"}:</b> {j.triage.reason}</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {m?.rejected && <Tag tone="danger">No encaja</Tag>}
+                    {m?.visa && (m.visa.status === "offered" || m.visa.status === "probable") && <Tag tone={m.visa.status === "offered" ? "ok" : "warn"}>{VISA_LABEL[m.visa.status]}</Tag>}
                     {m && m.score !== null && !m.rejected && <Tag tone={ELIG_TONE[m.eligibility]}>{ELIGIBILITY_LABEL[m.eligibility]}</Tag>}
                     {j.action && <Tag tone={j.action.band === "alta" ? "ok" : "plain"}>Prioridad {j.action.band}</Tag>}
                     {m?.stale && <Tag tone="warn">Desactualizada</Tag>}

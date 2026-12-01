@@ -28,6 +28,11 @@ export const COUNTRY_OPTIONS: [string, string][] = [
   ["NL", "Países Bajos"], ["IE", "Irlanda"], ["GB", "Reino Unido"], ["EU", "Unión Europea (cualquier país)"],
 ];
 
+/** Países donde se puede pedir que la empresa tramite la visa (por defecto, los tres primeros). */
+export const VISA_COUNTRY_OPTIONS: [string, string][] = [
+  ["US", "Estados Unidos"], ["CA", "Canadá"], ["GB", "Reino Unido"], ["IE", "Irlanda"], ["DE", "Alemania"], ["NL", "Países Bajos"], ["ES", "España"], ["FR", "Francia"], ["CH", "Suiza"], ["AU", "Australia"],
+];
+
 /** Ajustes guardados antes de que existiera un campo: se completan con los valores de fábrica. */
 export function withDefaults(s: Partial<RadarSettings> | null): RadarSettings {
   const d = defaultSettings();
@@ -68,6 +73,8 @@ export const settingsInput = z
         remote: z.enum(["solo_remoto", "remoto_o_hibrido", "cualquiera"]),
         minMonthlyUsd: z.number().int().min(0).max(1_000_000).nullable(),
         homeCountry: z.string().regex(/^[A-Z]{2}$/).refine((x) => COUNTRY_OPTIONS.some(([c]) => c === x) && x !== "EU", "País no admitido.").nullable().optional(),
+        visaSponsorship: z.enum(["no", "p1", "p1_p2"]).optional(),
+        visaCountries: z.array(z.string().regex(/^[A-Z]{2}$/)).max(10).refine((xs) => xs.every((x) => VISA_COUNTRY_OPTIONS.some(([c]) => c === x)), "País no admitido.").optional(),
       })
       .default({ ...DEFAULT_ELIGIBILITY }),
   })

@@ -3,8 +3,9 @@ import { functionMismatch, levelScore, levelVerdict, postingLevel, targetRange }
 import { FAMILY_LABEL, SENIORITY_LABEL } from "../../match/labels";
 import type { MatchPrefs, MatchProfile, RoleFamily } from "../../match/types";
 import { fold } from "../identity";
-import type { JobOpening, Priority, RadarSettings } from "../types";
+import type { JobOpening, Priority, RadarSettings, VisaVerdict } from "../types";
 import { COUNTRY_NAMES_ES, EU, REGION_COUNTRIES, placesIn, type Region } from "./eligibility";
+import { VISA_LABEL, visaApplies } from "./visa";
 
 /**
  * Primer corte de Oportunidades (sin red ni IA): de las miles de vacantes abiertas en las empresas que sigue la
@@ -15,7 +16,8 @@ import { COUNTRY_NAMES_ES, EU, REGION_COUNTRIES, placesIn, type Region } from ".
  */
 
 export type TriageTier = "relevante" | "otras" | "a_verificar" | "descartada";
-export type TriageCode = "ubicacion" | "remoto_otro_pais" | "area" | "nivel" | "generico";
+/** «visa»: fuera de donde puede trabajar, pero aceptó visa tramitada por la empresa (lo decide la lectura del aviso). */
+export type TriageCode = "ubicacion" | "remoto_otro_pais" | "area" | "nivel" | "generico" | "visa";
 export type Triage = { tier: TriageTier; code: TriageCode | null; reason: string; relevance: number; /** Se parece a lo que busca (título o área): requisito para ser relevante. */ onTarget?: boolean };
 
 export const RELEVANT_PER_COMPANY = 20;
@@ -90,7 +92,7 @@ export function looksUS(location: string): boolean {
 const regionCountries = (rs: Region[]) => rs.filter((r) => r !== "GLOBAL").flatMap((r) => REGION_COUNTRIES[r as Exclude<Region, "GLOBAL">]);
 
 /** Ubicación y modalidad contra dónde vive la persona y lo que declaró (mudarse, solo remoto). */
-export function geoFit(job: Pick<JobOpening, "location" | "remoteType" | "title">, ctx: Pick<TriageContext, "settings" | "homeCountry">): Geo {
+export function geoFit(job: Pick<JobOpening, "location" | "remoteType" | "title">, ctx: Pick<TriageContext, "settings" | "homeCountry">, priority: Priority | null = null): Geo {
   const home = ctx.homeCountry;
   const loc = fold(job.location);
   const remote = job.remoteType === "remoto" || /\b(remote|remoto|anywhere)\b/.test(loc);
@@ -114,6 +116,8 @@ export function geoFit(job: Pick<JobOpening, "location" | "remoteType" | "title"
   const authorized = countries.some((c) => el.authorizedCountries.includes(c) || (el.authorizedCountries.includes("EU") && EU.includes(c)));
   const what = `${hybrid ? "Híbrido" : "Presencial"} en ${job.location || countries.map(name).join(", ")}`;
   if (el.relocation === "si" && authorized) return { tier: "ok", reason: `${what}: declaraste que te mudás`, known: true };
+  // Sin permiso, pero aceptó visa para la prioridad de esta empresa: se decide leyendo el aviso (motor de match).
+  if (!authorized && visaApplies(el, priority, countries)) return { tier: "a_verificar", code: "visa", reason: `${what}: con visa tramitada por la empresa, falta leer el aviso`, known: true };
   if (el.relocation === "si") return { tier: "a_verificar", code: "ubicacion", reason: `${what}: te mudarías, pero no declaraste permiso para trabajar ahí`, known: true };
   return { tier: "descartada", code: "ubicacion", reason: `${what}; vivís en ${name(home)}`, known: true };
 }
@@ -133,7 +137,7 @@ export function triageJob(job: JobOpening, ctx: TriageContext, priority: Priorit
   const { profile, prefs } = ctx;
   if (GENERIC.test(job.title)) return { tier: "descartada", code: "generico", reason: "Aviso genérico (postulación espontánea o base de talento)", relevance: 0 };
 
-  const geo = geoFit(job, ctx);
+  const geo = geoFit(job, ctx, priority);
   const extracted = extract({ title: job.title, descriptionText: "", department: job.department });
   const fam = extracted.family.value;
   const fams = familiesOf(profile, prefs);
@@ -187,16 +191,30 @@ export function triageAll(
   jobs: JobOpening[],
   ctx: TriageContext,
   priorityOf: (companyId: string) => Priority | null,
-  opts: { kept?: Set<string>; perCompany?: number; now?: number } = {},
+  opts: { kept?: Set<string>; perCompany?: number; now?: number; visa?: Map<string, VisaVerdict> } = {},
 ): { byId: Map<string, Triage>; summary: TriageSummary } {
   const byId = new Map<string, Triage>();
   const perCompany = opts.perCompany ?? RELEVANT_PER_COMPANY;
   const pass = new Map<string, { id: string; relevance: number }[]>();
-  const summary: TriageSummary = { open: jobs.length, relevante: 0, otras: 0, a_verificar: 0, descartadas: { ubicacion: 0, remoto_otro_pais: 0, area: 0, nivel: 0, generico: 0 }, homeKnown: !!ctx.homeCountry };
+  const summary: TriageSummary = { open: jobs.length, relevante: 0, otras: 0, a_verificar: 0, descartadas: { ubicacion: 0, remoto_otro_pais: 0, area: 0, nivel: 0, generico: 0, visa: 0 }, homeKnown: !!ctx.homeCountry };
   for (const j of jobs) {
     const t = triageJob(j, ctx, priorityOf(j.companyId), opts.now);
     if (opts.kept?.has(j.id)) {
       byId.set(j.id, { ...t, tier: "relevante", reason: "La marcaste como de interés" });
+      continue;
+    }
+    // Vía con visa ya evaluada con el texto del aviso: elegible (sube a relevante) o descartada con su motivo.
+    const v = t.code === "visa" ? opts.visa?.get(j.id) : undefined;
+    if (v && (v.status === "offered" || v.status === "probable")) {
+      byId.set(j.id, { ...t, tier: "relevante", reason: VISA_LABEL[v.status] });
+      continue;
+    }
+    if (v && (v.status === "excluded" || v.status === "us_person")) {
+      byId.set(j.id, { ...t, tier: "descartada", reason: v.status === "us_person" ? "Exige ser U.S. person, ciudadanía o habilitación de seguridad (no se resuelve con visa)" : "El aviso dice que no tramita visa" });
+      continue;
+    }
+    if (v) {
+      byId.set(j.id, { ...t, reason: `${t.reason.replace(/, falta leer el aviso$/, "")}: el aviso no dice si tramita visa` });
       continue;
     }
     byId.set(j.id, t);

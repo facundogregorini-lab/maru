@@ -25,7 +25,9 @@ export function alertCandidates(jobs: DetectedJob[], settings: RadarSettings): D
   if (!settings.enabled || !settings.instantAlerts.enabled) return [];
   return jobs.filter((j) => {
     const m = j.match;
-    return j.priority === "P1" && !!m && m.score !== null && m.score >= settings.instantAlerts.threshold && m.eligibility === "eligible" && !m.rejected && !m.stale && m.disposition !== "dismissed";
+    // «Elegible con visa» entra igual que el resto: con el umbral y sin exclusión dura (ciudadanía, ITAR o «no tramita visa»).
+    const hardVisa = m?.visa?.status === "excluded" || m?.visa?.status === "us_person";
+    return j.priority === "P1" && !!m && m.score !== null && m.score >= settings.instantAlerts.threshold && m.eligibility === "eligible" && !m.rejected && !m.stale && !hardVisa && m.disposition !== "dismissed";
   });
 }
 
