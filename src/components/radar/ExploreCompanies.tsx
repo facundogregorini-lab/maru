@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import VoiceButton from "@/components/VoiceButton";
 import type { Priority } from "@/lib/radar/types";
 import { radarApi } from "./api";
 import { Monogram, Notice, btnDark, btnGhost, card, field } from "./ui";
 
-type Hit = { name: string; domain: string | null; headquarters: string | null; description: string; reason: string };
+type Hit = { name: string; domain: string | null; headquarters: string | null; description: string; reason: string; verified?: boolean; sources?: string[] };
+type Job = { id: string; status: "running" | "done" | "error"; sector: string | null; prompt: string; step: string; searches: number; startedAt: string; results: Hit[]; error: string | null };
 type Status = "pendiente" | "agregando" | "lista" | "error";
 
 const ejemplo = (sector: string | null) =>
@@ -25,6 +27,10 @@ export default function ExploreCompanies({ sector, onAdded }: { sector: string |
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
+  const [planLink, setPlanLink] = useState(false);
+  const [job, setJob] = useState<Job | null>(null);
+  const [more, setMore] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setHits(null);
@@ -32,6 +38,75 @@ export default function ExploreCompanies({ sector, onAdded }: { sector: string |
     setStatus({});
     setError("");
   }, [sector]);
+
+  // Investigación a fondo: consulta el avance cada 3 segundos hasta que termina.
+  const poll = useCallback(async () => {
+    try {
+      const { job: j } = await radarApi<{ job: Job | null }>("/api/radar/empresas/investigar");
+      setJob(j);
+      if (j?.status === "running") timer.current = setTimeout(() => void poll(), 3000);
+      else if (j?.status === "done") {
+        setHits(j.results);
+        setPicked(new Set());
+        setStatus({});
+      } else if (j?.status === "error") setError(j.error ?? "La investigación no se pudo terminar.");
+    } catch {
+      timer.current = setTimeout(() => void poll(), 6000);
+    }
+  }, []);
+
+  // Si había una investigación en curso (se recargó la página), se retoma.
+  useEffect(() => {
+    radarApi<{ job: Job | null }>("/api/radar/empresas/investigar")
+      .then(({ job: j }) => {
+        if (j?.status === "running") {
+          setJob(j);
+          void poll();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [poll]);
+
+  async function research() {
+    if (prompt.trim().length < 8) {
+      setError("Para investigar a fondo, contá con más detalle qué buscás (por ejemplo, el sector y el país).");
+      return;
+    }
+    setError("");
+    setPlanLink(false);
+    try {
+      const r = await radarApi<{ job: Job }>("/api/radar/empresas/investigar", { method: "POST", body: { sector, prompt } });
+      setJob(r.job);
+      setHits(null);
+      timer.current = setTimeout(() => void poll(), 3000);
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setPlanLink(code === "PLAN_REQUIRED");
+      setError(e instanceof Error ? e.message : "No se pudo empezar la investigación.");
+    }
+  }
+
+  async function searchMore() {
+    if (!hits) return;
+    setMore(true);
+    setError("");
+    try {
+      const skip = hits.flatMap((h) => [h.name, ...(h.domain ? [h.domain] : [])]);
+      const r = await radarApi<{ results: Hit[] }>("/api/radar/empresas/explorar", { method: "POST", body: { sector, prompt, skip } });
+      const seen = new Set(hits.map((h) => h.name.toLowerCase()));
+      const fresh = r.results.filter((h) => !seen.has(h.name.toLowerCase()));
+      if (!fresh.length) setError("No encontré más empresas para ese pedido. Probá «Investigar a fondo» o cambiá las palabras.");
+      setHits([...hits, ...fresh]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No pudimos buscar más empresas.");
+    } finally {
+      setMore(false);
+    }
+  }
+  const researching = job?.status === "running";
 
   async function search() {
     if (!prompt.trim() && !sector) {
@@ -106,11 +181,30 @@ export default function ExploreCompanies({ sector, onAdded }: { sector: string |
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <VoiceButton compact label="Dictar" onText={(t) => setPrompt((p) => (p ? `${p} ${t}` : t))} />
-        <button type="button" className={btnDark} disabled={loading} onClick={() => void search()}>
+        <button type="button" className={btnDark} disabled={loading || researching} onClick={() => void search()}>
           {loading ? "Buscando…" : "Buscar empresas"}
         </button>
+        <button type="button" className={btnGhost} disabled={loading || researching} onClick={() => void research()} title="Busca en internet y comprueba cada criterio en el sitio de la empresa. Tarda de 1 a 3 minutos.">
+          {researching ? "Investigando…" : "Investigar a fondo"}
+        </button>
       </div>
-      {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
+      <p className="mt-1 text-xs text-muted">«Buscar empresas» responde al instante con lo que la IA ya conoce. «Investigar a fondo» busca en internet, entra a los sitios y trae hasta 40 empresas con los links donde comprobó cada dato (tarda de 1 a 3 minutos).</p>
+      {researching && job && (
+        <div className="mt-3" role="status" aria-live="polite">
+          <Notice>
+            {job.step}
+            {job.searches > 0 && !job.step.includes("búsquedas") ? ` · ${job.searches} búsquedas` : ""} · podés seguir usando la página mientras tanto.
+          </Notice>
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Notice tone="error">
+            {error}
+            {planLink && <> <Link href="/precios" className="underline">Ver planes</Link></>}
+          </Notice>
+        </div>
+      )}
 
       {hits && (
         <div className="mt-4" aria-live="polite">
@@ -130,7 +224,19 @@ export default function ExploreCompanies({ sector, onAdded }: { sector: string |
                           <span className="block text-sm font-semibold">{h.name}</span>
                           <span className="block text-xs text-muted">{[h.domain, h.headquarters].filter(Boolean).join(" · ")}</span>
                           <span className="mt-1 block text-sm">{h.description}</span>
-                          <span className="mt-0.5 block text-xs text-muted">{h.reason}</span>
+                          <span className="mt-0.5 block text-xs text-muted">
+                            {h.verified !== undefined && <b className={h.verified ? "text-ink" : ""}>{h.verified ? "Comprobado" : "Sin confirmar"}: </b>}
+                            {h.reason}
+                          </span>
+                          {h.sources && h.sources.length > 0 && (
+                            <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs">
+                              {h.sources.map((u, i) => (
+                                <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2" onClick={(e) => e.stopPropagation()}>
+                                  Fuente {i + 1}
+                                </a>
+                              ))}
+                            </span>
+                          )}
                         </span>
                         {st && (
                           <span className={`whitespace-nowrap text-xs font-semibold ${st === "error" ? "text-danger-dark" : "text-muted"}`}>
@@ -156,6 +262,9 @@ export default function ExploreCompanies({ sector, onAdded }: { sector: string |
                 </button>
                 <button type="button" className={btnGhost} disabled={adding} onClick={() => setPicked(new Set(hits.filter((h) => status[h.name] !== "lista").map((h) => h.name)))}>
                   Elegir todas
+                </button>
+                <button type="button" className={btnGhost} disabled={more || adding || researching} onClick={() => void searchMore()}>
+                  {more ? "Buscando más…" : "Buscar más"}
                 </button>
               </div>
               <p className="mt-2 text-xs text-muted">Sugeridas por IA. Al agregarlas, Maru comprueba el dominio en el sitio oficial y busca su página de empleos.</p>
