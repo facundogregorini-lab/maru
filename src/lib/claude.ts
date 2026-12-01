@@ -12,6 +12,8 @@ import type { CvSource, JobInput } from "./schemas";
 // Se crea al primer uso: así importar este módulo (por ejemplo en tests) no exige la API key.
 let client: Anthropic | null = null;
 const anthropic = () => (client ??= new Anthropic());
+/** Cliente compartido, para llamadas que no pasan por askStructured (p. ej. con búsqueda web). */
+export const anthropicClient = anthropic;
 /**
  * Modelo por tipo de tarea (docs/COSTOS-IA.md). Hasta el 19/11/2026 todo corría con Opus 5.5 y costaba
  * ~US$40 por semana. Ahora:
@@ -156,7 +158,7 @@ export function logUsage(model: string, etapa: "borrador" | "editorial", usage: 
 }
 
 /** Haiku no tiene fallback del lado del servidor: ante un rechazo, la respuesta se maneja acá. */
-function fallbackFor(model: string): { betas?: ["server-side-fallback-2026-07-01"]; fallbacks?: "default" } {
+export function fallbackFor(model: string): { betas?: ["server-side-fallback-2026-07-01"]; fallbacks?: "default" } {
   return model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
 }
 

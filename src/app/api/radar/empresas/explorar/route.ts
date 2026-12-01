@@ -5,7 +5,8 @@ import { json, radarRoute, readJson } from "@/lib/radar/http";
 import { listTargets } from "@/lib/radar/service";
 
 /**
- * Explorar empresas nuevas con IA. POST {sector?, prompt} → hasta 12 empresas reales que la persona no sigue,
+ * Explorar empresas nuevas con IA. POST {sector?, prompt, skip?} → hasta 12 empresas reales que la persona no sigue
+ * (ni las de `skip`, ya mostradas: «Buscar más»),
  * con motivo. No agrega nada: la persona elige cuáles sumar (POST /api/radar/empresas con verify).
  */
 
@@ -25,7 +26,9 @@ export const POST = radarRoute(async ({ req, uid }) => {
   const { items } = await listTargets(uid);
   const inSector = sector ? items.filter((v) => [...v.company.industries, ...v.target.tags].some((t) => fold(t) === fold(sector))) : items;
   const examples = inSector.map((v) => v.company.name);
-  const exclude = items.flatMap((v) => [v.company.name, ...(v.company.canonicalDomain ? [v.company.canonicalDomain] : [])]);
+  // «Buscar más»: también se excluyen las que ya se mostraron en esta búsqueda.
+  const shown = Array.isArray(body.skip) ? body.skip.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 120)).slice(0, 200) : [];
+  const exclude = [...items.flatMap((v) => [v.company.name, ...(v.company.canonicalDomain ? [v.company.canonicalDomain] : [])]), ...shown];
   try {
     const results = await exploreCompanies({ sector, prompt: prompt || `Empresas de ${sector}`, examples, exclude });
     return json({ results });

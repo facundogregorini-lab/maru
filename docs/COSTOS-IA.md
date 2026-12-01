@@ -24,6 +24,8 @@ Precios por millón de tokens (entrada / salida): Haiku 5.5 US$0,10 / 0,50; Sonn
 
 **Cuentas con plan (desde el 30/11, pedido del dueño):** las cuentas del equipo (`PRO_EMAILS`) y las que tienen una suscripción vigente usan **Opus 5.5 en todo**: borrador, revisión editorial, ranking de Match, Recruiters y Radar (pedidos desde la web). El resto sigue con la tabla de arriba. Lo decide `usesPlanModel` (`src/lib/billing/server.ts`): con el cobro apagado o si no se puede leer la suscripción, el modelo económico. Las rutas se envuelven con `withAccountModel` (`src/lib/billing/http.ts`) y el modelo se elige en `src/lib/planModel.ts`. `ANTHROPIC_MODEL_PLAN` cambia el modelo del plan; `ANTHROPIC_MODEL_PLAN=off` lo apaga sin redeployar código. El cron del Radar (sin sesión) sigue con Haiku. Costo: Opus cuesta ~40 veces Haiku; un ranking de Match (hasta 22 llamadas) pasa de ~US$0,05 a ~US$2, y un «Preparar mi postulación», a ~US$0,50–0,80. Revisar `MARU_IA_USO` en los logs la primera semana.
 
+**Investigar a fondo (Radar, desde el 01/12):** Opus 5.5 con la búsqueda web de la API (US$10 cada 1.000 búsquedas, más los resultados como tokens de entrada; precio de la página oficial del 01/12/2026). Tope de 24 búsquedas por investigación y 5 investigaciones por día y persona, sólo con plan: unos US$0,30 a US$0,70 por investigación. Cada corrida deja `MARU_IA_USO` con `etapa: "busqueda_web"` y la cantidad de búsquedas.
+
 Las variables son opcionales: sin ellas rigen los modelos de la tabla. Si la calidad del CV y la carta con Haiku resulta buena, alcanza con cargar `ANTHROPIC_MODEL_REDACCION=claude-haiku-5-5` en Vercel.
 
 Haiku no tiene respaldo del lado del servidor ante un rechazo: la respuesta se maneja en `askStructured`. Sonnet usa `fallbacks: "default"`.
