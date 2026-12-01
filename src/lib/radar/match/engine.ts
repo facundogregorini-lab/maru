@@ -10,10 +10,11 @@ import { fold } from "../identity";
 import { radarRepos } from "../repo";
 import { fetchDescription } from "../sources/adapters";
 import { radarNet } from "../sources/worker";
-import type { JobOpening, MatchesDoc, Priority, RadarMatch, RadarSettings } from "../types";
-import { eligibilityFor, placesIn } from "./eligibility";
+import type { JobOpening, MatchesDoc, Priority, RadarMatch, RadarSettings, SponsorshipInfo, VisaVerdict } from "../types";
+import { eligibilityFor, placesIn, visaKey } from "./eligibility";
+import { effectiveSponsorship } from "./visa";
 import { BATCH, PROMPT_VERSION, defaultEvaluator, llmEnabled, profileBlock, type Evaluator, type JobEval } from "./llm";
-import { learnedPhrases, triageAll, type TriageSummary } from "./triage";
+import { MIN_RELEVANCE, RELEVANT_PER_COMPANY, learnedPhrases, triageAll, type TriageSummary } from "./triage";
 import { classifyTitles, defaultTitleClassifier, readFeedback, titleTarget, type TitleClassifier } from "./titles";
 import { PRIORITY_INTEREST, SCORING_VERSION, compose, type CriterionInput } from "./score";
 
@@ -29,7 +30,11 @@ export const REJECTED_CAP = 30;
 
 export function profileHash(profile: MatchProfile, prefs: MatchPrefs | null, settings: RadarSettings): string {
   const p = prefs ?? EMPTY_PREFS;
-  const relevant = { profile, prefs: { roles: p.rolesDeseados, seniorities: p.seniorities, carrera: p.carrera, evitar: p.evitar, pais: p.pais, ciudad: p.ciudad }, eligibility: settings.eligibility, weights: settings.weights };
+  // La vía con visa no entra al hash: cambiarla no vuelve a pagar IA por lo ya evaluado (se re-evalúa por `visa.key`).
+  const { visaSponsorship: _vs, visaCountries: _vc, ...eligibility } = settings.eligibility;
+  void _vs;
+  void _vc;
+  const relevant = { profile, prefs: { roles: p.rolesDeseados, seniorities: p.seniorities, carrera: p.carrera, evitar: p.evitar, pais: p.pais, ciudad: p.ciudad }, eligibility, weights: settings.weights };
   return createHash("sha256").update(JSON.stringify(relevant)).digest("hex").slice(0, 24);
 }
 
@@ -45,6 +50,8 @@ export type Precheck = {
   inputs: CriterionInput;
   /** Motivo para no llamar a la IA (función distinta, nivel fuera de rango, bloqueo). */
   reject: string | null;
+  /** Vía con visa sin dato (el aviso no dice nada y la empresa no suele tramitarla): queda a verificar, sin IA ni puntaje. */
+  hold: boolean;
 };
 
 function profileFamilies(profile: MatchProfile, prefs: MatchPrefs): Set<RoleFamily> {
@@ -52,7 +59,7 @@ function profileFamilies(profile: MatchProfile, prefs: MatchPrefs): Set<RoleFami
 }
 
 /** Preclasificación determinística (sin red ni IA). */
-export function precheck(job: JobOpening, description: string, profile: MatchProfile, prefsIn: MatchPrefs | null, settings: RadarSettings, priority: Priority | null): Precheck {
+export function precheck(job: JobOpening, description: string, profile: MatchProfile, prefsIn: MatchPrefs | null, settings: RadarSettings, priority: Priority | null, sponsorship: SponsorshipInfo | null = null): Precheck {
   const prefs = prefsIn ?? EMPTY_PREFS;
   const extracted = extract({ title: job.title, descriptionText: description, department: job.department });
   const inputs: CriterionInput = {};
@@ -62,7 +69,7 @@ export function precheck(job: JobOpening, description: string, profile: MatchPro
   inputs.interes = { score: PRIORITY_INTEREST[String(priority)], evidence: [priority ? `La empresa está en tu ${priority}` : "Empresa todavía sin clasificar"] };
 
   // Elegibilidad y ubicación.
-  const eligibility = eligibilityFor(job, description, { ...settings.eligibility, homeCountry: homeCountryOf(settings, prefs) });
+  const eligibility = eligibilityFor(job, description, { ...settings.eligibility, homeCountry: homeCountryOf(settings, prefs) }, { priority, sponsorship });
   inputs.ubicacion = { score: eligibility.location.score, evidence: eligibility.location.evidence };
   if (eligibility.status === "blocked") reject = eligibility.evidence[0] ?? "Requisito excluyente confirmado";
 
@@ -97,7 +104,7 @@ export function precheck(job: JobOpening, description: string, profile: MatchPro
     const hit = extracted.skillsRequired.filter((s) => mine.has(fold(s)));
     inputs.experiencia = { score: (hit.length / extracted.skillsRequired.length) * 100, evidence: [`Muestra ${hit.length} de ${extracted.skillsRequired.length} habilidades requeridas`] };
   }
-  return { eligibility, inputs, reject };
+  return { eligibility, inputs, reject, hold: !reject && eligibility.visa?.status === "unknown" };
 }
 
 function build(job: JobOpening, pre: Precheck, settings: RadarSettings, hashes: { profileHash: string }, ev: JobEval | null, now: string, prev?: RadarMatch): RadarMatch {
@@ -110,7 +117,9 @@ function build(job: JobOpening, pre: Precheck, settings: RadarSettings, hashes: 
     if (inputs.compensacion?.score === null && ev.salarioPublicado?.maxUsdMes && min) inputs.compensacion = { score: Math.min(100, (ev.salarioPublicado.maxUsdMes / min) * 100), evidence: [`Publica ${ev.salarioPublicado.texto}`] };
   }
   const method: RadarMatch["method"] = ev ? "ia" : "reglas";
-  const c = compose(inputs, settings.weights, method);
+  const composed = compose(inputs, settings.weights, method);
+  // A verificar por visa: sin puntaje, como cualquier aviso «a verificar».
+  const c = pre.hold ? { ...composed, score: null } : composed;
   // No encaja por función o nivel: el puntaje no puede quedar alto aunque el resto cumpla.
   const rejected = pre.reject && pre.eligibility.status !== "blocked" ? pre.reject : null;
   return {
@@ -137,7 +146,15 @@ function build(job: JobOpening, pre: Precheck, settings: RadarSettings, hashes: 
     stale: false,
     disposition: prev?.disposition ?? null,
     dispositionAt: prev?.dispositionAt ?? null,
+    visa: pre.eligibility.visa ?? null,
   };
+}
+
+/** Veredictos de la vía con visa ya guardados, para el primer corte (triage). */
+export function visaVerdicts(docs: (MatchesDoc | null)[]): Map<string, VisaVerdict> {
+  const out = new Map<string, VisaVerdict>();
+  for (const d of docs) if (d) for (const m of Object.values(d.items)) if (m.visa) out.set(m.jobId, m.visa);
+  return out;
 }
 
 export type ProfileSource = { profile: MatchProfile | null; prefs: MatchPrefs | null };
@@ -186,7 +203,11 @@ export async function evaluateForUser(uid: string, source: ProfileSource, settin
   const sources = Object.values(byCompany).flat();
   const indexes = await repos.jobs.readIndexes(sources.map((s) => s.id));
   const jobs = indexes.flatMap((d) => (d ? Object.values(d.jobs) : [])).filter((j) => j.status === "open");
-  const names = new Map((await repos.companies.getMany(ids)).filter(Boolean).map((c) => [c!.id, c!.name]));
+  const companies = (await repos.companies.getMany(ids)).filter((c) => !!c);
+  const names = new Map(companies.map((c) => [c!.id, c!.name]));
+  const estimated = new Map(companies.map((c) => [c!.id, c!.sponsorship]));
+  const sponsorshipOf = (companyId: string) => effectiveSponsorship(targets[companyId]?.sponsorship, estimated.get(companyId));
+  const keyOf = (companyId: string) => visaKey(settings.eligibility, sponsorshipOf(companyId));
   const docs = new Map<string, MatchesDoc>();
   (await repos.matches.readMany(uid, ids)).forEach((d, i) => docs.set(ids[i], d ?? { companyId: ids[i], items: {}, updatedAt: 0 }));
   const ph = profileHash(profile, source.prefs, settings);
@@ -201,21 +222,32 @@ export async function evaluateForUser(uid: string, source: ProfileSource, settin
   const titleClassifier = opts.titleClassifier === undefined ? (llmEnabled() ? defaultTitleClassifier : null) : opts.titleClassifier;
   const titles = await classifyTitles(uid, titleTarget(profile, source.prefs), toClassify, { classifier: titleClassifier, now, onUsage: opts.onUsage });
   const { byId: triage, summary } = triageAll(jobs, { ...tctx, verdicts: titles.verdicts }, (c) => prio.get(c) ?? null, { kept });
+  // Vía con visa: las «a verificar con visa» que se parecen a lo que busca, hasta 20 por empresa, se leen y se evalúan.
+  const visaCandidates = new Set<string>();
+  const perCompany = new Map<string, JobOpening[]>();
+  for (const j of jobs) {
+    const t = triage.get(j.id)!;
+    if (t.tier === "a_verificar" && t.code === "visa" && t.onTarget && t.relevance >= MIN_RELEVANCE) perCompany.set(j.companyId, [...(perCompany.get(j.companyId) ?? []), j]);
+  }
+  for (const list of perCompany.values()) list.sort((a, b) => (triage.get(b.id)!.relevance - triage.get(a.id)!.relevance)).slice(0, RELEVANT_PER_COMPANY).forEach((j) => visaCandidates.add(j.id));
   const todo = jobs.filter((j) => {
     const m = docs.get(j.companyId)?.items[j.id];
-    return !(m && !m.stale && m.scoringVersion === VERSION && m.profileHash === ph && m.jobHash === j.contentHash);
+    const same = m && !m.stale && m.scoringVersion === VERSION && m.profileHash === ph && m.jobHash === j.contentHash;
+    // Si cambió lo que decide la visa (preferencia, países o el dato de la empresa), se vuelve a mirar.
+    if (same && visaCandidates.has(j.id)) return m.visa?.key !== keyOf(j.companyId);
+    return !same;
   });
   const res: EvaluateResult = { total: jobs.length, unchanged: jobs.length - todo.length, rules: 0, ia: 0, failed: 0, pendingIa: 0, staleKept: 0, quotaLeft: null, outside: 0, triage: summary, titles: { classified: titles.classified, pending: titles.pending } };
   const descs = await repos.jobs.readDescriptions(todo.map((j) => j.id));
   const llmQueue: { job: JobOpening; pre: Precheck; desc: string }[] = [];
   todo.forEach((job, i) => {
     const desc = descs[i] ?? "";
-    const pre = precheck(job, desc, profile, source.prefs, settings, prio.get(job.companyId) ?? null);
+    const pre = precheck(job, desc, profile, source.prefs, settings, prio.get(job.companyId) ?? null, sponsorshipOf(job.companyId));
     const doc = docs.get(job.companyId)!;
     if (pre.reject) {
       doc.items[job.id] = build(job, pre, settings, { profileHash: ph }, null, now, doc.items[job.id]);
       res.rules++;
-    } else if (triage.get(job.id)?.tier === "relevante") llmQueue.push({ job, pre, desc });
+    } else if (triage.get(job.id)?.tier === "relevante" || visaCandidates.has(job.id)) llmQueue.push({ job, pre, desc });
     else res.outside++;
   });
 
@@ -257,8 +289,8 @@ export async function evaluateForUser(uid: string, source: ProfileSource, settin
   // Con el texto completo, las reglas pueden descartar o bloquear antes de gastar IA.
   const batch: typeof firstBatch = [];
   for (const it of firstBatch) {
-    if (it.desc) it.pre = precheck(it.job, it.desc, profile, source.prefs, settings, prio.get(it.job.companyId) ?? null);
-    if (it.pre.reject) {
+    if (it.desc) it.pre = precheck(it.job, it.desc, profile, source.prefs, settings, prio.get(it.job.companyId) ?? null, sponsorshipOf(it.job.companyId));
+    if (it.pre.reject || it.pre.hold) {
       const doc = docs.get(it.job.companyId)!;
       doc.items[it.job.id] = build(it.job, it.pre, settings, { profileHash: ph }, null, now, doc.items[it.job.id]);
       res.rules++;

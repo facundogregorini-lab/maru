@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
 import { CRITERIA, ELIGIBILITY_LABEL } from "@/lib/radar/match/score";
+import { VISA_LABEL } from "@/lib/radar/match/visa";
 import type { JobOpening, Priority, RadarMatch } from "@/lib/radar/types";
 import { STATUSES, type TrackItem } from "@/lib/tracker";
 import { radarApi } from "./api";
@@ -105,6 +106,15 @@ export default function OpportunityDrawer({
               <Notice tone={m.eligibility === "blocked" ? "error" : "warn"}>
                 <b>{m.eligibility === "blocked" ? "Bloqueada: un requisito excluyente no se cumple." : "Por verificar antes de postularte."}</b> {m.eligibilityEvidence.join(" ")}
                 {m.eligibility === "blocked" && " Un score alto no compensa un bloqueo."}
+              </Notice>
+            </div>
+          )}
+
+          {m.visa && m.visa.status !== "unknown" && (
+            <div className="mt-4">
+              <Notice tone={m.visa.status === "offered" ? "info" : m.visa.status === "probable" ? "warn" : "error"}>
+                <b>{m.visa.status === "offered" || m.visa.status === "probable" ? VISA_LABEL[m.visa.status] : m.visa.status === "us_person" ? "Exige ser U.S. person, ciudadanía o habilitación de seguridad" : "El aviso dice que no tramita visa"}.</b>{" "}
+                {m.visa.evidence ? (m.visa.status === "probable" ? `Dato de la empresa: ${m.visa.evidence}.` : <>Lo dice el aviso: «{m.visa.evidence}»</>) : null}
               </Notice>
             </div>
           )}

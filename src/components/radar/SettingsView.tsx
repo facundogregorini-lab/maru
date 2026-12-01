@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { requestLogin } from "@/lib/loginRequest";
-import { COUNTRY_OPTIONS } from "@/lib/radar/settings";
+import { COUNTRY_OPTIONS, VISA_COUNTRY_OPTIONS } from "@/lib/radar/settings";
+import { DEFAULT_VISA_COUNTRIES } from "@/lib/radar/match/visa";
 import type { Frequency, MatchWeights, RadarEligibilityPrefs, RadarSettings } from "@/lib/radar/types";
 import { trackRadar } from "@/lib/radar/analytics";
 import type { MonitoringRun } from "@/lib/radar/types";
@@ -270,6 +271,43 @@ export default function SettingsView() {
                   placeholder="Ej. 5000"
                 />
               </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="radar-visa">Aceptaría mudarme con visa tramitada por la empresa</Label>
+                <select id="radar-visa" value={s.eligibility.visaSponsorship ?? "no"} onChange={(e) => upE({ visaSponsorship: e.target.value as NonNullable<RadarEligibilityPrefs["visaSponsorship"]> })} className={field}>
+                  <option value="no">No</option>
+                  <option value="p1">Sí, sólo para empresas P1</option>
+                  <option value="p1_p2">Sí, para P1 y P2</option>
+                </select>
+                <p className="mt-1 text-xs text-muted">Para países donde no tenés permiso. Si el aviso dice que tramita visa, lo puntuamos; si exige ciudadanía, ser «U.S. person» o no tramita visa, queda afuera con ese motivo.</p>
+              </div>
+              {(s.eligibility.visaSponsorship ?? "no") !== "no" && (
+                <fieldset>
+                  <legend className="text-sm font-semibold">En qué países</legend>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    {VISA_COUNTRY_OPTIONS.map(([code, name]) => {
+                      const current = s.eligibility.visaCountries?.length ? s.eligibility.visaCountries : DEFAULT_VISA_COUNTRIES;
+                      return (
+                        <label key={code} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-ink"
+                            checked={current.includes(code)}
+                            onChange={(e) => {
+                              const set = new Set(current);
+                              if (e.target.checked) set.add(code);
+                              else set.delete(code);
+                              upE({ visaCountries: VISA_COUNTRY_OPTIONS.map(([c]) => c).filter((c) => set.has(c)) });
+                            }}
+                          />
+                          {name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
             </div>
             <p className="mt-3 text-xs text-muted">Los roles, el nivel y tu experiencia salen de tu CV y tus preferencias en Match.</p>
           </section>

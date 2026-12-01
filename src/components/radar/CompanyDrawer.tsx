@@ -269,6 +269,28 @@ export default function CompanyDrawer({
             <span>Provisoria: sin dominio.</span>
           )}
         </Row>
+        <Row label="¿Suele tramitar visa?">
+          <span className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={`Qué tan probable es que ${c.name} tramite visa`}
+              value={t.sponsorship?.likelihood ?? "desconocida"}
+              disabled={busy}
+              onChange={(e) => void onPatch({ sponsorship: { likelihood: e.target.value } }, "Dato de visa guardado")}
+              className={field}
+            >
+              <option value="desconocida">No sé</option>
+              <option value="alta">Probabilidad alta</option>
+              <option value="media">Probabilidad media</option>
+              <option value="baja">Probabilidad baja</option>
+            </select>
+            {!t.sponsorship && c.sponsorship && (
+              <span className="text-muted">
+                Estimado: {c.sponsorship.likelihood}
+                {c.sponsorship.evidence ? ` (${c.sponsorship.evidence})` : ""}
+              </span>
+            )}
+          </span>
+        </Row>
         {c.rankings.length > 0 && <Row label="Ranking del Sheet">{c.rankings.map((r) => `${r.industry}${r.region ? ` ${r.region}` : ""}: #${r.rank}`).join(" · ")}</Row>}
       </dl>
 

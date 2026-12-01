@@ -1,5 +1,6 @@
 import { fold } from "../identity";
-import type { EligibilityStatus, JobOpening, RadarEligibilityPrefs } from "../types";
+import type { EligibilityStatus, JobOpening, Priority, RadarEligibilityPrefs, SponsorshipInfo, VisaVerdict } from "../types";
+import { DEFAULT_VISA_COUNTRIES, VISA_LABEL, sponsorshipSignal, visaApplies } from "./visa";
 
 /**
  * Elegibilidad por reglas, sólo con lo que la persona declaró (países donde puede trabajar, relocalización,
@@ -81,9 +82,16 @@ const NO_SPONSOR = /\b((not|unable to|cannot|can't|won't|will not|do not|does no
 
 const covers = (authorized: string[], country: string) => authorized.includes(country) || (authorized.includes("EU") && EU.includes(country));
 
-export type EligibilityResult = { status: EligibilityStatus; evidence: string[]; location: { known: boolean; score: number | null; evidence: string[] } };
+export type EligibilityResult = { status: EligibilityStatus; evidence: string[]; location: { known: boolean; score: number | null; evidence: string[] }; visa?: VisaVerdict };
 
-export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" | "title">, description: string, prefs: RadarEligibilityPrefs): EligibilityResult {
+/** Para la vía con visa: la prioridad de la empresa para la persona y qué tan probable es que tramite visa. */
+export type VisaContext = { priority: Priority | null; sponsorship: SponsorshipInfo | null };
+
+/** Clave de lo que decide la vía con visa sin mirar el aviso: si cambia, hay que volver a evaluarlo. */
+export const visaKey = (prefs: Pick<RadarEligibilityPrefs, "visaSponsorship" | "visaCountries">, sponsorship: SponsorshipInfo | null) =>
+  `${prefs.visaSponsorship ?? "no"}|${(prefs.visaCountries?.length ? prefs.visaCountries : DEFAULT_VISA_COUNTRIES).join(",")}|${sponsorship?.likelihood ?? "desconocida"}`;
+
+export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" | "title">, description: string, prefs: RadarEligibilityPrefs, visaCtx?: VisaContext): EligibilityResult {
   const desc = fold(description.slice(0, 10_000));
   const where = placesIn(`${job.location} ${job.title}`);
   const remote = job.remoteType === "remoto" || /\bremote|remoto\b/.test(fold(job.location));
@@ -91,7 +99,7 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
   const onsite = !remote && !hybrid && job.remoteType === "presencial";
   const declared = prefs.authorizedCountries;
   const ev: string[] = [];
-  const out = (status: EligibilityStatus, score: number | null, extra: string[] = []): EligibilityResult => ({ status, evidence: [...ev, ...extra], location: { known: score !== null, score, evidence: [...ev, ...extra] } });
+  const out = (status: EligibilityStatus, score: number | null, extra: string[] = [], visa?: VisaVerdict): EligibilityResult => ({ status, evidence: [...ev, ...extra], location: { known: score !== null, score, evidence: [...ev, ...extra] }, ...(visa ? { visa } : {}) });
 
   // Exigencias legales que dice el aviso.
   const citizen = CITIZEN.test(desc);
@@ -112,9 +120,14 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
   }
   if (authReq.length) required = [...new Set(authReq.flatMap((c) => (c === "EU" ? EU : [c])))];
 
+  // ¿Aceptó visa para esta empresa y alguno de los países que pide? Sólo cuenta si no declaró permiso ahí.
+  const visaOn = (countries: string[]) => !!visaCtx && visaApplies(prefs, visaCtx.priority, countries) && !countries.some((c) => covers(declared, c));
+  const key = visaCtx ? visaKey(prefs, visaCtx.sponsorship) : "";
+
   if (citizen) {
     ev.push("El aviso exige ciudadanía o una habilitación de seguridad.");
-    return out("blocked", 0);
+    const s = visaOn(required) ? sponsorshipSignal(description) : null;
+    return out("blocked", 0, s?.evidence ? [`No se resuelve con una visa: «${s.evidence}»`] : [], s ? { status: "us_person", evidence: s.evidence, key } : undefined);
   }
 
   if (global && !authReq.length) {
@@ -136,6 +149,17 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
   const mode = remote ? "Remoto" : hybrid ? "Híbrido" : onsite ? "Presencial" : "Con oficina";
 
   if (authReq.length && !authReq.some((c) => covers(declared, c))) {
+    // Con visa aceptada: si el mismo aviso dice que la tramita, el permiso se resuelve con la visa.
+    const authCountries = authReq.flatMap((c) => (c === "EU" ? EU : [c]));
+    if (visaOn(authCountries)) {
+      const s = sponsorshipSignal(description);
+      if (s.signal === "sponsorship_offered") {
+        ev.push(`Pide permiso de trabajo en ${listCountries(authReq)}; ${VISA_LABEL.offered.toLowerCase()}: «${s.evidence}»`);
+        return out("eligible", 60, [], { status: "offered", evidence: s.evidence, key });
+      }
+      ev.push(`Pide permiso de trabajo en ${listCountries(authReq)}, que no está entre los países que declaraste${s.evidence ? `: «${s.evidence}»` : ""}.`);
+      return out("blocked", 0, [], { status: s.signal === "us_person_required" ? "us_person" : "excluded", evidence: s.evidence, key });
+    }
     ev.push(`Pide permiso de trabajo en ${listCountries(authReq)}, que no está entre los países que declaraste.`);
     return out("blocked", 0);
   }
@@ -168,7 +192,31 @@ export function eligibilityFor(job: Pick<JobOpening, "location" | "remoteType" |
     ev.push(`${mode} en ${homeName}, pero no declaraste que podés trabajar ahí.`);
     return out("needs_verification", 40);
   }
-  // Implica mudarse.
+  // Implica mudarse sin permiso, pero aceptó visa tramitada por la empresa (vale como «me mudaría»).
+  if (!authorized && visaOn(required)) {
+    const s = sponsorshipSignal(description);
+    const where = `${mode} en ${listCountries(required)}: implica mudarte desde ${homeName} con visa`;
+    if (s.signal === "us_person_required") {
+      ev.push(`${where}, pero el aviso exige ser «U.S. person» (ITAR/EAR), ciudadanía o una habilitación de seguridad: no se resuelve con visa. «${s.evidence}»`);
+      return out("blocked", 0, [], { status: "us_person", evidence: s.evidence, key });
+    }
+    if (s.signal === "sponsorship_excluded") {
+      ev.push(`${where}, pero el aviso dice que no tramita visa: «${s.evidence}»`);
+      return out("blocked", 0, [], { status: "excluded", evidence: s.evidence, key });
+    }
+    if (s.signal === "sponsorship_offered") {
+      ev.push(`${where}. ${VISA_LABEL.offered}: «${s.evidence}»`);
+      return out("eligible", 60, [], { status: "offered", evidence: s.evidence, key });
+    }
+    const sp = visaCtx!.sponsorship;
+    if (sp?.likelihood === "alta") {
+      const from = `${sp.source === "manual" ? "lo cargaste en la ficha" : "estimado"}${sp.evidence ? `: ${sp.evidence}` : ""}`;
+      ev.push(`${where}. ${VISA_LABEL.probable}: el aviso no lo dice y la empresa suele tramitarla (${from}).`);
+      return out("eligible", 50, [], { status: "probable", evidence: from, key });
+    }
+    ev.push(`${where}: el aviso no dice si tramita visa y no sabemos si la empresa suele hacerlo (podés cargarlo en su ficha).`);
+    return out("needs_verification", 25, [], { status: "unknown", evidence: "", key });
+  }
   if (prefs.relocation === "no") {
     ev.push(`${mode} en ${listCountries(required)}: vivís en ${homeName} y declaraste que no te mudarías.`);
     return out("blocked", 0);

@@ -6,7 +6,7 @@ import type { Priority } from "@/lib/radar/types";
 
 /**
  * Mis empresas. GET: la lista con resumen. POST {companyId | create, priority}: seguir.
- * PATCH {companyId, priority?, notes?, status?}: editar. DELETE {companyId}: dejar de seguir.
+ * PATCH {companyId, priority?, notes?, status?, sponsorship?}: editar. DELETE {companyId}: dejar de seguir.
  */
 
 export const runtime = "nodejs";
@@ -63,6 +63,7 @@ export const PATCH = radarRoute(async ({ req, uid }) => {
   if ("priority" in body) patch.priority = priorityOf(body.priority) ?? null;
   if ("notes" in body) patch.notes = body.notes as string;
   if ("status" in body) patch.status = body.status as TargetPatch["status"];
+  if ("sponsorship" in body) patch.sponsorship = (body.sponsorship ?? null) as TargetPatch["sponsorship"];
   return json({ target: await updateTarget(uid, companyIdFrom(body), patch) });
 });
 

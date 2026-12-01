@@ -3,10 +3,12 @@ import { analyze, planImport, type ImportPlan, type MappingOverrides } from "./i
 import { radarRepos } from "./repo";
 import { withDefaults } from "./settings";
 import type { Sheet } from "./tabular";
-import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceJobsDoc, type SourceProvider, type TargetCompany, type TargetView } from "./types";
+import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceJobsDoc, type SourceProvider, type SponsorshipLikelihood, type TargetCompany, type TargetView } from "./types";
 import { radarNet, runMonitoring } from "./sources/worker";
 import { actionPriority } from "./match/score";
-import { EMPTY_PREFS, homeCountryOf } from "./match/engine";
+import { EMPTY_PREFS, homeCountryOf, visaVerdicts } from "./match/engine";
+import { visaKey } from "./match/eligibility";
+import { effectiveSponsorship } from "./match/visa";
 import { triageAll, type Triage, type TriageSummary } from "./match/triage";
 import { readFeedback, readVerdicts, recordTitleFeedback, titleTarget } from "./match/titles";
 import { learnedPhrases } from "./match/triage";
@@ -188,12 +190,15 @@ export async function removeSector(uid: string, raw: string): Promise<SectorPref
   return out!;
 }
 
-export type TargetPatch = { priority?: Priority | null; notes?: string; status?: "activa" | "archivada" };
+/** `sponsorship`: qué tan probable es que la empresa tramite visa, según la persona (null lo borra). */
+export type TargetPatch = { priority?: Priority | null; notes?: string; status?: "activa" | "archivada"; sponsorship?: { likelihood: SponsorshipLikelihood; evidence?: string } | null };
+const LIKELIHOODS: SponsorshipLikelihood[] = ["alta", "media", "baja", "desconocida"];
 
 export async function updateTarget(uid: string, companyId: string, patch: TargetPatch): Promise<TargetCompany> {
   if (patch.priority !== undefined && patch.priority !== null && !PRIORITIES.includes(patch.priority)) throw new RadarError("Prioridad inválida.", "BAD_REQUEST");
   if (patch.status !== undefined && patch.status !== "activa" && patch.status !== "archivada") throw new RadarError("Estado inválido.", "BAD_REQUEST");
   if (patch.notes !== undefined && (typeof patch.notes !== "string" || patch.notes.length > 4000)) throw new RadarError("Las notas pueden tener hasta 4.000 caracteres.", "BAD_REQUEST");
+  if (patch.sponsorship && (!LIKELIHOODS.includes(patch.sponsorship.likelihood) || (patch.sponsorship.evidence !== undefined && (typeof patch.sponsorship.evidence !== "string" || patch.sponsorship.evidence.length > 300)))) throw new RadarError("Dato de visa inválido.", "BAD_REQUEST");
   const out = await radarRepos().targets.update(uid, (doc) => {
     const prev = doc.items[companyId];
     if (!prev) return null;
@@ -205,6 +210,8 @@ export async function updateTarget(uid: string, companyId: string, patch: Target
     }
     if (patch.notes !== undefined) next.notes = patch.notes;
     if (patch.status !== undefined) next.status = patch.status;
+    if (patch.sponsorship === null || patch.sponsorship?.likelihood === "desconocida") delete next.sponsorship;
+    else if (patch.sponsorship) next.sponsorship = { likelihood: patch.sponsorship.likelihood, source: "manual", evidence: cleanText(patch.sponsorship.evidence ?? "", 300), at: nowIso() };
     doc.items[companyId] = next;
     return { doc, result: next };
   });
@@ -376,7 +383,7 @@ export async function relevantCounts(uid: string, source: { profile: MatchProfil
   const kept = new Set(matchDocs.flatMap((d) => (d ? Object.values(d.items).filter((m) => m.disposition === "kept").map((m) => m.jobId) : [])));
   const dismissed = new Set(matchDocs.flatMap((d) => (d ? Object.values(d.items).filter((m) => m.disposition === "dismissed").map((m) => m.jobId) : [])));
   const prio = new Map(active.map((t) => [t.companyId, t.priority]));
-  const { byId } = triageAll(jobs.filter((j) => j.status === "open"), await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept });
+  const { byId } = triageAll(jobs.filter((j) => j.status === "open"), await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept, visa: visaVerdicts(matchDocs) });
   const out: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
   for (const j of jobs) if (byId.get(j.id)?.tier === "relevante" && !dismissed.has(j.id)) out[j.companyId] = (out[j.companyId] ?? 0) + 1;
   return out;
@@ -440,14 +447,17 @@ export async function detectedOpportunities(uid: string, source: { profile: Matc
   const open = jobs.filter((j) => j.status === "open");
   const kept = new Set([...matches.values()].filter((m) => m.disposition === "kept").map((m) => m.jobId));
   // La clasificación de títulos con IA se lee de la caché (la arma «Evaluar» o el cron); abrir la página no gasta IA.
-  const cut = source.profile ? triageAll(open, await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept }) : null;
+  const cut = source.profile ? triageAll(open, await triageContext(uid, source.profile, source.prefs, settings), (c) => prio.get(c) ?? null, { kept, visa: visaVerdicts(matchDocs) }) : null;
+  // Un resultado de la vía con visa calculado con otra preferencia o con otro dato de la empresa queda desactualizado.
+  const currentVisaKey = (companyId: string) => visaKey(settings.eligibility, effectiveSponsorship(doc.items[companyId]?.sponsorship, names.get(companyId)?.sponsorship));
   const last = Object.values(byCompany).flat().map((s) => s.lastSuccessAt).filter(Boolean).sort().pop() ?? null;
   return {
     triage: cut?.summary ?? null,
     jobs: open
       .map((j) => {
         const priority = prio.get(j.companyId) ?? null;
-        const m = matches.get(j.id) ?? null;
+        const found = matches.get(j.id) ?? null;
+        const m = found?.visa && found.visa.key !== currentVisaKey(j.companyId) ? { ...found, stale: true } : found;
         // Un resultado sin score (sólo una marca de descarte) no se muestra como evaluado.
         const match = m && m.scoringVersion ? { ...m, rejected: m.rejected ?? null } : m ? { ...m, score: null } : null;
         const action = match && match.score !== null ? actionPriority(match, { priority, publishedAt: j.publishedAt, firstSeenAt: j.firstSeenAt, open: true, interestWeight: settings.weights.interes }) : null;
