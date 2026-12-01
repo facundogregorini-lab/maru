@@ -15,6 +15,8 @@ Pedido del dueño: las cuentas con plan pago y las del equipo usan siempre Opus 
 
 ## Radar laboral (plan en curso, desde 27/11/2026)
 
+**01/12/2026: empresas del Radar en el inventario de Match (pedido del dueño).** `scripts/radar-boards.ts` lee de Upstash las empresas seguidas con bolsa verificada y escribe `data/match/radar-boards.json` (empresa y bolsa, sin quién la sigue). La sync diaria las suma a las del directorio y de ellas guarda sólo los avisos elegibles desde Argentina (`onlyEligible`, `src/lib/match/radarBoards.ts`). Entran Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, BambooHR, Teamtailor y Workday; Personio, Workable y páginas propias no. **Pendiente (dueño):** cargar `KV_REST_API_URL` y `KV_REST_API_TOKEN` como secrets de GitHub Actions; sin ellos el paso no hace nada.
+
 **01/12/2026: topes de gasto del Radar (pedido del dueño).** «Completar ficha» y la búsqueda de candidatos siempre con el modelo rápido (`ignorePlan`); «Investigar a fondo» con Sonnet, 6 búsquedas por tramo y 8.000 tokens de salida (~US$0,30–0,50 por corrida). Detalle en `docs/COSTOS-IA.md`.
 
 **01/12/2026: Oportunidades caída por tamaño (Upstash 10 MB).** Arreglo en la PR de esta rama: índice de vacantes paginado (`jobs:<sourceId>` + `jobs:<sourceId>:p:<n>`), tope de 8 MB por pedido en `db.ts`, lectura parcial en vez de caída y lista de la página con tope de 2.500 (detalle en `docs/radar/ADR-001-persistencia.md`). **Pendiente:** verificar con la cuenta real después del deploy. Otras claves que crecen: `matches:<companyId>` por persona (crece con las vacantes evaluadas de una empresa), `runs` (200 corridas con un ítem por fuente) y los índices, que guardan también las cerradas con su historial sin vencimiento.

@@ -12,6 +12,8 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { boardsFrom, type Directory } from "../src/lib/match/directory";
+import { radarBoardsFrom, type RadarBoardsFile } from "../src/lib/match/radarBoards";
+import { enabledSources } from "../src/lib/match/sources";
 import { emptyInventory, forStorage, opportunitiesOf } from "../src/lib/match/inventory";
 import { readInventoryFile, writeInventoryFile } from "../src/lib/match/inventory-file";
 import { runSync, type SyncState } from "../src/lib/match/sync";
@@ -37,7 +39,15 @@ async function writeJson(file: string, data: unknown, pretty = false) {
 
 async function main() {
   const dir = await readJson<Directory>(path.join(DATA, "companies.json"), { reviewedAt: "", companies: [] });
-  const all = boardsFrom(dir);
+  const fromDirectory = boardsFrom(dir);
+  // Bolsas de empresas que alguien sigue en el Radar (scripts/radar-boards.ts): sólo sus avisos tomables desde Argentina.
+  const radar = radarBoardsFrom(
+    await readJson<RadarBoardsFile | null>(path.join(DATA, "radar-boards.json"), null),
+    new Set(fromDirectory.map((b) => b.boardId)),
+    new Set(enabledSources().map((s) => s.id)),
+  );
+  if (radar.length) console.log(`Bolsas del Radar: ${radar.length}`);
+  const all = [...fromDirectory, ...radar];
   let boards = all;
   const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
   if (only) {

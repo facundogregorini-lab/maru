@@ -41,6 +41,13 @@ jobs:
         # 25 minutos como mucho) y cierra los que ya no existen. Si falla, no frena la sync.
         continue-on-error: true
         run: npx --yes tsx@4 scripts/match-liveness.ts --max=4000 --budget-min=25
+      - name: Bolsas del Radar
+        # Empresas que alguien sigue en el Radar (sólo empresa y bolsa). Sin los secrets o si falla, queda la lista anterior.
+        continue-on-error: true
+        env:
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+        run: npx --yes tsx@4 scripts/radar-boards.ts
       - name: Sincronizar
         env:
           MATCH_SYNC_BUDGET_MS: "1200000"
@@ -55,7 +62,7 @@ jobs:
         run: |
           git config user.name "maru-match-bot"
           git config user.email "maru-match-bot@users.noreply.github.com"
-          git add -A -- "data/match/inventory*.json" data/match/sync-state.json
+          git add -A -- "data/match/inventory*.json" data/match/sync-state.json data/match/radar-boards.json
           if git diff --cached --quiet; then
             echo "Sin cambios en el inventario."
             exit 0
