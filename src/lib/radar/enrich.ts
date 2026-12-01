@@ -42,6 +42,9 @@ export const defaultSuggester: Suggester = async (name, hint) =>
     maxTokens: 800,
     timeoutMs: 20_000,
     nivel: "rapido",
+    // Completar una ficha es una consulta simple: siempre con el modelo rápido, también en cuentas con plan
+    // (pedido del dueño, 01/12/2026: con el modelo del plan, 340 fichas costaron ~US$3,50 en un día).
+    ignorePlan: true,
     verbatim: true,
   });
 
@@ -262,6 +265,7 @@ export const defaultCandidateFinder: CandidateFinder = async (q) => {
     maxTokens: 700,
     timeoutMs: 12_000,
     nivel: "rapido",
+    ignorePlan: true,
     verbatim: true,
   });
   return out.empresas.map((e) => ({ name: e.nombre.trim().slice(0, 120), domain: e.dominio ? companyDomain(e.dominio) : null, headquarters: e.sede?.trim() || null, description: e.descripcion.trim().slice(0, 160) })).filter((e) => e.name);
