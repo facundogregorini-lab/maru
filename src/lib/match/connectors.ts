@@ -17,6 +17,8 @@ export type Board = {
   company?: string; // nombre para mostrar (directorio)
   /** La empresa contrata en remoto desde cualquier país: sus remotos sin región no quedan "por confirmar". */
   remoteGlobal?: boolean;
+  /** Bolsa sumada desde el Radar (radarBoards.ts): sólo entran los avisos que se pueden tomar desde Argentina. */
+  onlyEligible?: boolean;
 };
 
 export type BoardFetch = { postings: NormalizedPosting[]; complete: boolean; received: number };

@@ -1,5 +1,6 @@
 import { FETCHERS, type Board, type BoardFetch } from "./connectors";
 import { HttpError, type RetryOptions } from "./http";
+import { classifyEligibility } from "./eligibility";
 import { applyBoard, buildOpportunities, expireImported, purge, recordRun, refreshImported } from "./inventory";
 import type { BoardSyncResult, Inventory, NormalizedPosting } from "./types";
 
@@ -93,6 +94,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
       try {
         fetched = await fetchBoard(board, deps.retry);
         markRemoteGlobal(board, fetched.postings);
+        if (board.onlyEligible) fetched = { ...fetched, postings: fetched.postings.filter((p) => classifyEligibility(p).status === "elegible") };
         res = { boardId: board.boardId, ok: true, complete: fetched.complete, received: fetched.received, durationMs: now().getTime() - t0 };
       } catch (err) {
         const status = err instanceof HttpError ? err.status : undefined;
