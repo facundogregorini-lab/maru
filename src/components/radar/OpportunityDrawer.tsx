@@ -11,7 +11,8 @@ import { radarApi } from "./api";
 import { REMOTE_LABEL, ago, fmtDate } from "./bits";
 import { Drawer, Notice, PriorityPill, Tag, btnDark, btnGhost, btnNeon } from "./ui";
 
-export type DetectedJob = JobOpening & {
+/** Lo que manda /api/radar/oportunidades por vacante (pageList.ts): sin historial ni datos internos del índice. */
+export type DetectedJob = Pick<JobOpening, "id" | "companyId" | "title" | "url" | "location" | "remoteType" | "publishedAt" | "firstSeenAt" | "status"> & {
   companyName: string;
   priority: Priority | null;
   industries: string[];

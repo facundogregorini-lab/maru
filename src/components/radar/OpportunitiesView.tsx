@@ -23,7 +23,13 @@ type Data = {
   pilot: PilotJob[];
   companies: { total: number; checked: number; lastSuccessAt: string | null };
   recentlyClosed: { id: string; title: string; companyName: string; url: string; closedAt: string | null }[];
+  /** Vacantes abiertas en total y cuántas no vinieron en la lista (pageList.ts). */
+  totalOpen?: number;
+  omitted?: number;
+  /** No se pudieron leer las vacantes de algunas fuentes. */
+  partial?: boolean;
 };
+const PAGE = 100;
 type EvalResult = { total: number; unchanged: number; rules: number; ia: number; failed: number; pendingIa: number; staleKept: number; quotaLeft: number | null; outside?: number; titles?: { classified: number; pending: number } };
 
 const LAST_VISIT = "maru:radar:ultima-visita";
@@ -51,6 +57,9 @@ export default function OpportunitiesView() {
   const [f, setF] = useState<Filters>(DEFAULT);
   const [tracker, setTracker] = useState<TrackItem[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  // Con otros filtros, la lista vuelve a empezar por las primeras.
+  useEffect(() => setLimit(PAGE), [f]);
   const [evaluating, setEvaluating] = useState(false);
   const [evalMsg, setEvalMsg] = useState<{ text: string; tone: "info" | "error" } | null>(null);
   const toast = useToast();
@@ -220,6 +229,12 @@ export default function OpportunitiesView() {
         </Notice>
       )}
 
+      {data.partial && <Notice tone="warn">No pudimos leer las vacantes de algunas empresas. Te mostramos el resto; probá recargar en un momento.</Notice>}
+      {!!data.omitted && (
+        <Notice>
+          Tus empresas tienen {n(data.totalOpen ?? data.jobs.length)} vacantes abiertas. Te mostramos las {n(data.jobs.length)} que más importan: las que ya tienen match, las de empresas P1 y las que pasan el primer corte. Las demás siguen contando en el resumen.
+        </Notice>
+      )}
       {data.jobs.length === 0 ? (
         <EmptyState title={data.companies.checked ? "No hay vacantes abiertas en tus empresas" : "Todavía no hay fuentes verificadas"} actions={<Link href="/radar/empresas" className={btnDark}>Ir a Mis empresas</Link>}>
           <p>{data.companies.checked ? "Maru leyó sus páginas y no encontró avisos publicados." : "Abrí la ficha de una empresa y tocá «Revisar ahora» para leer su página de Careers."}</p>
@@ -315,7 +330,7 @@ export default function OpportunitiesView() {
 
           <p className="mt-3 text-sm text-muted" aria-live="polite">{shown.length === 1 ? "1 vacante" : `${shown.length} vacantes`}</p>
           <ul className="mt-2 grid gap-2 lg:grid-cols-2">
-            {shown.slice(0, 200).map((j) => {
+            {shown.slice(0, limit).map((j) => {
               const m = j.match;
               const tracked = trackedOf(j);
               return (
@@ -361,7 +376,11 @@ export default function OpportunitiesView() {
             })}
           </ul>
           {shown.length === 0 && <p className="mt-4 rounded-xl bg-surface-5 px-4 py-8 text-center text-sm text-muted">Ninguna vacante coincide con estos filtros.</p>}
-          {shown.length > 200 && <p className="mt-2 text-sm text-muted">Mostramos las primeras 200. Usá los filtros para achicar la lista.</p>}
+          {shown.length > limit && (
+            <div className="mt-3 text-center">
+              <button type="button" className={btnGhost} onClick={() => setLimit((l) => l + PAGE)}>Ver más ({n(shown.length - limit)} más)</button>
+            </div>
+          )}
         </section>
       )}
 

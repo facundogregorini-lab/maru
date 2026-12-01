@@ -59,3 +59,15 @@ Reglas: sólo se agregan keys nuevas; nada de Radar lee ni escribe keys de otras
 ## Cuándo revisar
 
 Si el catálogo pasa de ~5.000 empresas, si hacen falta consultas analíticas sobre vacantes o matches entre usuarios, o si se separa la base de Preview de la de Production, conviene reabrir este ADR y evaluar (b).
+
+## Actualización 01/12/2026: índice de vacantes paginado
+
+Con 319 empresas y ~20.900 vacantes abiertas, `/api/radar/oportunidades` falló siempre con `ERR max request size exceeded` (12 MB): el `MGET` de hasta 200 índices `jobs:<sourceId>` devolvía más de los 10 MB que permite Upstash por pedido. Cada vacante pesa ~690 bytes en el índice (con historial), así que una fuente de 3.260 avisos (SpaceX) ocupaba ~2,25 MB y una de 14.500 habría pasado sola el límite.
+
+- `jobs:<sourceId>` pasa a ser un encabezado chico `{ v: 2, pages, count, updatedAt, pendingDrop }` y las vacantes van en `jobs:<sourceId>:p:<n>`, de a 300 (~207 KB por página). Se leen de a 20 páginas por pedido (~4 MB).
+- El formato viejo se sigue leyendo y se migra la próxima vez que el worker o «Revisar ahora» guarda la fuente. Si la fuente achica, las páginas sobrantes se borran.
+- `src/lib/db.ts`: ningún pedido pasa 8 MB (los comandos se mandan en varios viajes; un valor solo de más de 8 MB se rechaza con `MARU_DB_PAYLOAD_TOO_LARGE`, la clave y el tamaño). Si Upstash rechaza un `MGET` por tamaño, se parte en mitades y se vuelve a pedir.
+- Oportunidades lee los índices por grupos de 40 fuentes: si un grupo falla, muestra el resto (`partial`) y lo registra (`MARU_RADAR_JOBS_READ_FAILED`). La página recibe como mucho 2.500 vacantes livianas (`src/lib/radar/pageList.ts`); el digest y las alertas siguen leyendo la lista entera.
+- Prueba: `tests/radar-scale.test.ts` (400 empresas, una con 10.000 avisos).
+
+Quedan otras claves que crecen con el uso; ver la nota en `docs/PENDIENTES.md`. Postgres (opción b) sigue sin hacer falta para este volumen.

@@ -3,7 +3,7 @@ import { analyze, planImport, type ImportPlan, type MappingOverrides } from "./i
 import { radarRepos } from "./repo";
 import { withDefaults } from "./settings";
 import type { Sheet } from "./tabular";
-import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceProvider, type TargetCompany, type TargetView } from "./types";
+import { PRIORITIES, type Company, type CompanySource, type ImportRun, type JobOpening, type MonitoringRun, type PilotJob, type Priority, type RadarMatch, type RadarSettings, type SectorPrefs, type SourceJobsDoc, type SourceProvider, type TargetCompany, type TargetView } from "./types";
 import { radarNet, runMonitoring } from "./sources/worker";
 import { actionPriority } from "./match/score";
 import { EMPTY_PREFS, homeCountryOf } from "./match/engine";
@@ -332,14 +332,31 @@ export function dedupeAcrossSources(jobs: JobOpening[], providers: Record<string
   return [...best.values()];
 }
 
+/**
+ * Vacantes de las empresas, para mostrar (sólo lectura). Los índices se leen por grupos de fuentes: si un grupo falla,
+ * se sigue con el resto, se registra el error y `partial` queda en true. El worker no usa esto: para escribir necesita
+ * el índice anterior completo.
+ */
 async function jobsForCompanies(companyIds: string[]) {
   const repos = radarRepos();
   const byCompany = await repos.sources.forCompanies(companyIds);
   const sources = Object.values(byCompany).flat();
-  const docs = await repos.jobs.readIndexes(sources.map((s) => s.id));
+  const ids = sources.map((s) => s.id);
+  const docs: (SourceJobsDoc | null)[] = [];
+  let partial = false;
+  for (let i = 0; i < ids.length; i += 40) {
+    const part = ids.slice(i, i + 40);
+    try {
+      docs.push(...(await repos.jobs.readIndexes(part)));
+    } catch (err) {
+      partial = true;
+      console.error(`MARU_RADAR_JOBS_READ_FAILED ${JSON.stringify({ sources: part.length, error: err instanceof Error ? err.message.slice(0, 200) : "error" })}`);
+      docs.push(...part.map(() => null));
+    }
+  }
   const providers = Object.fromEntries(sources.map((s) => [s.id, s.provider]));
   const all = docs.flatMap((d) => (d ? Object.values(d.jobs) : []));
-  return { jobs: dedupeAcrossSources(all, providers), sources, byCompany };
+  return { jobs: dedupeAcrossSources(all, providers), sources, byCompany, partial };
 }
 
 /** Contexto del primer corte: perfil, ajustes, dónde vive, títulos clasificados por IA y lo que la persona marcó. */
@@ -407,12 +424,14 @@ export async function detectedOpportunities(uid: string, source: { profile: Matc
   companies: { total: number; checked: number; lastSuccessAt: string | null };
   /** Cerradas en los últimos 30 días (para avisar si estaban en Seguimiento). */
   recentlyClosed: { id: string; title: string; companyName: string; url: string; closedAt: string | null }[];
+  /** true si no se pudieron leer las vacantes de algunas fuentes (se muestra el resto). */
+  partial: boolean;
 }> {
   const repos = radarRepos();
   const doc = await repos.targets.read(uid);
   const active = Object.values(doc.items).filter((t) => t.status === "activa");
   const ids = active.map((t) => t.companyId);
-  const [{ jobs, byCompany }, companies, pilot, matchDocs, settings] = await Promise.all([jobsForCompanies(ids), repos.companies.getMany(ids), repos.pilot.list(uid), repos.matches.readMany(uid, ids), readSettings(uid)]);
+  const [{ jobs, byCompany, partial }, companies, pilot, matchDocs, settings] = await Promise.all([jobsForCompanies(ids), repos.companies.getMany(ids), repos.pilot.list(uid), repos.matches.readMany(uid, ids), readSettings(uid)]);
   const matches = new Map<string, RadarMatch>();
   for (const d of matchDocs) if (d) for (const [k, v] of Object.entries(d.items)) matches.set(k, v);
   const names = new Map(companies.filter(Boolean).map((c) => [c!.id, c!]));
@@ -436,6 +455,7 @@ export async function detectedOpportunities(uid: string, source: { profile: Matc
       })
       .sort((a, b) => (b.action?.value ?? -1) - (a.action?.value ?? -1) || priorityRank(a.priority) - priorityRank(b.priority) || byRecent(a, b)),
     pilot,
+    partial,
     companies: { total: ids.length, checked, lastSuccessAt: last },
     recentlyClosed: jobs
       .filter((j) => j.status === "closed" && j.closedAt && Date.now() - Date.parse(j.closedAt) < 30 * 86_400_000)

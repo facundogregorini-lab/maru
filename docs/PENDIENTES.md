@@ -15,6 +15,8 @@ Pedido del dueño: las cuentas con plan pago y las del equipo usan siempre Opus 
 
 ## Radar laboral (plan en curso, desde 27/11/2026)
 
+**01/12/2026: Oportunidades caída por tamaño (Upstash 10 MB).** Arreglo en la PR de esta rama: índice de vacantes paginado (`jobs:<sourceId>` + `jobs:<sourceId>:p:<n>`), tope de 8 MB por pedido en `db.ts`, lectura parcial en vez de caída y lista de la página con tope de 2.500 (detalle en `docs/radar/ADR-001-persistencia.md`). **Pendiente:** verificar con la cuenta real después del deploy. Otras claves que crecen: `matches:<companyId>` por persona (crece con las vacantes evaluadas de una empresa), `runs` (200 corridas con un ítem por fuente) y los índices, que guardan también las cerradas con su historial sin vencimiento.
+
 Pedido del dueño: módulo nuevo para seguir empresas objetivo (P1/P2/P3), descubrir vacantes y recibir recomendaciones. Kit y prompts por sesión en `docs/radar/`; el traspaso detallado está en `docs/radar/ESTADO.md`.
 
 1. **Hecho (sesión 1): auditoría, ADR de persistencia (sólo Upstash) y MVP visual** detrás de `RADAR_ENABLED` (apagado en Production). Mis empresas completa, importación XLSX/CSV con dedup e idempotencia, ficha, agregar empresa, ajustes de automatización (sólo guardan). Tests: `tests/radar.test.ts`.

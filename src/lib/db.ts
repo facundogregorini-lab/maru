@@ -42,9 +42,54 @@ export class DbError extends Error {
 
 type Cmd = (string | number)[];
 
-/** Corre varios comandos en un solo viaje. Devuelve el resultado de cada uno. */
+/**
+ * Upstash corta cada pedido (y su respuesta) en 10 MB. Maru nunca arma un pedido de más de 8 MB: los comandos se
+ * mandan en varios viajes y un comando solo que pase ese tamaño se rechaza acá con la clave y el tamaño en el log.
+ */
+export const UPSTASH_LIMIT_BYTES = 10 * 1024 * 1024;
+export const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
+/** Mayor pedido y mayor respuesta vistos (para tests y diagnóstico). */
+export const dbStats = { maxRequestBytes: 0, maxResponseBytes: 0 };
+const isTooLarge = (err: unknown) => err instanceof DbError && /max request size/i.test(err.message);
+
+const cmdBytes = (cmd: Cmd) => Buffer.byteLength(JSON.stringify(cmd.map(String)));
+
+/** Corre varios comandos y devuelve el resultado de cada uno. Si juntos pasan MAX_PAYLOAD_BYTES, van en varios viajes, en orden. */
 export async function pipeline(cmds: Cmd[]): Promise<unknown[]> {
-  if (inMemory()) return cmds.map(runMemory);
+  const batches: Cmd[][] = [];
+  let current: Cmd[] = [];
+  let size = 2;
+  for (const cmd of cmds) {
+    const bytes = cmdBytes(cmd) + 1;
+    if (bytes > MAX_PAYLOAD_BYTES) {
+      console.error(`MARU_DB_PAYLOAD_TOO_LARGE ${JSON.stringify({ op: String(cmd[0]), key: String(cmd[1] ?? ""), bytes })}`);
+      throw new DbError(`Error de la base de datos: el valor de ${String(cmd[1] ?? "")} pesa ${bytes} bytes (máximo ${MAX_PAYLOAD_BYTES}).`);
+    }
+    if (current.length && size + bytes > MAX_PAYLOAD_BYTES) {
+      batches.push(current);
+      current = [];
+      size = 2;
+    }
+    current.push(cmd);
+    size += bytes;
+  }
+  if (current.length) batches.push(current);
+  const out: unknown[] = [];
+  for (const batch of batches) out.push(...(await send(batch)));
+  return out;
+}
+
+async function send(cmds: Cmd[]): Promise<unknown[]> {
+  const body = JSON.stringify(cmds.map((cmd) => cmd.map(String)));
+  dbStats.maxRequestBytes = Math.max(dbStats.maxRequestBytes, Buffer.byteLength(body));
+  if (inMemory()) {
+    const results = cmds.map(runMemory);
+    // Misma regla que Upstash, para que los tests vean el error que se ve en producción.
+    const bytes = Buffer.byteLength(JSON.stringify(results));
+    if (bytes > UPSTASH_LIMIT_BYTES) throw new DbError(`Error de la base de datos: ERR max request size exceeded. Limit: ${UPSTASH_LIMIT_BYTES} bytes, Actual: ${bytes} bytes`);
+    dbStats.maxResponseBytes = Math.max(dbStats.maxResponseBytes, bytes);
+    return results;
+  }
   const c = conn();
   if (!c) throw new DbError("La base de datos no está configurada.");
   let res: Response;
@@ -52,14 +97,18 @@ export async function pipeline(cmds: Cmd[]): Promise<unknown[]> {
     res = await fetch(`${c.url}/pipeline`, {
       method: "POST",
       headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(cmds.map((cmd) => cmd.map(String))),
+      body,
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
   } catch (err) {
     throw new DbError(`No pudimos conectar con la base de datos: ${err instanceof Error ? err.message : err}`);
   }
-  if (!res.ok) throw new DbError(`La base de datos respondió ${res.status}.`);
+  if (!res.ok) {
+    // Upstash puede contestar el exceso de tamaño con un 4xx: se conserva ese dato para partir el pedido.
+    const text = await res.text().catch(() => "");
+    throw new DbError(`La base de datos respondió ${res.status}.${/max request size/i.test(text) ? " ERR max request size exceeded" : ""}`);
+  }
   const out = (await res.json()) as { result?: unknown; error?: string }[];
   const failed = out.find((r) => r.error);
   if (failed) throw new DbError(`Error de la base de datos: ${failed.error}`);
@@ -125,9 +174,17 @@ function runMemory([op, key, ...args]: Cmd): unknown {
   }
 }
 
+/** Lee varias claves. Si la respuesta pasa el límite de Upstash, parte las claves a la mitad y vuelve a pedir. */
 export async function getManyJson<T>(keys: string[]): Promise<(T | null)[]> {
   if (!keys.length) return [];
-  const [raw] = await pipeline([["MGET", ...keys]]);
+  let raw: unknown;
+  try {
+    [raw] = await pipeline([["MGET", ...keys]]);
+  } catch (err) {
+    if (!isTooLarge(err) || keys.length < 2) throw err;
+    const half = Math.ceil(keys.length / 2);
+    return [...(await getManyJson<T>(keys.slice(0, half))), ...(await getManyJson<T>(keys.slice(half)))];
+  }
   return (raw as (string | null)[]).map((r) => (typeof r === "string" ? (JSON.parse(r) as T) : null));
 }
 
@@ -200,6 +257,8 @@ export async function deleteKeys(keys: string[]): Promise<void> {
 
 /** Para tests. */
 export function resetMemoryDb() {
+  dbStats.maxRequestBytes = 0;
+  dbStats.maxResponseBytes = 0;
   lists.clear();
   sets.clear();
   memoryExpiry.clear();
