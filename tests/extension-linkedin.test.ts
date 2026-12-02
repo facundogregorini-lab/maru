@@ -98,6 +98,10 @@ describe("búsqueda filtrada por empresa actual (0.5.2)", () => {
     dom?.window.close();
     // Si el primero es otra empresa, no se busca más abajo: se vuelve a la búsqueda por palabras.
     expect((await load(fixture("company-search.html"), url).api.readCompanySearch("Anthropic Ventures", 1000)).url).toBeNull();
+    dom?.window.close();
+    // El nombre con dominio («Rebill.com») coincide con el de la vacante.
+    const rebill = '<main><ul><li><a href="https://www.linkedin.com/company/rebill/"><img alt=""></a><a href="https://www.linkedin.com/company/rebill/">Rebill.com</a></li></ul></main>';
+    expect((await load(rebill, "https://www.linkedin.com/search/results/companies/?keywords=Rebill").api.readCompanySearch("Rebill", 1000)).url).toBe("https://www.linkedin.com/company/rebill/");
   });
   it("sin empresas en los resultados devuelve null sin esperar", async () => {
     const { api } = load("<main><h2>No se han encontrado resultados</h2></main>", "https://www.linkedin.com/search/results/companies/?keywords=x");
@@ -118,6 +122,10 @@ describe("búsqueda filtrada por empresa actual (0.5.2)", () => {
     expect(api.companyKey("  Ualá  ")).toBe("uala");
     expect(api.companyKey("Anthropic, PBC")).toBe("anthropic");
     expect(api.companyKey("Globant")).not.toBe(api.companyKey("Globant Ventures"));
+    // LinkedIn a veces muestra el dominio como nombre: «Rebill.com» (visto el 02/12/2026).
+    expect(api.companyKey("Rebill.com")).toBe(api.companyKey("Rebill"));
+    expect(api.companyKey("Monday.com")).toBe("monday");
+    expect(api.companyKey("Rebill")).not.toBe(api.companyKey("Rebill Labs"));
   });
 });
 

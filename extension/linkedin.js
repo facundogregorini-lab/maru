@@ -238,6 +238,8 @@
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
+      // «Rebill» figura en LinkedIn como «Rebill.com» (visto el 02/12/2026): se ignora la terminación de dominio.
+      .replace(/\.(com|io|ai|co|app|net|org|dev|tech|la|ar|mx|br|cl|uy|es)(\.[a-z]{2})?$/, "")
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
     const SUFFIX = / (inc|llc|ltd|limited|corp|corporation|gmbh|plc|pbc|sa|s a|sas|s a s|srl|s r l|sau|s a u|sl|s l)$/;
