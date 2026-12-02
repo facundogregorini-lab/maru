@@ -1,5 +1,15 @@
 # Estado y próximos pasos de Maru
 
+## Extensión 0.5.2: contactos que trabajan hoy en la empresa (plan en curso, desde 02/12/2026)
+
+Problema que encontró el dueño con la 0.5.0 publicada: en una vacante de Anthropic («Marketing Manager, Tech Partnerships»), «Contactos de esta vacante» terminó en «En los resultados de LinkedIn no apareció nadie que hoy trabaje en Anthropic». Ese mensaje sale de `extension/contactos.js` cuando sí hubo tarjetas pero `/api/contactos/elegir` no eligió a nadie: la IA las descartó porque el texto no mostraba que la persona trabaje hoy ahí (regla de `CONTACTOS_SYSTEM`).
+
+- **Causas probables (sin confirmar; las tarjetas no se guardan en ningún lado):** (1) `buildSearches` (`src/lib/contactos.ts`) busca por palabras clave `"<empresa>" cargos`, y LinkedIn trae a cualquiera que mencione la empresa: ex empleados, socios, gente con «Anthropic» en aptitudes. (2) La tarjeta muestra nombre, titular y ubicación; si el titular no nombra la empresa, no hay cómo saberlo.
+- **Arreglo propuesto:** buscar con el filtro «Empresa actual» de LinkedIn (`currentCompany=["<id>"]`, sacando el id de la página de la empresa con la sesión de la persona) y, si no se consigue, volver a la búsqueda por palabras. Con el filtro, la IA puede dar por hecho que trabajan ahí. Mejor mensaje cuando hubo tarjetas y ninguna sirvió, con link a la búsqueda. Tests con fixtures de la búsqueda filtrada.
+- **Siguiente paso (pedido del dueño):** probarlo con Claude in Chrome en una sesión que corra en la computadora del dueño (app de escritorio): comparar en LinkedIn real la búsqueda por palabras con la filtrada por empresa actual, ver la estructura de las tarjetas (contenedor, forma del href `/in/slug` o `/in/ACoAA…`, si el texto trae la empresa) y recién ahí implementar. No tocar «Conectar» ni enviar nada durante las pruebas.
+- **Ojo:** `profileUrl` pasa el slug a minúsculas; si LinkedIn devuelve perfiles `/in/ACoAA…` (sensibles a mayúsculas), abrir el perfil podría fallar. Verificarlo en la misma prueba.
+- **Store:** el dueño tiene listo el zip de la 0.5.1 pero se acordó no enviarla a revisión hasta tener la 0.5.2.
+
 ## Extensión 0.5.1: usa el CV que ya leyó Maru (01/12/2026)
 
 Problema que encontró el dueño: después de una «Postulación personalizada» en Maru, la extensión pedía «Cargá tu CV una vez» y no completaba nada, porque exigía un CV cargado en la propia extensión aunque ya tuviera la postulación. Ahora `bridge.js` también pasa el último CV que leyó el sitio (`maru:perfil:v1`) y la extensión lo usa si no tiene uno propio (`siteProfile`; uno cargado en la extensión tiene prioridad). **Pendiente (dueño):** subir la 0.5.1 a la Chrome Web Store (`npm run ext:pack` o el zip de `/extension`) y esperar la revisión.
