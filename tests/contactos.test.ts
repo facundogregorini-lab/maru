@@ -1,6 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTENSION_VERSION } from "@/lib/extensionVersion";
-import { NOTE_MAX, buildSearches, contactosBlocks, finalizeContacts, fitNote, linkedinSearchUrl, profileUrl, type ContactCard, type ContactoElegido } from "@/lib/contactos";
+import {
+  COMPANY_ID_TOKEN,
+  NOTE_MAX,
+  buildSearches,
+  contactosBlocks,
+  finalizeContacts,
+  fitNote,
+  linkedinCompanySearchUrl,
+  linkedinSearchUrl,
+  profileUrl,
+  type ContactCard,
+  type ContactoElegido,
+} from "@/lib/contactos";
+import { CONTACTOS_SYSTEM } from "@/lib/prompts";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -50,6 +63,18 @@ describe("búsquedas en LinkedIn", () => {
     expect(new URL(out[0].url).searchParams.get("keywords")).toBe(out[0].keywords);
     expect(new URL(out[0].url).pathname).toBe("/search/results/people/");
   });
+  it("cada búsqueda trae también la versión filtrada por empresa actual, con el id para completar", () => {
+    const [b] = buildSearches({ empresa: "Anthropic", puesto: "Marketing Manager, Tech Partnerships", area: "marketing", busquedas: [{ tipo: "recruiter", cargos: '"Talent Acquisition" OR Recruiter' }] });
+    expect(b.urlEmpresa).toContain(COMPANY_ID_TOKEN);
+    const url = new URL(b.urlEmpresa.replace(COMPANY_ID_TOKEN, "74126343"));
+    expect(url.toString()).toBe(linkedinCompanySearchUrl('"Talent Acquisition" OR Recruiter', "74126343"));
+    expect(url.pathname).toBe("/search/results/people/");
+    expect(url.searchParams.get("currentCompany")).toBe('["74126343"]');
+    // Con el filtro, la empresa no va en las palabras clave: sólo los cargos.
+    expect(url.searchParams.get("keywords")).toBe('"Talent Acquisition" OR Recruiter');
+    expect(url.searchParams.get("origin")).toBe("FACETED_SEARCH");
+    expect(new URL(b.url).searchParams.get("keywords")).toBe('"Anthropic" "Talent Acquisition" OR Recruiter');
+  });
   it("sin empresa no hay búsquedas", () => {
     expect(buildSearches({ empresa: " ", puesto: "", area: "", busquedas: [{ tipo: "people", cargos: "People" }] })).toEqual([]);
   });
@@ -62,6 +87,12 @@ describe("perfiles y notas", () => {
     expect(profileUrl("https://www.linkedin.com/company/rebill/")).toBe("");
     expect(profileUrl("https://evil.com/in/laura")).toBe("");
     expect(profileUrl("no es url")).toBe("");
+  });
+  it("conserva las mayúsculas de los ids de miembro (ACoAA…), que las distinguen", () => {
+    expect(profileUrl("https://www.linkedin.com/in/ACoAABcDeFgHiJ?miniProfileUrn=x")).toBe("https://www.linkedin.com/in/ACoAABcDeFgHiJ/");
+    const tarjetas = [{ url: "https://www.linkedin.com/in/ACoAABcDeFgHiJ", texto: "Natalia H. People Systems at Anthropic", busqueda: "people" as const }];
+    const out = finalizeContacts([elegido("https://www.linkedin.com/in/ACoAABcDeFgHiJ/", { tipo: "people" }), elegido("https://www.linkedin.com/in/acoaabcdefghij/")], tarjetas);
+    expect(out.map((c) => c.url)).toEqual(["https://www.linkedin.com/in/ACoAABcDeFgHiJ/"]);
   });
   it("deja la nota dentro del límite de LinkedIn sin agregar texto", () => {
     const larga = "Hola Laura, vi la búsqueda de Growth Analyst en Rebill. " + "Trabajé cinco años en growth y adquisición en startups de la región. ".repeat(4);
@@ -103,6 +134,22 @@ describe("perfiles y notas", () => {
     expect(text).not.toContain("ana@mail.com");
     expect(text).not.toContain("5555");
   });
+  it("marca las tarjetas de la búsqueda filtrada por empresa actual y el prompt explica qué significa", () => {
+    const [block] = contactosBlocks({
+      empresa: "Anthropic",
+      puesto: "Marketing Manager, Tech Partnerships",
+      vacante,
+      tarjetas: [
+        { ...card("sofia-benitez", "Sofía Benítez · • 2º · Senior Talent Acquisition Leader · Montevideo, Uruguay · Conectar", "recruiter"), empresaActual: true },
+        card("ines-c", "Inés C. · • 2º · Marketing Leader | Anthropic Alliance @ PwC · Actual: Global Alliances AI Manager en PwC", "hiring_manager"),
+      ],
+    });
+    const text = (block as { text: string }).text;
+    expect(text).toContain('busqueda="recruiter" empresa_actual="si">Sofía Benítez');
+    expect(text).toContain('busqueda="hiring_manager">Inés C.');
+    expect(CONTACTOS_SYSTEM).toContain('empresa_actual="si"');
+    expect(CONTACTOS_SYSTEM).toContain("Anterior:");
+  });
 });
 
 describe("/api/contactos/plan", () => {
@@ -114,6 +161,7 @@ describe("/api/contactos/plan", () => {
     expect(data.empresa).toBe("Rebill");
     expect(data.busquedas).toHaveLength(2);
     expect(data.busquedas[0].url).toContain("linkedin.com/search/results/people/");
+    expect(data.busquedas[0].urlEmpresa).toContain(`currentCompany=${encodeURIComponent(`["${COMPANY_ID_TOKEN}"]`)}`);
     expect(askStructured.mock.calls[0][0].verbatim).toBe(true);
   });
   it("sin vacante en la página no llama a la IA", async () => {
@@ -142,6 +190,16 @@ describe("/api/contactos/elegir", () => {
     expect(data.contactos).toHaveLength(1);
     expect(data.contactos[0].url).toBe("https://www.linkedin.com/in/laura-gomez/");
     expect(askStructured.mock.calls[0][0].editorialPaths).toEqual(["contactos.*.motivo", "contactos.*.nota", "contactos.*.mensaje"]);
+  });
+  it("acepta tarjetas de la búsqueda filtrada y de extensiones que no mandan el campo", async () => {
+    askStructured.mockResolvedValue({ contactos: [elegido("https://www.linkedin.com/in/sofia-benitez/", { tipo: "recruiter" })] });
+    const tarjetas = [{ ...card("sofia-benitez", "Sofía Benítez Senior Talent Acquisition Leader", "recruiter"), empresaActual: true }, card("laura-gomez", "Laura Gómez Head of Growth en Rebill")];
+    const res = await elegir.POST(post({ empresa: "Anthropic", puesto: "x", vacante, tarjetas }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).contactos[0].url).toBe("https://www.linkedin.com/in/sofia-benitez/");
+    const sent = askStructured.mock.calls[0][0].content[0].text as string;
+    expect(sent).toContain('empresa_actual="si">Sofía');
+    expect(sent).not.toContain('empresa_actual="si">Laura');
   });
   it("rechaza un pedido sin tarjetas", async () => {
     const res = await elegir.POST(post({ empresa: "Rebill", puesto: "x", vacante, tarjetas: [] }));

@@ -205,13 +205,15 @@ Devolvé:
   - people: "People" OR "Recursos Humanos" OR HRBP.
 - Usá los cargos en el idioma que esa empresa usaría en LinkedIn: empresas globales o de tecnología suelen usar inglés; muchas empresas locales, español. Si dudás, mezclá los dos dentro de las 3 alternativas.`;
 
-export const CONTACTOS_SYSTEM = `Sos Maru, coach de carrera con experiencia como recruiter. Una persona encontró una vacante y quiere escribirles por LinkedIn a quienes deciden: quien lidera el equipo (hiring_manager), quien recluta (recruiter) y People/RR. HH. (people). Maru ya buscó en su LinkedIn y te pasa las tarjetas de resultados, cada una con la url del perfil y el texto que se ve (nombre, cargo, ubicación, a veces el grado de conexión).
+export const CONTACTOS_SYSTEM = `Sos Maru, coach de carrera con experiencia como recruiter. Una persona encontró una vacante y quiere escribirles por LinkedIn a quienes deciden: quien lidera el equipo (hiring_manager), quien recluta (recruiter) y People/RR. HH. (people). Maru ya buscó en su LinkedIn y te pasa las tarjetas de resultados, cada una con la url del perfil y el texto que se ve, separado con "·": nombre, grado de conexión, titular, ubicación, el botón que muestra LinkedIn ("Conectar", "Seguir", "Enviar mensaje") y, a veces, una línea "Actual: <cargo> en <empresa>" o "Anterior: <cargo> en <empresa>" y los contactos en común.
 
 Elegí entre 2 y 5 personas, de la más a la menos importante:
-- Sólo personas que, según el texto de la tarjeta, trabajan hoy en la empresa de la vacante. Si una tarjeta dice que trabajó antes ("ex", "former", "anteriormente") o es de otra empresa con nombre parecido, descartala.
+- Sólo personas que trabajan hoy en la empresa de la vacante.
+  - Tarjetas con empresa_actual="si": salieron de la búsqueda con el filtro «Empresa actual» de LinkedIn, así que LinkedIn ya confirmó que trabajan ahí, aunque el texto no nombre la empresa. Una línea "Anterior: … en <otra empresa>" es un trabajo anterior y no la descarta. Descartala sólo si el texto dice que dejó la empresa o que trabaja en otra sin nombrar esta (por ejemplo, un titular de consultora o de partner).
+  - Tarjetas sin empresa_actual: la búsqueda fue por palabras y trae también ex empleados, socios y gente que sólo menciona la empresa. Tienen que mostrar que trabaja hoy ahí: "Actual: … en <empresa>" o un titular como "<cargo> at/en/@ <empresa>". Descartala si dice que trabajó antes ("ex", "former", "anteriormente", "Anterior: … en <empresa>"), si trabaja en otra empresa que es cliente o socia ("Anthropic Alliance @ PwC") o si es otra empresa con nombre parecido.
 - Primero quien probablemente lidere el equipo del puesto (área y nivel coherentes), después recruiters del área o del país de la vacante, después People/HR. Como mucho dos de cada tipo.
 - Si una conexión de 1.er o 2.º grado encaja, priorizala y decilo en el motivo.
-- Copiá url, nombre y cargo tal como figuran en la tarjeta. No inventes personas ni cargos. Si nadie encaja, devolvé la lista vacía.
+- Copiá url, nombre y cargo tal como figuran en la tarjeta (de cargo, el de la línea "Actual:" si está; si no, el titular). No inventes personas ni cargos. Si nadie encaja, devolvé la lista vacía.
 
 Para cada persona:
 - motivo: por qué ella, en menos de 20 palabras, con lo que dice su tarjeta.

@@ -1,9 +1,11 @@
 // Se inyecta en pestañas de LinkedIn sólo cuando la persona busca contactos de una vacante desde Maru.
 // readSearch: lee las tarjetas de una búsqueda de personas (url del perfil y el texto que se ve).
+// readCompanySearch y readCompanyId: encuentran la página de la empresa y su id, para buscar con el filtro
+// «Empresa actual» (0.5.2).
 // prepareInvite: en un perfil, toca «Conectar», agrega la nota y resalta «Enviar». Nunca envía la invitación:
 // el botón lo aprieta la persona.
 (() => {
-  const VERSION = "0.5.1";
+  const VERSION = "0.5.2";
   if (window.__maruLinkedIn?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";
@@ -30,7 +32,8 @@
     }
     if (u.protocol !== "https:" || !/(^|\.)linkedin\.com$/i.test(u.hostname)) return "";
     const m = u.pathname.match(/^\/in\/([^/]+)/);
-    return m ? `https://www.linkedin.com/in/${m[1].toLowerCase()}/` : "";
+    // Los ids de miembro (ACoAA…) distinguen mayúsculas; los slugs, no.
+    return m ? `https://www.linkedin.com/in/${/^ACo/.test(m[1]) ? m[1] : m[1].toLowerCase()}/` : "";
   }
 
   /** LinkedIn pide ingresar: la búsqueda no sirve. */
@@ -87,7 +90,8 @@
     return out;
   }
 
-  const NO_RESULTS = /no (se encontraron|hay|encontramos) resultados|no results found|ningún resultado/i;
+  // «No se han encontrado resultados» es el texto de LinkedIn en español (visto el 02/12/2026 con el filtro de empresa).
+  const NO_RESULTS = /no (se encontraron|se han encontrado|hay|encontramos) resultados|no results found|ningún resultado/i;
 
   /** Tarjetas de la búsqueda de personas abierta. Espera a que LinkedIn las dibuje. */
   async function readSearch(ms = 10000) {
@@ -226,5 +230,81 @@
     return { estado: "nota_lista", recortada: text.length < String(note || "").length };
   }
 
-  window.__maruLinkedIn = { version: VERSION, profileUrl, readSearch, prepareInvite };
+  /* ---------- Empresa (para el filtro «Empresa actual») ---------- */
+
+  /** Nombre de empresa comparable: sin mayúsculas, tildes, signos ni forma societaria. */
+  function companyKey(name) {
+    let key = clean(name)
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    const SUFFIX = / (inc|llc|ltd|limited|corp|corporation|gmbh|plc|pbc|sa|s a|sas|s a s|srl|s r l|sau|s a u|sl|s l)$/;
+    while (SUFFIX.test(key)) key = key.replace(SUFFIX, "");
+    return key;
+  }
+
+  /** Página de empresa de LinkedIn (https://www.linkedin.com/company/<slug>/) o "". */
+  function companyUrl(raw) {
+    let u;
+    try {
+      u = new URL(raw, location.href);
+    } catch {
+      return "";
+    }
+    if (u.protocol !== "https:" || !/(^|\.)linkedin\.com$/i.test(u.hostname)) return "";
+    const m = u.pathname.match(/^\/company\/([^/]+)/);
+    return m ? `https://www.linkedin.com/company/${m[1].toLowerCase()}/` : "";
+  }
+
+  /**
+   * En la búsqueda de empresas, el primer resultado, si se llama como la empresa de la vacante. Sólo el primero:
+   * hay homónimas (con «Anthropic» el segundo resultado es un fondo de inversión, también «Anthropic») y es mejor
+   * volver a la búsqueda por palabras que filtrar por otra empresa. El id no se lee de acá: en la tarjeta sólo
+   * aparece en links personalizados («N personas de tu institución…»), así que se saca de la página de la empresa.
+   */
+  async function readCompanySearch(empresa, ms = 10000) {
+    if (loginWall()) return { login: true, url: null };
+    const want = companyKey(empresa);
+    const found = await waitFor(() => {
+      const root = document.querySelector("main") || document.body;
+      // El logo también es un link a la empresa, sin texto: el primero con nombre es el del primer resultado.
+      const first = [...root.querySelectorAll('a[href*="/company/"]')].find((a) => companyUrl(a.getAttribute("href")) && clean(a.innerText || a.textContent));
+      if (!first) return NO_RESULTS.test(clean(root.textContent)) ? { url: null } : null;
+      const name = clean((first.innerText || first.textContent || "").split("\n")[0]);
+      return { url: want && companyKey(name) === want ? companyUrl(first.getAttribute("href")) : null };
+    }, ms);
+    return { login: loginWall(), url: found ? found.url : null, timeout: found === null };
+  }
+
+  /** Id numérico de la empresa abierta (el que usa el filtro currentCompany). */
+  function companyIdHere() {
+    // La tarjeta de arriba de la página: id/componentkey "pages.topCard.<id>" (visto el 02/12/2026).
+    for (const el of document.querySelectorAll('[componentkey^="pages."], [id^="pages."]')) {
+      const m = `${el.getAttribute("componentkey") || ""} ${el.id || ""}`.match(/pages\.(?:topCard|section\.StickyTopCard)\.(\d+)/);
+      if (m) return m[1];
+    }
+    // El link «N empleados» lleva a la búsqueda de personas ya filtrada.
+    for (const a of document.querySelectorAll('a[href*="currentCompany"]')) {
+      let href = a.getAttribute("href") || "";
+      try {
+        href = decodeURIComponent(href);
+      } catch {
+        /* se usa tal cual */
+      }
+      const m = href.match(/currentCompany=\[?"?(\d+)/);
+      if (m) return m[1];
+    }
+    const m = document.documentElement.innerHTML.match(/urn:li:(?:fsd_company|organization|company):(\d+)/);
+    return m ? m[1] : null;
+  }
+
+  async function readCompanyId(ms = 10000) {
+    if (loginWall()) return { login: true, id: null };
+    const id = await waitFor(companyIdHere, ms);
+    return { login: loginWall(), id: id || null, timeout: !id };
+  }
+
+  window.__maruLinkedIn = { version: VERSION, profileUrl, readSearch, readCompanySearch, readCompanyId, companyKey, prepareInvite };
 })();

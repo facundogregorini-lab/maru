@@ -114,44 +114,104 @@ async function loaded(tabId, ms = 20000) {
 
 const onLoginWall = (url) => /linkedin\.com\/(login|authwall|checkpoint|uas\/login|signup)/.test(url || "");
 
-async function readSearch(tabId) {
+/** Corre una función de linkedin.js en la pestaña, cuando terminó de cargar. */
+async function inLinkedIn(tabId, name, args = []) {
   const tab = await loaded(tabId);
-  if (onLoginWall(tab.url)) return { login: true, cards: [] };
+  if (onLoginWall(tab.url)) return { login: true };
   await chrome.scripting.executeScript({ target: { tabId }, files: ["linkedin.js"] });
-  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => window.__maruLinkedIn.readSearch() });
-  return (r && r.result) || { cards: [], timeout: true };
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (n, a) => window.__maruLinkedIn[n](...a), args: [name, args] });
+  return (r && r.result) || { timeout: true };
 }
 
-/** Las búsquedas de personas, una tras otra en una misma pestaña en segundo plano, con pausas como las de una persona. */
-async function searchLinkedIn(busquedas) {
+const LOGIN_ERROR = "Ingresá a LinkedIn en este Chrome y tocá «Probar de nuevo».";
+const COMPANY_ID_TOKEN = "EMPRESA_ID";
+/** El id de una empresa en LinkedIn no cambia: se guarda un mes para no abrir su página en cada vacante. */
+const COMPANY_ID_TTL = 30 * 24 * 60 * 60 * 1000;
+const companyCacheKey = (empresa) => String(empresa || "").trim().toLowerCase();
+
+async function cachedCompanyId(empresa) {
+  const { companyIds } = await chrome.storage.local.get("companyIds");
+  const hit = companyIds && companyIds[companyCacheKey(empresa)];
+  return hit && /^\d+$/.test(hit.id) && Date.now() - (hit.at || 0) < COMPANY_ID_TTL ? hit.id : null;
+}
+
+async function saveCompanyId(empresa, id) {
+  const { companyIds } = await chrome.storage.local.get("companyIds");
+  const all = { ...(companyIds || {}), [companyCacheKey(empresa)]: { id, at: Date.now() } };
+  // Como mucho 50 empresas, las más recientes.
+  const recent = Object.entries(all).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 50);
+  await chrome.storage.local.set({ companyIds: Object.fromEntries(recent) });
+}
+
+/**
+ * Las búsquedas de personas, una tras otra en una misma pestaña en segundo plano, con pausas como las de una persona.
+ * Primero busca la empresa en LinkedIn y saca su id de su página, para filtrar por «Empresa actual»: así sólo vienen
+ * quienes trabajan hoy ahí. Si no lo consigue (no está en LinkedIn o el primer resultado es otra empresa), busca por
+ * palabras, como hasta la 0.5.1. Una búsqueda filtrada sin resultados también se repite por palabras.
+ */
+async function searchLinkedIn(empresa, busquedas, onStep) {
   const me = await chrome.tabs.getCurrent();
   const tarjetas = [];
   const seen = new Set();
   let tab = null;
+  let first = true;
+  const open = async (url) => {
+    if (!first) await sleep(1500 + Math.random() * 1500);
+    first = false;
+    tab = tab ? await chrome.tabs.update(tab.id, { url }) : await chrome.tabs.create({ url, active: false, ...(me ? { windowId: me.windowId, index: me.index + 1 } : {}) });
+    return tab.id;
+  };
+  /** Abre la url y lee con linkedin.js. */
+  const read = async (url, name, args) => {
+    const tabId = await open(url);
+    let result = await inLinkedIn(tabId, name, args);
+    if (result.login) throw new UserError(LOGIN_ERROR);
+    if (result.timeout) {
+      // En segundo plano LinkedIn a veces no termina de dibujar: se muestra la pestaña un momento.
+      await chrome.tabs.update(tabId, { active: true });
+      result = await inLinkedIn(tabId, name, args);
+      if (me) await chrome.tabs.update(me.id, { active: true });
+      if (result.login) throw new UserError(LOGIN_ERROR);
+    }
+    return result;
+  };
+  const readSearch = async (url) => (await read(url, "readSearch")).cards || [];
+  let companyId = null;
   try {
-    for (const [i, b] of busquedas.entries()) {
-      if (i) await sleep(1500 + Math.random() * 1500);
-      tab = tab
-        ? await chrome.tabs.update(tab.id, { url: b.url })
-        : await chrome.tabs.create({ url: b.url, active: false, ...(me ? { windowId: me.windowId, index: me.index + 1 } : {}) });
-      let result = await readSearch(tab.id);
-      if (result.login) throw new UserError("Ingresá a LinkedIn en este Chrome y tocá «Buscar de nuevo».");
-      if (!result.cards.length && result.timeout) {
-        // En segundo plano LinkedIn a veces no termina de dibujar: se muestra la pestaña un momento.
-        await chrome.tabs.update(tab.id, { active: true });
-        result = await readSearch(tab.id);
-        if (me) await chrome.tabs.update(me.id, { active: true });
+    companyId = await cachedCompanyId(empresa);
+    if (!companyId) {
+      onStep(`Buscando a ${empresa} en LinkedIn…`);
+      const found = await read(`https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(empresa)}`, "readCompanySearch", [empresa]);
+      if (found.url) {
+        const page = await read(found.url, "readCompanyId");
+        if (page.id && /^\d+$/.test(page.id)) {
+          companyId = page.id;
+          await saveCompanyId(empresa, companyId);
+        }
       }
-      for (const c of result.cards) {
+    }
+    onStep(`Buscando en tu LinkedIn a quienes trabajan hoy en ${empresa}…`);
+    for (const b of busquedas) {
+      const filtered = companyId && b.urlEmpresa ? b.urlEmpresa.replace(COMPANY_ID_TOKEN, companyId) : "";
+      let cards = filtered ? await readSearch(filtered) : [];
+      const empresaActual = cards.length > 0;
+      if (!cards.length) cards = await readSearch(b.url);
+      for (const c of cards) {
         if (seen.has(c.url)) continue;
         seen.add(c.url);
-        tarjetas.push({ url: c.url, texto: c.texto, busqueda: b.tipo });
+        tarjetas.push({ url: c.url, texto: c.texto, busqueda: b.tipo, ...(empresaActual ? { empresaActual: true } : {}) });
       }
     }
   } finally {
     if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
   }
-  return tarjetas.slice(0, 40);
+  return { tarjetas: tarjetas.slice(0, 40), companyId };
+}
+
+/** Link para que la persona siga buscando sola: quienes trabajan hoy en la empresa o, sin el id, la primera búsqueda. */
+function searchLink(companyId, busquedas) {
+  if (companyId) return `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(JSON.stringify([companyId]))}&origin=FACETED_SEARCH`;
+  return (busquedas[0] && busquedas[0].url) || "https://www.linkedin.com/search/results/people/";
 }
 
 /* ---------- Buscar ---------- */
@@ -176,8 +236,12 @@ async function search() {
       paso: `Buscando en tu LinkedIn a quienes deciden en ${plan.empresa}…`,
     });
     render(set);
-    const tarjetas = await searchLinkedIn(plan.busquedas || []);
-    if (!tarjetas.length) throw new UserError(`No encontramos en LinkedIn a nadie de ${plan.empresa} con esos cargos. Probá buscar «${plan.empresa}» en Personas.`);
+    const busquedas = plan.busquedas || [];
+    const { tarjetas, companyId } = await searchLinkedIn(plan.empresa, busquedas, async (paso) => render(await update({ paso })));
+    const verEnLinkedIn = [{ label: "Ver la búsqueda en LinkedIn", href: searchLink(companyId, busquedas) }];
+    if (!tarjetas.length) {
+      throw new UserError(`No encontramos en LinkedIn a nadie de ${plan.empresa} con los cargos de quienes suelen decidir sobre esta vacante. Podés buscar a mano desde LinkedIn.`, verEnLinkedIn);
+    }
     render(await update({ paso: "Eligiendo a quiénes escribirles y armando las notas…" }));
     const { profile } = await chrome.storage.local.get("profile");
     const out = await api("/api/contactos/elegir", {
@@ -187,7 +251,16 @@ async function search() {
       ...(profile ? { profile } : {}),
       tarjetas,
     });
-    if (!out.contactos || !out.contactos.length) throw new UserError(`En los resultados de LinkedIn no apareció nadie que hoy trabaje en ${plan.empresa}.`);
+    if (!out.contactos || !out.contactos.length) {
+      const vistos = tarjetas.length === 1 ? "1 perfil" : `${tarjetas.length} perfiles`;
+      const filtradas = tarjetas.some((t) => t.empresaActual);
+      throw new UserError(
+        filtradas
+          ? `Miramos ${vistos} de ${plan.empresa} en LinkedIn, pero ninguno parece liderar el equipo, reclutar ni ser de People para esta vacante. Podés revisarlos vos en LinkedIn.`
+          : `Miramos ${vistos} en LinkedIn, pero en ninguno se ve que hoy trabaje en ${plan.empresa}: la búsqueda trae también ex empleados y gente que sólo la menciona. Podés revisarlos vos en LinkedIn.`,
+        verEnLinkedIn,
+      );
+    }
     await update({ estado: "listo", paso: "", contactos: out.contactos.map((c) => ({ ...c, estado: "sugerido" })), at: Date.now() });
   } catch (err) {
     if (!(err instanceof UserError)) console.error(err);
