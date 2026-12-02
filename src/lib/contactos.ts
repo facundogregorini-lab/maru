@@ -50,6 +50,11 @@ export const ContactCardSchema = z.object({
   url: z.string().max(300),
   texto: z.string().max(600),
   busqueda: z.enum(CONTACT_TYPES),
+  /**
+   * La tarjeta salió de la búsqueda con el filtro «Empresa actual» de LinkedIn: según LinkedIn, la persona trabaja hoy
+   * en la empresa, aunque el texto no la nombre. Las extensiones anteriores a la 0.5.2 no lo mandan.
+   */
+  empresaActual: z.boolean().optional(),
 });
 export type ContactCard = z.infer<typeof ContactCardSchema>;
 
@@ -110,7 +115,9 @@ function profileForNotes(profile: ContactosElegirRequest["profile"]): string {
 }
 
 export function contactosBlocks(body: ContactosElegirRequest): Block[] {
-  const cards = body.tarjetas.map((c) => `<tarjeta url="${attr(c.url)}" busqueda="${c.busqueda}">${oneLine(c.texto)}</tarjeta>`).join("\n");
+  const cards = body.tarjetas
+    .map((c) => `<tarjeta url="${attr(c.url)}" busqueda="${c.busqueda}"${c.empresaActual ? ' empresa_actual="si"' : ""}>${oneLine(c.texto)}</tarjeta>`)
+    .join("\n");
   return [
     {
       type: "text",
@@ -129,11 +136,29 @@ export function linkedinSearchUrl(keywords: string): string {
   return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}&origin=GLOBAL_SEARCH_HEADER`;
 }
 
-export type ContactSearch = { tipo: ContactType; keywords: string; url: string };
+/** Lo que la extensión reemplaza por el id de la empresa en LinkedIn (sólo dígitos) en `urlEmpresa`. */
+export const COMPANY_ID_TOKEN = "EMPRESA_ID";
 
 /**
- * Las búsquedas que hace la extensión: una por tipo, como mucho tres, con el nombre de la empresa entre comillas
- * para que LinkedIn priorice a quienes trabajan ahí.
+ * Búsqueda de personas con el filtro «Empresa actual» de LinkedIn (`currentCompany=["<id>"]`). Probado el 02/12/2026
+ * con Anthropic: por palabras, 5 de los primeros 10 recruiters trabajaban hoy ahí; con el filtro, los 10.
+ */
+export function linkedinCompanySearchUrl(cargos: string, companyId: string): string {
+  return `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(JSON.stringify([companyId]))}&keywords=${encodeURIComponent(cargos)}&origin=FACETED_SEARCH`;
+}
+
+export type ContactSearch = {
+  tipo: ContactType;
+  keywords: string;
+  url: string;
+  /** La misma búsqueda filtrada por empresa actual, con COMPANY_ID_TOKEN en lugar del id (lo consigue la extensión). */
+  urlEmpresa: string;
+};
+
+/**
+ * Las búsquedas que hace la extensión: una por tipo, como mucho tres. `url` busca por palabras, con el nombre de la
+ * empresa entre comillas; trae también ex empleados y gente que sólo la menciona, así que queda para cuando la
+ * extensión no consigue el id de la empresa. `urlEmpresa` filtra por empresa actual.
  */
 export function buildSearches(plan: ContactosPlan): ContactSearch[] {
   const empresa = oneLine(plan.empresa).replace(/"/g, "");
@@ -145,13 +170,17 @@ export function buildSearches(plan: ContactosPlan): ContactSearch[] {
     if (!cargos || seen.has(b.tipo)) continue;
     seen.add(b.tipo);
     const keywords = `"${empresa}" ${cargos}`;
-    out.push({ tipo: b.tipo, keywords, url: linkedinSearchUrl(keywords) });
+    out.push({ tipo: b.tipo, keywords, url: linkedinSearchUrl(keywords), urlEmpresa: linkedinCompanySearchUrl(cargos, COMPANY_ID_TOKEN) });
     if (out.length === MAX_SEARCHES) break;
   }
   return out;
 }
 
-/** Perfil de LinkedIn sin query ni subpáginas: https://www.linkedin.com/in/<slug>/. "" si no es un perfil. */
+/**
+ * Perfil de LinkedIn sin query ni subpáginas: https://www.linkedin.com/in/<slug>/. "" si no es un perfil.
+ * El slug va en minúsculas, salvo los ids de miembro (`ACoAA…`), que distinguen mayúsculas. En las búsquedas del
+ * 02/12/2026 no apareció ninguno (también los de 3.er grado traían slug), pero LinkedIn los usa en otras vistas.
+ */
 export function profileUrl(raw: string): string {
   let u: URL;
   try {
@@ -162,7 +191,7 @@ export function profileUrl(raw: string): string {
   if (u.protocol !== "https:" || !/(^|\.)linkedin\.com$/i.test(u.hostname)) return "";
   const m = u.pathname.match(/^\/in\/([^/]+)/);
   if (!m) return "";
-  return `https://www.linkedin.com/in/${m[1].toLowerCase()}/`;
+  return `https://www.linkedin.com/in/${/^ACo/.test(m[1]) ? m[1] : m[1].toLowerCase()}/`;
 }
 
 /** Recorta la nota al límite de LinkedIn en el último final de oración o, si no hay, de palabra. No agrega nada. */

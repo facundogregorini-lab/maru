@@ -10,6 +10,9 @@ type Card = { url: string; texto: string };
 type Api = {
   profileUrl(u: string): string;
   readSearch(ms?: number): Promise<{ login: boolean; cards: Card[]; timeout: boolean }>;
+  readCompanySearch(empresa: string, ms?: number): Promise<{ login: boolean; url: string | null; timeout?: boolean }>;
+  readCompanyId(ms?: number): Promise<{ login: boolean; id: string | null; timeout?: boolean }>;
+  companyKey(name: string): string;
   prepareInvite(note: string, ms?: number): Promise<{ estado: string; recortada?: boolean }>;
 };
 let dom: JSDOM | undefined;
@@ -56,9 +59,65 @@ describe("búsqueda de personas en LinkedIn", () => {
   });
   it("la url del perfil es la misma que en el servidor", () => {
     const { api } = load("<main></main>", "https://www.linkedin.com/feed/");
-    for (const u of ["https://www.linkedin.com/in/Laura-Gomez?x=1", "https://ar.linkedin.com/in/pedro/details/", "https://www.linkedin.com/company/rebill/", "https://evil.com/in/x"]) {
+    for (const u of ["https://www.linkedin.com/in/Laura-Gomez?x=1", "https://ar.linkedin.com/in/pedro/details/", "https://www.linkedin.com/company/rebill/", "https://evil.com/in/x", "https://www.linkedin.com/in/ACoAABcDeFgHiJ?x=1"]) {
       expect(api.profileUrl(u)).toBe(profileUrl(u));
     }
+  });
+});
+
+describe("búsqueda filtrada por empresa actual (0.5.2)", () => {
+  const filtered = "https://www.linkedin.com/search/results/people/?currentCompany=%5B%2274126343%22%5D&keywords=recruiter&origin=FACETED_SEARCH";
+
+  it("lee las tarjetas div role=listitem, con o sin la empresa en el texto", async () => {
+    const { api } = load(fixture("search-empresa-actual.html"), filtered);
+    const { cards, timeout } = await api.readSearch(1000);
+    expect(timeout).toBe(false);
+    // Una por persona, con el primer perfil de la tarjeta (no la conexión en común); el id de miembro conserva mayúsculas.
+    expect(cards.map((c) => c.url)).toEqual([
+      "https://www.linkedin.com/in/marta-quiroga/",
+      "https://www.linkedin.com/in/tomas-rivera-1/",
+      "https://www.linkedin.com/in/sofia-benitez/",
+      "https://www.linkedin.com/in/ACoAABcDeFgHiJ/",
+    ]);
+    expect(cards[0].texto).toContain("Actual: GTM Recruiter en Anthropic");
+    expect(cards[1].texto).toContain("Anterior: Senior Sales Recruiter en Mercado Pago");
+    // Con el filtro, LinkedIn trae gente de la empresa aunque la tarjeta no la nombre.
+    expect(cards[2].texto).not.toContain("Anthropic");
+  });
+  it("reconoce el «No se han encontrado resultados» de LinkedIn sin esperar", async () => {
+    const { api } = load("<main><h2>No se han encontrado resultados</h2><p>Prueba a quitar filtros.</p></main>", filtered);
+    const started = Date.now();
+    expect(await api.readSearch(5000)).toEqual({ login: false, cards: [], timeout: false });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+  it("en la búsqueda de empresas toma el primer resultado si se llama como la empresa", async () => {
+    const url = "https://www.linkedin.com/search/results/companies/?keywords=Anthropic";
+    expect(await load(fixture("company-search.html"), url).api.readCompanySearch("Anthropic", 1000)).toMatchObject({ login: false, url: "https://www.linkedin.com/company/anthropicresearch/" });
+    dom?.window.close();
+    expect((await load(fixture("company-search.html"), url).api.readCompanySearch("Anthropic, PBC", 1000)).url).toBe("https://www.linkedin.com/company/anthropicresearch/");
+    dom?.window.close();
+    // Si el primero es otra empresa, no se busca más abajo: se vuelve a la búsqueda por palabras.
+    expect((await load(fixture("company-search.html"), url).api.readCompanySearch("Anthropic Ventures", 1000)).url).toBeNull();
+  });
+  it("sin empresas en los resultados devuelve null sin esperar", async () => {
+    const { api } = load("<main><h2>No se han encontrado resultados</h2></main>", "https://www.linkedin.com/search/results/companies/?keywords=x");
+    expect(await api.readCompanySearch("x", 5000)).toEqual({ login: false, url: null, timeout: false });
+  });
+  it("saca el id de la página de la empresa", async () => {
+    expect(await load(fixture("company-page.html"), "https://www.linkedin.com/company/anthropicresearch/home/").api.readCompanyId(1000)).toEqual({ login: false, id: "74126343", timeout: false });
+    dom?.window.close();
+    // Si cambia la tarjeta de arriba, sirve el link «N empleados».
+    const soloLink = '<main><h1>Rebill</h1><a href="/search/results/people/?currentCompany=%5B%2299887766%22%5D&origin=COMPANY_PAGE_CANNED_SEARCH">120 empleados</a></main>';
+    expect((await load(soloLink, "https://www.linkedin.com/company/rebill/").api.readCompanyId(1000)).id).toBe("99887766");
+    dom?.window.close();
+    expect((await load("<main><h1>Rebill</h1></main>", "https://www.linkedin.com/company/rebill/").api.readCompanyId(300)).id).toBeNull();
+  });
+  it("compara nombres de empresa sin tildes, signos ni forma societaria", () => {
+    const { api } = load("<main></main>", "https://www.linkedin.com/feed/");
+    expect(api.companyKey("Mercado Libre S.A.")).toBe("mercado libre");
+    expect(api.companyKey("  Ualá  ")).toBe("uala");
+    expect(api.companyKey("Anthropic, PBC")).toBe("anthropic");
+    expect(api.companyKey("Globant")).not.toBe(api.companyKey("Globant Ventures"));
   });
 });
 
