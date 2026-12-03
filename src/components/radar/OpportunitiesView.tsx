@@ -12,7 +12,7 @@ import type { TriageCode, TriageSummary } from "@/lib/radar/match/triage";
 import type { PilotJob } from "@/lib/radar/types";
 import { STATUSES, TRACKER_EVENT, listTracked, upsertTracked, type TrackItem } from "@/lib/tracker";
 import { scoreBand, trackRadar } from "@/lib/radar/analytics";
-import { radarApi } from "./api";
+import { radarApi, radarCached } from "./api";
 import { REMOTE_LABEL, ago, fmtDate } from "./bits";
 import AlertsPanel from "./AlertsPanel";
 import OpportunityDrawer, { ELIG_TONE, type DetectedJob } from "./OpportunityDrawer";
@@ -67,7 +67,7 @@ export default function OpportunitiesView() {
 
   const load = useCallback(async () => {
     try {
-      setData(await radarApi<Data>("/api/radar/oportunidades"));
+      setData(await radarCached<Data>("/api/radar/oportunidades"));
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pudimos cargar las oportunidades.");

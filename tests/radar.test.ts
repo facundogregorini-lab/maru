@@ -287,11 +287,11 @@ describe("feature flag", () => {
     expect((await GET(req("GET", ANA))).status).toBe(404);
     expect((await importFile(ANA, "preview")).status).toBe(404);
     expect((await GET_SETTINGS(req("GET", ANA, undefined, "/api/radar/ajustes"))).status).toBe(404);
-    expect(navItems(false).map((i) => i.label)).toEqual(["Búsquedas", "Match", "CV", "Postular", "Carta", "Entrevista", "Video", "Seguimiento", "Extensión"]);
+    expect(navItems(false).map((i) => i.label)).toEqual(["Match", "Búsquedas", "Seguimiento", "CV", "Postular", "Carta", "Entrevista", "Video", "Extensión"]);
   });
 
   it("prendido: Radar aparece debajo de Match", () => {
-    expect(navItems(true).map((i) => i.label).slice(0, 3)).toEqual(["Búsquedas", "Match", "Radar laboral"]);
+    expect(navItems(true).map((i) => i.label).slice(0, 4)).toEqual(["Match", "Radar laboral", "Búsquedas", "Seguimiento"]);
   });
 
   it("con allowlist: sólo esas cuentas lo ven; el resto recibe 404", async () => {

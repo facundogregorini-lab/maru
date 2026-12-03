@@ -16,6 +16,7 @@ import { MaruHead } from "../maru/PixelMaru";
 import { ErrorBanner, inputClass, post } from "../ui";
 import AlertsPanel from "./AlertsPanel";
 import { useRadarPriority } from "../radar/useRadarPriorities";
+import { readLast, writeLast } from "@/lib/lastView";
 import { MultiChips } from "./fields";
 import CompanyName from "@/components/busquedas/CompanyName";
 import { displayCompany } from "@/lib/match/labels";
@@ -23,6 +24,11 @@ import { displayCompany } from "@/lib/match/labels";
 type RankingResponse = RankOutput & { ia?: { disponible: boolean; aplicada: boolean; actualizada?: string | null }; inventory: { generatedAt: string | null; open: number } };
 type Tab = "elegibles" | "pendientes" | "guardadas";
 const PAGE = 40;
+/** Lo último que se vio en Match (lastView.ts): con los mismos criterios, al volver se muestra sin pedirlo de nuevo. */
+const LAST = "match:ranking";
+const LAST_MS = 6 * 60 * 60_000;
+type LastView = { data: RankingResponse; tab: Tab; filters: Filters; limit: number };
+const lastUi = () => readLast<Pick<LastView, "tab" | "filters" | "limit">>("match:vista", "vista", LAST_MS);
 
 const DISCARD_REASONS: [DiscardReason, string][] = [
   ["rol", "No me interesa este rol"],
@@ -66,12 +72,12 @@ export default function Results({
   const [data, setData] = useState<RankingResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("elegibles");
-  const [filters, setFilters] = useState<Filters>({});
+  const [tab, setTab] = useState<Tab>(() => lastUi()?.tab ?? "elegibles");
+  const [filters, setFilters] = useState<Filters>(() => lastUi()?.filters ?? {});
   const [showFilters, setShowFilters] = useState(false);
   const [showAlerts, setShowAlerts] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [limit, setLimit] = useState(PAGE);
+  const [limit, setLimit] = useState(() => lastUi()?.limit ?? PAGE);
   const [refining, setRefining] = useState(false);
   const seq = useRef(0);
   /** La búsqueda (perfil, preferencias, filtros) que ya quedó afinada con IA. */
@@ -84,6 +90,17 @@ export default function Results({
     const key = JSON.stringify({ profile, prefs, filters, external });
     const body = { profile, prefs, interactions, filters, external, limit };
     const search = searchHash(JSON.stringify({ profile, prefs }));
+    // Mismos criterios que la última vez (perfil, preferencias, filtros, guardadas y descartadas): queda lo que se vio.
+    const lastKey = JSON.stringify(body);
+    const last = readLast<RankingResponse>(LAST, lastKey, LAST_MS);
+    if (last) {
+      refinedKey.current = key;
+      setData(last);
+      setLoading(false);
+      setRefining(false);
+      setError("");
+      return;
+    }
     // Con un afinado de las últimas 24 horas para este perfil, el pedido con IA sólo lee lo guardado: va directo.
     const isNew = refinedKey.current !== key;
     const quick = isNew && !refinedRecently(search);
@@ -96,6 +113,7 @@ export default function Results({
       setData(res);
       setLoading(false);
       if (isNew) track("match_ranking_visto", { resultados: res.counts.eligible, pendientes: res.counts.pending, filtros: Object.keys(filters).length });
+      if (!quick || !res.ia?.disponible) writeLast(LAST, lastKey, res);
       if (!quick) {
         refinedKey.current = key;
         if (res.ia?.actualizada) rememberRefined(search, res.ia.actualizada);
@@ -107,6 +125,7 @@ export default function Results({
         const refined = await post<RankingResponse>("/api/match/ranking", body);
         if (n !== seq.current) return;
         setData(refined);
+        writeLast(LAST, lastKey, refined);
         refinedKey.current = key;
         if (refined.ia?.actualizada) rememberRefined(search, refined.ia.actualizada);
       } catch {
@@ -120,6 +139,10 @@ export default function Results({
       if (n === seq.current) setLoading(false);
     }
   }, [profile, prefs, interactions, filters, external, limit]);
+
+  useEffect(() => {
+    writeLast("match:vista", "vista", { tab, filters, limit });
+  }, [tab, filters, limit]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);

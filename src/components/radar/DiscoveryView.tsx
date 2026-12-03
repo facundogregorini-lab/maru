@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { requestLogin } from "@/lib/loginRequest";
 import { trackRadar } from "@/lib/radar/analytics";
 import type { Company } from "@/lib/radar/types";
-import { radarApi } from "./api";
+import { radarApi, radarCached } from "./api";
 import { EmptyState, Monogram, Notice, Skeleton, Tag, btnDark, btnGhost, card, useToast } from "./ui";
 
 type Suggestion = { company: Company; reason: string; signals: { text: string; source: string; date: string }[]; careersUrl: string | null; pendingVerification: boolean };
@@ -21,7 +21,7 @@ export default function DiscoveryView() {
 
   useEffect(() => {
     if (!email) return;
-    radarApi<{ week: string; items: Suggestion[] }>("/api/radar/descubrimiento")
+    radarCached<{ week: string; items: Suggestion[] }>("/api/radar/descubrimiento")
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "No pudimos cargar las sugerencias."));
   }, [email]);

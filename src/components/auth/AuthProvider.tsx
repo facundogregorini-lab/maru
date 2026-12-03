@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { forgetLast } from "@/lib/lastView";
 import { setSyncAccount } from "@/lib/sync/client";
 
 type AuthState = {
@@ -19,11 +20,18 @@ export const useAuth = () => useContext(AuthCtx);
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [google, setGoogle] = useState(false);
+  // Lo recordado del Radar (lastView.ts) es de una cuenta: si cambia la sesión, se borra.
+  const account = useRef<string | null | undefined>(undefined);
+  const setAccount = (e: string | null) => {
+    if (account.current !== undefined && account.current !== e) forgetLast("radar:");
+    account.current = e;
+  };
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       const data = (await res.json()) as { email: string | null; google?: boolean };
+      setAccount(data.email);
       setEmail(data.email);
       setGoogle(data.google === true);
       return data.email;
@@ -35,6 +43,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    forgetLast("radar:");
+    account.current = null;
     setEmail(null);
     try { const channel = new BroadcastChannel("maru-auth"); channel.postMessage("logout"); channel.close(); } catch { /* sin canal */ }
   }, []);
