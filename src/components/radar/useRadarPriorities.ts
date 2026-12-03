@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { companyKey } from "@/lib/radar/fromMatch";
 import type { Priority, TargetView } from "@/lib/radar/types";
 
@@ -42,4 +42,22 @@ export function useRadarPriority(company: string): Priority | null | undefined {
     };
   }, [company]);
   return p;
+}
+
+/** Para listas: una función que da la prioridad de cada empresa (undefined si no la sigue). null mientras carga. */
+export function useRadarPriorityLookup(): ((company: string) => Priority | null | undefined) | null {
+  const [m, setM] = useState<Map<string, Priority | null> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    load().then((x) => alive && setM(x));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return useMemo(() => (m ? (company: string) => (m.has(companyKey(company)) ? m.get(companyKey(company))! : undefined) : null), [m]);
+}
+
+/** Después de seguir o dejar de seguir una empresa, la próxima lectura vuelve a pedir la lista. */
+export function forgetRadarPriorities(): void {
+  cache = null;
 }

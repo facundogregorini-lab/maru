@@ -16,6 +16,7 @@ import { MaruHead } from "../maru/PixelMaru";
 import { ErrorBanner, inputClass, post } from "../ui";
 import AlertsPanel from "./AlertsPanel";
 import { useRadarPriority } from "../radar/useRadarPriorities";
+import { fromMatch } from "@/lib/unifiedScore";
 import { readLast, writeLast } from "@/lib/lastView";
 import { MultiChips } from "./fields";
 import CompanyName from "@/components/busquedas/CompanyName";
@@ -347,7 +348,9 @@ function JobCard({
   const main = item.sources.find((s) => s.kind === "ats") ?? item.sources[0];
   const required = item.sources.filter((s) => s.required);
   const radar = useRadarPriority(item.company);
-  const level = matchLevel(item.score);
+  // Puntaje único (unifiedScore.ts): el mismo número que en Radar y Alertas.
+  const unified = fromMatch(item, radar);
+  const level = matchLevel(unified.score);
 
   async function prepare() {
     setErr("");
@@ -405,7 +408,7 @@ function JobCard({
               <Calculating />
             ) : (
               <>
-                <ScoreRing value={item.score} size="sm" />
+                <ScoreRing value={unified.score} size="sm" />
                 <p className="text-[10px] font-bold uppercase leading-tight">{level.label}</p>
                 <p className="max-w-20 text-[10px] leading-tight text-muted">Info. {item.confidence === "alta" ? "amplia" : item.confidence === "media" ? "parcial" : "escasa"}</p>
               </>
@@ -547,16 +550,16 @@ function JobCard({
       {/* Afinidad y calidad de la información se muestran por separado. */}
       <div
         className="m-1 hidden w-[164px] shrink-0 flex-col items-center justify-center rounded-xl bg-[linear-gradient(180deg,#000_0%,#2c3a3a_100%)] px-3 py-5 text-center text-white sm:flex"
-        title="Afinidad según los datos disponibles de tu perfil y el aviso. Revisá las brechas y condiciones pendientes; no es una probabilidad de contratación."
+        title="70 % encaje con tu perfil y 30 % lo que buscás (la prioridad de la empresa en tu Radar y tus preferencias). No es una probabilidad de contratación."
       >
         {preliminary ? (
           <Calculating dark />
         ) : (
           <>
-            <ScoreRing value={item.score} size="dark" />
+            <ScoreRing value={unified.score} size="dark" />
             <p className="mt-3 text-sm font-semibold uppercase">{level.label}</p>
             <p className="mt-3 w-full border-t border-white/20 pt-3 text-[11px] leading-relaxed text-white/80">
-              Compatibilidad estimada
+              Perfil {unified.fit} · Lo que buscás {unified.want}
               <br />
               Información {item.confidence === "alta" ? "amplia" : item.confidence === "media" ? "parcial" : "escasa"}
             </p>
