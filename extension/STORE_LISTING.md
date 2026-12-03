@@ -51,8 +51,8 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 | Comunicaciones personales | No | — |
 | Ubicación | No | Sólo la ciudad o el país que figuran en el CV. |
 | Historial web | No | Sólo la dirección de la página que se completa, cuando la persona lo pide. |
-| Actividad del usuario | No | No registra clics ni teclas. Después de completar, mira la página sólo para detectar si la postulación se envió. |
-| Contenido del sitio web | Sí | El texto visible y los campos del formulario que se completa, para decidir qué va en cada uno. Con «Contactos de esta vacante», el texto de la vacante, el nombre, cargo y link de perfil de los resultados de búsqueda de LinkedIn, el texto público de hasta diez perfiles de esa empresa y de posts recientes sobre la vacante. |
+| Actividad del usuario | No | No registra clics ni teclas. Después de completar, mira la página sólo para detectar si la postulación se envió. Con sesión de Maru, anota en el seguimiento de la cuenta que esa postulación se completó con la extensión (desde la 0.7.0). |
+| Contenido del sitio web | Sí | El texto visible y los campos del formulario que se completa, para decidir qué va en cada uno. Con «Contactos de esta vacante», el texto de la vacante, el nombre, cargo y link de perfil de los resultados de búsqueda de LinkedIn, el texto público de hasta diez perfiles de esa empresa y de posts recientes sobre la vacante. Desde la 0.7.0, con sesión de Maru, el nombre, cargo, rol y link de perfil de los contactos elegidos, la nota y si ya se envió la invitación quedan en el seguimiento de la cuenta de la persona. |
 
 Certificaciones:
 

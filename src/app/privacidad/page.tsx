@@ -65,13 +65,16 @@ export default function PrivacidadPage() {
           Contactos de la vacante (opcional): si tocás «Contactos de esta vacante en LinkedIn» y aceptás el permiso para linkedin.com, la extensión envía a Maru y a su proveedor de IA el texto de la
           vacante para saber qué buscar, hace hasta cinco búsquedas de personas y dos de posts recientes en tu LinkedIn, con tu sesión, en tu navegador y con pausas, abre hasta diez perfiles de
           esa empresa y envía a Maru lo que se ve en esos resultados y perfiles (nombre, cargo, ubicación, experiencia, educación, actividad pública y contactos en común) y en esos posts, junto con
-          tu perfil sin email ni teléfono, para elegir a quiénes escribirles, armar una ficha por persona y redactar la nota. Los contactos y las notas se guardan en la extensión, en tu computadora. Cuando
-          tocás «Preparar invitación», abre el perfil, toca «Conectar» y deja la nota escrita: la invitación la enviás vos. Maru no guarda en sus servidores los resultados de LinkedIn ni tu sesión.
+          tu perfil sin email ni teléfono, para elegir a quiénes escribirles, armar una ficha por persona y redactar la nota. Las fichas y las notas se guardan en la extensión, en tu computadora. Cuando
+          tocás «Preparar invitación», abre el perfil, toca «Conectar» y deja la nota escrita: la invitación la enviás vos. Si tenés la sesión de Maru abierta, los contactos elegidos quedan además en la
+          tarjeta de esa postulación en tu seguimiento (nombre, cargo, rol, link del perfil, la nota y si ya le enviaste la invitación), para que los veas desde cualquier dispositivo; se borran con tu
+          seguimiento. Maru no guarda en sus servidores el resto de lo que leyó en LinkedIn (búsquedas, perfiles completos, posts) ni tu sesión.
         </li>
         <li>Guarda un identificador al azar de la instalación, sólo para contar los usos gratis del día. Si tenés la sesión de Maru abierta en Chrome, el cupo se cuenta en tu cuenta.</li>
         <li>
-          Después de completar, mira la página (sin enviar nada) para darse cuenta de si enviaste la postulación y ofrecerte guardarla en tu seguimiento. Sólo se guarda si tocás «Guardar»: con sesión, en el
-          seguimiento de tu cuenta (empresa, puesto, dirección del aviso y fecha); sin sesión, se abre tu seguimiento en Maru.
+          Con la sesión de Maru abierta, al completar un formulario anota en la tarjeta de esa postulación de tu seguimiento que lo completaste con la extensión (empresa, puesto, dirección del aviso y
+          fecha), sin cambiarla de estado. Después mira la página (sin enviar nada) para darse cuenta de si enviaste la postulación y ofrecerte pasarla a Postulada. Eso sólo pasa si tocás «Guardar»:
+          con sesión, en el seguimiento de tu cuenta; sin sesión, se abre tu seguimiento en Maru.
         </li>
       </ul>
 
