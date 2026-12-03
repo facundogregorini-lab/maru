@@ -25,9 +25,35 @@ export type TrackItem = {
   status: TrackStatus;
   artifacts: { kind: ArtifactKind; at: number }[];
   notes: string;
+  /** Cuándo la persona marcó que se postuló («Ya me postulé» o al pasarla a Postulada). */
+  appliedAt?: number;
+  /** Responsables de la búsqueda que encontró la extensión en el LinkedIn de la persona, con lo que hizo con cada uno. */
+  contacts?: TrackContact[];
   createdAt: number;
   updatedAt: number;
 };
+
+export type ContactStatus = "pendiente" | "enviada" | "respondio";
+export type TrackContact = {
+  /** Link del perfil de LinkedIn (identifica al contacto). */
+  url: string;
+  name: string;
+  role: string;
+  /** hiring_manager, recruiter o people (como los busca la extensión). */
+  kind: string;
+  /** La invitación que preparó la extensión, para copiarla. */
+  note?: string;
+  status: ContactStatus;
+  at: number;
+};
+
+export const CONTACT_STATUSES: readonly { id: ContactStatus; label: string }[] = [
+  { id: "pendiente", label: "Sin contactar" },
+  { id: "enviada", label: "Invitación enviada" },
+  { id: "respondio", label: "Respondió" },
+];
+
+export const CONTACT_KINDS: Record<string, string> = { hiring_manager: "Hiring manager", recruiter: "Recluta", people: "People" };
 
 export const STATUSES: readonly { id: TrackStatus; label: string; one: string }[] = [
   { id: "guardada", label: "Guardadas", one: "Guardada" },
@@ -156,6 +182,8 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     status,
     artifacts,
     notes: prev?.notes ?? "",
+    ...(prev?.contacts?.length ? { contacts: prev.contacts } : {}),
+    ...(prev?.appliedAt ? { appliedAt: prev.appliedAt } : status === "postulada" && prev?.status !== "postulada" ? { appliedAt: now } : {}),
     createdAt: prev?.createdAt ?? now,
     updatedAt: now,
   };
@@ -180,10 +208,82 @@ function patch(id: string, fn: (it: TrackItem) => TrackItem): void {
   write(items);
 }
 
-/** La persona mueve la tarjeta: acá sí puede ir para atrás. */
+/** La persona mueve la tarjeta: acá sí puede ir para atrás. Al pasarla a Postulada queda la fecha. */
 export function setStatus(id: string, status: TrackStatus): void {
-  patch(id, (it) => ({ ...it, status }));
+  patch(id, (it) => ({ ...it, status, ...(status === "postulada" && !it.appliedAt ? { appliedAt: Date.now() } : {}) }));
   capture("seguimiento_estado", { estado: status });
+}
+
+/** «Ya me postulé»: la pasa a Postulada (nunca para atrás) y anota la fecha. */
+export function markApplied(id: string): void {
+  patch(id, (it) => ({
+    ...it,
+    status: it.status === "guardada" || it.status === "descartada" ? "postulada" : it.status,
+    appliedAt: it.appliedAt ?? Date.now(),
+  }));
+  capture("seguimiento_postule", {});
+}
+
+/** Deshace «Ya me postulé» (si la tarjeta no avanzó más). */
+export function unmarkApplied(id: string): void {
+  patch(id, (it) => {
+    const { appliedAt: _drop, ...rest } = it;
+    void _drop;
+    return { ...rest, status: it.status === "postulada" ? "guardada" : it.status };
+  });
+}
+
+/** La persona marcó el formulario como completado (si la extensión no lo anotó sola). */
+export function markFormFilled(id: string): void {
+  patch(id, (it) => (it.artifacts.some((a) => a.kind === "extension") ? it : { ...it, artifacts: [...it.artifacts, { kind: "extension", at: Date.now() }] }));
+}
+
+export function setContactStatus(id: string, url: string, status: ContactStatus): void {
+  patch(id, (it) => ({ ...it, contacts: (it.contacts ?? []).map((c) => (c.url === url ? { ...c, status, at: Date.now() } : c)) }));
+  capture("seguimiento_contacto", { estado: status });
+}
+
+export const hasArtifact = (it: TrackItem, kind: ArtifactKind) => it.artifacts.some((a) => a.kind === kind);
+export const contactedCount = (it: TrackItem) => (it.contacts ?? []).filter((c) => c.status !== "pendiente").length;
+
+export type StepState = "hecho" | "pendiente" | "alerta";
+export type TrackStep = { id: "cv" | "formulario" | "enviada" | "responsables"; label: string; state: StepState };
+export type NextAction =
+  | { kind: "tool"; to: "postulacion" | "carta" | "entrevista"; label: string }
+  | { kind: "aplicar"; label: string }
+  | { kind: "contactar"; label: string };
+
+/** Los pasos de una postulación, como se muestran en la tarjeta. Desde Entrevista sólo los que ya pasaron. */
+export function trackSteps(it: TrackItem): TrackStep[] {
+  const sent = it.status !== "guardada";
+  const n = contactedCount(it);
+  const total = it.contacts?.length ?? 0;
+  const late = it.status === "entrevista" || it.status === "oferta" || it.status === "descartada";
+  const steps: TrackStep[] = [
+    { id: "cv", label: "CV a medida", state: hasArtifact(it, "cv") ? "hecho" : "pendiente" },
+    { id: "formulario", label: "Formulario con la extensión", state: hasArtifact(it, "extension") ? "hecho" : "pendiente" },
+    { id: "enviada", label: it.appliedAt && sent ? `Enviada el ${fmtShort(it.appliedAt)}` : "Postulación enviada", state: sent ? "hecho" : "pendiente" },
+    {
+      id: "responsables",
+      label: n > 0 ? `Responsables: ${n} de ${total}` : sent ? "Responsables sin contactar" : "Responsables",
+      state: n > 0 ? "hecho" : it.status === "postulada" ? "alerta" : "pendiente",
+    },
+  ];
+  return late ? steps.filter((s) => s.state === "hecho") : steps;
+}
+
+const fmtShort = (t: number) => new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+
+/** La única acción que propone la tarjeta: la que toca según el estado y lo que ya se hizo. */
+export function nextAction(it: TrackItem): NextAction | null {
+  if (it.status === "guardada") return hasArtifact(it, "cv") ? { kind: "aplicar", label: "Ya me postulé" } : { kind: "tool", to: "postulacion", label: "Adaptar mi CV" };
+  if (it.status === "postulada") {
+    if (contactedCount(it) === 0) return { kind: "contactar", label: "Contactar responsables" };
+    if (!hasArtifact(it, "carta")) return { kind: "tool", to: "carta", label: "Escribir mi carta" };
+    return null;
+  }
+  if (it.status === "entrevista") return { kind: "tool", to: "entrevista", label: "Practicar la entrevista" };
+  return null;
 }
 
 export function setNotes(id: string, notes: string): void {

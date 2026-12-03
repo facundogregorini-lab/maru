@@ -93,3 +93,44 @@ describe("jobFromPage", () => {
     expect(jobFromPage("", "https://careers.globant.com/x")).toEqual({ title: "Postulación", company: "Globant" });
   });
 });
+
+describe("pasos y próxima acción", () => {
+  it("con CV y guardada propone «Ya me postulé»; al marcarlo pasa a Postulada con fecha", async () => {
+    const { markApplied, nextAction, trackSteps } = await import("@/lib/tracker");
+    const it1 = upsertTracked({ ...job, artifact: "cv" })!;
+    expect(nextAction(it1)).toEqual({ kind: "aplicar", label: "Ya me postulé" });
+    markApplied(it1.id);
+    const after = findTracked(job)!;
+    expect(after.status).toBe("postulada");
+    expect(after.appliedAt).toBeTypeOf("number");
+    expect(nextAction(after)?.kind).toBe("contactar");
+    const steps = trackSteps(after);
+    expect(steps.find((s) => s.id === "enviada")?.state).toBe("hecho");
+    expect(steps.find((s) => s.id === "responsables")?.state).toBe("alerta");
+  });
+
+  it("sin CV propone adaptarlo; «Ya me postulé» no hace retroceder una entrevista", async () => {
+    const { markApplied, nextAction } = await import("@/lib/tracker");
+    const it1 = upsertTracked(job)!;
+    expect(nextAction(it1)).toMatchObject({ kind: "tool", to: "postulacion" });
+    setStatus(it1.id, "entrevista");
+    markApplied(it1.id);
+    expect(findTracked(job)?.status).toBe("entrevista");
+  });
+
+  it("con un responsable contactado pasa a la carta y el paso queda hecho", async () => {
+    const { nextAction, setContactStatus, trackSteps, upsertInto } = await import("@/lib/tracker");
+    const base = upsertInto([], { ...job, status: "postulada", artifact: "cv" })!.item;
+    expect(base.appliedAt).toBeTypeOf("number");
+    const withContacts = { ...base, contacts: [{ url: "https://www.linkedin.com/in/ana/", name: "Ana", role: "Head of Growth", kind: "hiring_manager", status: "pendiente" as const, at: 1 }] };
+    window.localStorage.setItem("maru:tracker:v1", JSON.stringify([withContacts]));
+    setContactStatus(base.id, "https://www.linkedin.com/in/ana/", "enviada");
+    const now = findTracked(job)!;
+    expect(trackSteps(now).find((s) => s.id === "responsables")).toMatchObject({ state: "hecho", label: "Responsables: 1 de 1" });
+    expect(nextAction(now)).toMatchObject({ kind: "tool", to: "carta" });
+    // Una herramienta que vuelve a tocar la tarjeta no pierde los responsables ni la fecha.
+    const again = upsertTracked({ ...job, artifact: "carta" })!;
+    expect(again.contacts).toHaveLength(1);
+    expect(again.appliedAt).toBe(now.appliedAt);
+  });
+});
