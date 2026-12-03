@@ -30,7 +30,8 @@
     if (c.vinculo) lines.push(`Vínculo con vos: ${one(c.vinculo)}`);
     if ((c.contactos_en_comun || []).length) lines.push(`Contactos en común: ${c.contactos_en_comun.map(one).join(", ")}`);
     if (c.angulo) lines.push(`Ángulo: ${one(c.angulo)}`);
-    lines.push("", `Nota de invitación (${String(c.nota || "").length} caracteres):`, String(c.nota || "").trim(), "", "Mensaje para cuando acepte:", String(c.mensaje || "").trim());
+    const idioma = c.idioma ? ` · ${String(c.idioma).toUpperCase()}` : "";
+    lines.push("", `Nota de invitación (${String(c.nota || "").length} caracteres${idioma}):`, String(c.nota || "").trim(), "", "Mensaje para cuando acepte:", String(c.mensaje || "").trim());
     return lines.filter((l, idx) => l !== "" || idx > 2).join("\n");
   }
 

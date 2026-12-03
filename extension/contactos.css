@@ -62,6 +62,8 @@ h2 { font-size: 17px; margin: 20px 0 10px; }
 .rol.puede_referirte { background: #ddeeff; color: #134a85; }
 .rol.lider_area, .rol.jefe_directo { background: #e4f7d4; color: var(--green-dark); }
 .confianza { font-weight: 600; }
+.idioma { display: flex; align-items: center; gap: 6px; color: var(--muted, #75685f); }
+.idioma select { font: inherit; font-weight: 700; border: 1px solid #e5e7eb; border-radius: 8px; padding: 2px 6px; background: #fff; }
 .confianza.alta { color: var(--green-dark); }
 .confianza.baja { color: #8f3519; }
 .senales { margin: 0; padding-left: 18px; }

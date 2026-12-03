@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { NOTE_MAX, fitNote, linkedinSearchUrl, profileUrl } from "./contactos";
+import { linkedinSearchUrl, profileUrl } from "./contactos";
+import { IDIOMAS, VARIANTES, armarMensaje, armarNota, elegirIdioma, type Idioma, type IdiomaElegido } from "./contactos-mensajes";
 import { ProfileSchema } from "./schemas";
 
 /**
@@ -42,7 +43,8 @@ export const VacanteSchema = z.object({
   coordina_con: z.array(z.string()).describe("Áreas o roles con los que va a trabajar según el texto"),
   partners: z.array(z.string()).describe("Empresas, productos o plataformas clave que nombra"),
   fecha_publicacion: z.string().describe("Lo que dice la página sobre cuándo se publicó; '' si no lo dice"),
-  idioma: z.enum(["en", "es", "pt"]).describe("Idioma para escribirles a las personas de la empresa"),
+  idioma_vacante: z.enum(IDIOMAS).describe("Idioma en que está escrita la vacante"),
+  pais_empresa: z.string().describe("País de la empresa (casa matriz), en español; '' si no se sabe"),
   keywords: z.object({
     liderazgo: z.string().describe("Cargos senior del área unidos con OR, sin la empresa"),
     equipo: z.string().describe("Palabras del área y del equipo unidas con OR, sin la empresa"),
@@ -167,6 +169,32 @@ const norm = (s: string) => ` ${companyKey(s)} `;
 const mentions = (text: string, empresa: string) => !!companyKey(empresa) && norm(text).includes(norm(empresa));
 
 export type Grado = "1" | "2" | "3" | "fuera";
+
+const DEGREE_SEGMENT = /^(?:•\s*)?(1|2|3)(?:\.?(?:er|st|nd|rd)\b|\.?[º°])\+?(?:\s|$)|degree connection/i;
+
+/** Titular y ubicación de la tarjeta: los dos segmentos que siguen al grado (o al nombre, si no hay grado). */
+export function partesTarjeta(texto: string): { titular: string; ubicacion: string } {
+  const segs = segments(texto).filter((s) => !/^(actual|current|anterior|past|previous)\s*:/i.test(s) && !/^(conectar|connect|seguir|follow|mensaje|message|pendiente|pending)$/i.test(s));
+  const g = segs.findIndex((s, i) => i > 0 && DEGREE_SEGMENT.test(s.replace(/^•\s*/, "")));
+  const start = g > 0 ? g + 1 : 1;
+  return { titular: segs[start] || "", ubicacion: segs[start + 1] || "" };
+}
+
+/** «## Acerca de» del perfil leído, si está. */
+const acercaDe = (perfil: string) => (perfil.match(/## Acerca de\n([\s\S]*?)(\n## |$)/) || [])[1] || "";
+
+/** Idioma y variante para escribirle a una persona (reglas en `elegirIdioma`). */
+export function idiomaDeContacto(card: Pick<CardV2, "texto">, perfil: string, v: Pick<Vacante, "idioma_vacante" | "pais_empresa">): IdiomaElegido {
+  const { titular, ubicacion } = partesTarjeta(card.texto);
+  // En el perfil, la ubicación es el tercer renglón de la tarjeta de arriba (nombre, titular, ubicación).
+  const top = perfil.split("\n## ")[0].split("\n");
+  return elegirIdioma({
+    idiomaVacante: v.idioma_vacante,
+    paisEmpresa: v.pais_empresa,
+    ubicacion: ubicacion || top[2] || "",
+    textoPerfil: `${titular || top[1] || ""} ${acercaDe(perfil)}`,
+  });
+}
 
 /** Grado de conexión según el texto de la tarjeta («1.er», «2.º», «3.er+», «1st», «2nd»…). */
 export function gradoOf(texto: string): Grado {
@@ -368,8 +396,8 @@ export const FichasSchema = z.object({
         contactos_en_comun: z.array(z.string()).describe("Nombres copiados del texto; [] si no figuran"),
         solo_via_oficial: z.boolean(),
         angulo: z.string().describe("Desde dónde escribirle, en una línea"),
-        nota: z.string().describe("Nota de invitación: 200 caracteres como máximo, apuntando a 170-190"),
-        mensaje: z.string().describe("Mensaje para cuando acepte: entre 400 y 700 caracteres"),
+        pitch: z.string().describe("Una línea para la nota, en el idioma de la tarjeta: hasta 80 caracteres"),
+        cuerpo: z.string().describe("Cuerpo del mensaje para cuando acepte, en el idioma de la tarjeta: 200 a 400 caracteres"),
         recomendado: z.boolean(),
       }),
     )
@@ -395,8 +423,13 @@ function profileForFichas(profile: FichasRequest["profile"]): string {
 
 export function fichasBlocks(body: FichasRequest): Block[] {
   const v = body.vacante;
+  const perfilDe = new Map(body.perfiles.map((p) => [profileUrl(p.url), p.texto] as const));
   const cards = body.tarjetas
-    .map((c) => `<tarjeta url="${attr(profileUrl(c.url) || c.url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}"${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}>${oneLine(c.texto)}</tarjeta>`)
+    .map((c) => {
+      const url = profileUrl(c.url) || c.url;
+      const { idioma, variante } = idiomaDeContacto(c, perfilDe.get(url) || "", v);
+      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}>${oneLine(c.texto)}</tarjeta>`;
+    })
     .join("\n");
   const perfiles = body.perfiles.map((p) => `<perfil url="${attr(profileUrl(p.url) || p.url)}">\n${p.texto.trim()}\n</perfil>`).join("\n");
   const posts = body.posts.map((p) => `<post autor="${attr(p.autor)}" antiguedad="${attr(p.antiguedad)}">${oneLine(p.texto)}</post>`).join("\n");
@@ -405,7 +438,7 @@ export function fichasBlocks(body: FichasRequest): Block[] {
       type: "text",
       text: [
         `<perfil_de_la_persona>\n${profileForFichas(body.profile)}\n</perfil_de_la_persona>`,
-        `<vacante empresa="${attr(v.empresa)}" puesto="${attr(v.puesto)}" nivel="${v.nivel}" area="${attr(v.area)}" equipo="${attr(v.equipo)}" sedes="${attr(v.sedes.join("; "))}" coordina_con="${attr(v.coordina_con.join("; "))}" partners="${attr(v.partners.join("; "))}" publicada="${attr(v.fecha_publicacion)}" idioma="${v.idioma}">\n${body.textoVacante.slice(0, MAX_PAGE_TEXT)}\n</vacante>`,
+        `<vacante empresa="${attr(v.empresa)}" puesto="${attr(v.puesto)}" nivel="${v.nivel}" area="${attr(v.area)}" equipo="${attr(v.equipo)}" sedes="${attr(v.sedes.join("; "))}" coordina_con="${attr(v.coordina_con.join("; "))}" partners="${attr(v.partners.join("; "))}" publicada="${attr(v.fecha_publicacion)}" idioma_vacante="${v.idioma_vacante}" pais_empresa="${attr(v.pais_empresa)}">\n${body.textoVacante.slice(0, MAX_PAGE_TEXT)}\n</vacante>`,
         `<tarjetas>\n${cards}\n</tarjetas>`,
         `<perfiles>\n${perfiles || "(no se abrieron perfiles)"}\n</perfiles>`,
         `<posts>\n${posts || "(no se encontraron posts)"}\n</posts>`,
@@ -423,14 +456,72 @@ export const FICHAS_EDITORIAL_PATHS = [
   "contactos.*.trayectoria",
   "contactos.*.vinculo",
   "contactos.*.angulo",
-  "contactos.*.nota",
-  "contactos.*.mensaje",
+  "contactos.*.pitch",
+  "contactos.*.cuerpo",
 ];
 
 const LEADER_ROLES: Rol[] = ["lider_area", "jefe_directo"];
+
+/** Nota y mensaje con sus partes fijas, en el idioma elegido. */
+export function escribir(nombre: string, puesto: string, pitch: string, cuerpo: string, { idioma, variante }: IdiomaElegido, rol?: Rol) {
+  const nota = armarNota(idioma, nombre, puesto, pitch);
+  const mensaje = armarMensaje(idioma, nombre, cuerpo, { referir: rol === "puede_referirte" });
+  return { idioma, ...(variante ? { variante } : {}), pitch: nota.pitch, cuerpo: oneLine(cuerpo), nota: nota.nota, mensaje };
+}
+
+/* ---------- 4. Reescribir en otro idioma (selector de la ficha) ---------- */
+
+export const ReescribirRequestSchema = z.object({
+  vacante: VacanteSchema,
+  profile: ProfileSchema.optional().catch(undefined),
+  idioma: z.enum(IDIOMAS),
+  variante: z.enum(VARIANTES).optional(),
+  contacto: z.object({
+    nombre: z.string().max(200),
+    cargo: z.string().max(300),
+    sede: z.string().max(200).default(""),
+    rol: z.enum(ROLES),
+    trayectoria: z.string().max(800).default(""),
+    vinculo: z.string().max(800).default(""),
+    contactos_en_comun: z.array(z.string().max(120)).max(10).default([]),
+    angulo: z.string().max(400).default(""),
+    solo_via_oficial: z.boolean().default(false),
+  }),
+});
+export type ReescribirRequest = z.infer<typeof ReescribirRequestSchema>;
+
+export const ReescribirSchema = z.object({
+  pitch: z.string().describe("Una línea para la nota: hasta 80 caracteres"),
+  cuerpo: z.string().describe("Cuerpo del mensaje para cuando acepte: 200 a 400 caracteres"),
+});
+
+export function reescribirBlocks(body: ReescribirRequest): Block[] {
+  const v = body.vacante;
+  const c = body.contacto;
+  return [
+    {
+      type: "text",
+      text: [
+        `<perfil_de_la_persona>\n${profileForFichas(body.profile)}\n</perfil_de_la_persona>`,
+        `<vacante empresa="${attr(v.empresa)}" puesto="${attr(v.puesto)}" nivel="${v.nivel}" partners="${attr(v.partners.join("; "))}" />`,
+        `<contacto nombre="${attr(c.nombre)}" cargo="${attr(c.cargo)}" sede="${attr(c.sede)}" rol="${c.rol}" solo_via_oficial="${c.solo_via_oficial ? "si" : "no"}" idioma="${body.idioma}"${body.variante ? ` variante="${body.variante}"` : ""}>\nTrayectoria: ${oneLine(c.trayectoria)}\nVínculo: ${oneLine(c.vinculo)}\nContactos en común: ${c.contactos_en_comun.join(", ") || "ninguno"}\nÁngulo: ${oneLine(c.angulo)}\n</contacto>`,
+        "Escribí el pitch y el cuerpo para esta persona, en el idioma y la variante indicados.",
+      ].join("\n\n"),
+    },
+  ];
+}
 const SIN_VINCULO = "Sin vínculo directo";
 
-export type FichaFinal = Omit<Ficha, "recomendado"> & { recomendado: boolean };
+export type FichaFinal = Omit<Ficha, "pitch" | "cuerpo"> & {
+  recomendado: boolean;
+  idioma: Idioma;
+  variante?: IdiomaElegido["variante"];
+  /** Lo que escribió la IA, para rearmar la nota si la persona cambia de idioma o edita. */
+  pitch: string;
+  cuerpo: string;
+  nota: string;
+  mensaje: string;
+};
 
 /**
  * Valida las fichas contra lo que se vio en LinkedIn:
@@ -439,9 +530,10 @@ export type FichaFinal = Omit<Ficha, "recomendado"> & { recomendado: boolean };
  * - «Líder del área» o «Probable jefe directo» sin señales pasa a «Equipo» con confianza baja;
  * - RR. HH. que no recluta queda afuera salvo la tarjeta marcada `soloRrhh`;
  * - contactos en común: sólo nombres que figuran en el texto visto;
- * - nota dentro del límite; 5 recomendados y hasta 8 alternativos.
+ * - nota y mensaje armados en código (`armarNota`, `armarMensaje`) en el idioma de cada persona: el aviso de que
+ *   aplicó y el cierre son fijos y la nota nunca pasa de 200; 5 recomendados y hasta 8 alternativos.
  */
-export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjetas" | "perfiles">): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
+export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjetas" | "perfiles" | "vacante">): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
   const cards = new Map(body.tarjetas.map((t) => [profileUrl(t.url), t] as const).filter(([u]) => !!u));
   const perfiles = new Map(body.perfiles.map((p) => [profileUrl(p.url), p.texto] as const));
   const seen = new Set<string>();
@@ -477,8 +569,7 @@ export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjet
       vinculo: oneLine(f.vinculo) || SIN_VINCULO,
       contactos_en_comun: f.contactos_en_comun.map(oneLine).filter((n) => n.length >= 3 && visto.includes(n.toLowerCase())),
       angulo: oneLine(f.angulo),
-      nota: fitNote(f.nota, NOTE_MAX),
-      mensaje: f.mensaje.trim(),
+      ...escribir(f.nombre, body.vacante.puesto, f.pitch, f.cuerpo, idiomaDeContacto(card, perfiles.get(url) || "", body.vacante), rol),
     });
   }
   // 1.er grado arriba; después, recomendados en el orden de la IA y alternativos.

@@ -7,8 +7,23 @@
  * Historial:
  * - 2026-12-03.1: método en pasos (vacante, 1.er grado, liderazgo, equipo, recruiting según nivel, señales públicas),
  *   fichas con rol, confianza y vínculo, y mensajes que dicen que ya aplicó y ofrecen algo concreto.
+ * - 2026-12-03.2: la IA escribe sólo el pitch de la nota y el cuerpo del mensaje; saludo, «ya apliqué» y cierres se
+ *   arman en código (`contactos-mensajes.ts`). El idioma y la variante del español se eligen por persona en código.
  */
-export const CONTACTOS_PROMPT_VERSION = "2026-12-03.1";
+export const CONTACTOS_PROMPT_VERSION = "2026-12-03.2";
+
+/** Reglas del pitch y el cuerpo: las usan las fichas y el selector de idioma. */
+const REGLAS_PITCH_CUERPO = `
+- pitch (para la nota de invitación): una línea, hasta 80 caracteres, personalizada con el vínculo de la ficha: empresas o resultados del CV de quien aplicó, o algo en común con quien recibe. Ejemplos: "Led growth at Mercado Libre (fintech) & Fever (global)." / "Big on AI-native marketing workflows; I build my own AI tools." / "Lideré growth en Mercado Libre (fintech) y Fever (global)."
+- cuerpo (para el mensaje cuando acepte): entre 200 y 400 caracteres. Un resumen con un logro con números del CV que sea relevante para el puesto (sólo si está en el CV; no inventes cifras) y un vínculo concreto con quien recibe (empresa, partner, contacto en común, un post reciente). Según el rol:
+  - lider_area o jefe_directo: sumá una mirada corta sobre el desafío del puesto o un resultado comparable.
+  - recruiting o recruiting_liderazgo: sumá lo que acelera el proceso (disponibilidad para una llamada, visa o relocalización si aplica).
+  - puede_referirte: pedí el referral de forma directa (Maru agrega después «tengo listo un resumen de 3 líneas + CV para que te lleve 30 segundos»; no lo repitas).
+  - equipo: proponé una charla breve para entender el equipo, sin pedir referral.
+  - Si solo_via_oficial es si: más breve y sin pedir llamada.
+- Variantes del español: voseo (Argentina y Uruguay: «te escribo», «si te sirve», «contame»); tu (resto de Latinoamérica, tú neutro); peninsular (España, tú peninsular, sin modismos rioplatenses).
+- Lenguaje neutro en género para quien escribe: la extensión la usan personas distintas («¡con gusto!», no «encantado/a»).
+- Sin halagos genéricos ni «I'm passionate about…». Usá sólo hechos del CV y de lo que se vio en LinkedIn.`;
 
 export const CONTACTOS_V2_PLAN_SYSTEM = `Ayudás a una persona que ya aplicó a una vacante a encontrar en LinkedIn a quienes deciden la contratación y a quienes llevan la búsqueda desde recruiting. Vas a recibir el texto de la página de la vacante y, a veces, la empresa y el puesto que la persona cargó en Maru (usalos si están).
 
@@ -21,7 +36,8 @@ Leé la vacante completa y devolvé:
 - coordina_con: áreas o roles con los que el texto dice que va a trabajar («Brand media leader», «Data Science», «Finance»).
 - partners: empresas, productos o plataformas clave que nombra (Salesforce, Google, Meta…).
 - fecha_publicacion: lo que diga la página sobre cuándo se publicó («hace 3 días», «Posted Nov 28»). '' si no lo dice. No la deduzcas.
-- idioma: el idioma en que conviene escribirles a las personas de la empresa: en para empresas de EE. UU. o globales que publican en inglés, es para empresas de habla hispana, pt para Brasil. No es el idioma de la interfaz de Maru.
+- idioma_vacante: el idioma en que está escrita la vacante (en, es o pt).
+- pais_empresa: el país de la empresa (su casa matriz), en español («Estados Unidos», «Argentina», «España»). '' si no se puede saber.
 - keywords: palabras para la búsqueda de personas de LinkedIn, sin el nombre de la empresa (Maru filtra por empresa). Hasta 5 alternativas unidas con OR; las de varias palabras, entre comillas:
   - liderazgo: cargos senior del área, uno o dos niveles arriba del puesto: "head of <área>", "director <área>", "VP <área>" y, si corresponde, CMO, chief o interim. Para «Marketing Manager, Tech Partnerships»: "head of partner marketing" OR "director partner marketing" OR "VP marketing" OR CMO OR "partner marketing lead".
   - equipo: las palabras del área y del equipo que salen de la vacante («"partner marketing" OR "tech partnerships"», «"performance marketing" OR "paid media" OR growth»).
@@ -64,22 +80,10 @@ Devolvé hasta 13 personas: las 5 más útiles con recomendado=true, de la más 
 - caminos: caminos para que la presenten: contactos de 1.er grado y contactos en común clave, con nombre.
 - orden_notas: en qué orden usar las 5 notas de invitación del mes (LinkedIn gratis permite 5): las notas para quienes deciden; al resto, invitación sin nota y el mensaje cuando acepten.
 
-## Notas y mensajes (en el idioma de la vacante para escribirle a la empresa, no en el de Maru)
-Reglas para todas:
-1. Decí explícitamente que la persona YA APLICÓ al puesto, con el título exacto. Nunca escribas como si todavía no hubiera aplicado.
-2. Ofrecé algo concreto para ayudar al proceso, según el rol, para que la respuesta no pueda ser «aplicá por la web»:
-   - lider_area o jefe_directo: una mirada corta sobre el desafío del puesto (cómo encararía un tema clave de la vacante en los primeros 90 días), resultados comparables o un caso de una página.
-   - recruiting o recruiting_liderazgo: lo que acelera el proceso: disponibilidad inmediata para una llamada, datos de visa o relocalización por adelantado, referencias, aclarar dudas del CV.
-   - puede_referirte: pedido directo de referral, ofreciendo un texto corto y el CV listos para que reenviar no le cueste nada.
-   - equipo: una charla breve para entender el equipo, sin pedir referral en frío.
-3. Personalizá con el vínculo de la ficha (empresa en común, partner, contacto en común, un post reciente). Sin halagos genéricos ni «I'm passionate about…».
-4. nota (invitación): 200 caracteres como máximo contando espacios; apuntá a 170-190. Saludo con el nombre de pila, el puesto exacto, que ya aplicó y la oferta concreta. Sin firma.
-5. mensaje (cuando acepte): entre 400 y 700 caracteres. Agradecé, decí que ya aplicó al puesto exacto, sumá un logro con números del CV que sea relevante para el puesto (sólo si está en el CV; no inventes cifras) y la oferta concreta. Sin firma.
-6. Si solo_via_oficial es true: todavía más breve, sin pedir llamada; sólo avisar que aplicó y dejar disponible la oferta concreta.
-
-Ejemplos de tono (adaptalos, no los copies):
-- A un líder: "Hi Heidi — I applied to Marketing Manager, Tech Partnerships. Ex-Mercado Libre & Fever marketing lead; happy to share a 1-page plan for the Salesforce co-marketing motion if useful."
-- A recruiting: "Hi Viivi — I applied to Head of Performance Marketing. Available to talk anytime this week and can share relocation/visa details upfront to speed things up."
-- A un 1.er grado: "Hi Taylor! I just applied to Head of Performance Marketing at OpenAI. Would you be open to referring me? I put together a 3-line blurb + my CV so it takes you 30 seconds."
-
+## Pitch y cuerpo (Maru agrega el resto)
+Maru arma la nota y el mensaje con partes fijas: el saludo con el nombre, el aviso de que ya aplicó con el título exacto y un cierre que ofrece ayudar al proceso. Vos escribís sólo dos partes, en el idioma de cada tarjeta (atributo idioma) y, en español, con su variante (atributo variante). No repitas el saludo, el aviso de que aplicó ni el cierre.
+${REGLAS_PITCH_CUERPO}
 Usá sólo hechos del CV de la persona y de lo que viste en LinkedIn. Si no hay CV, escribí notas breves sin datos de experiencia.`;
+
+export const CONTACTOS_V2_REESCRIBIR_SYSTEM = `Sos Maru, coach de carrera con experiencia como recruiter. La persona YA APLICÓ a la vacante y le va a escribir por LinkedIn a un contacto. Maru arma la nota y el mensaje con partes fijas (saludo con el nombre, aviso de que ya aplicó con el título exacto y un cierre que ofrece ayudar al proceso). Vos escribís sólo el pitch y el cuerpo, en el idioma y la variante que indica <contacto>. No repitas el saludo, el aviso de que aplicó ni el cierre.
+${REGLAS_PITCH_CUERPO}`;

@@ -409,6 +409,14 @@ function countMessage(item, text) {
   count.classList.toggle("over", text.length > MSG_MAX);
 }
 
+/** Variante del español si la persona elige ES a mano y Maru no la había calculado: por el país de la empresa. */
+function varianteDeEmpresa(vacante) {
+  const pais = String((vacante && vacante.pais_empresa) || "");
+  if (/argentina|uruguay/i.test(pais)) return "voseo";
+  if (/espa[nñ]a|spain/i.test(pais)) return "peninsular";
+  return "tu";
+}
+
 function renderContact(c) {
   const item = $("item").content.firstElementChild.cloneNode(true);
   const name = item.querySelector(".name");
@@ -448,6 +456,51 @@ function renderContact(c) {
   message.addEventListener("input", () => {
     countMessage(item, message.value);
     saveLater(c.url, "mensaje", message.value);
+  });
+  // Idioma de la nota y el mensaje (0.6.0): se elige por persona; cambiarlo los vuelve a escribir. No usa el cupo.
+  const idioma = item.querySelector(".idioma");
+  const select = idioma.querySelector("select");
+  idioma.hidden = !c.idioma;
+  select.value = c.idioma || "en";
+  select.addEventListener("change", async () => {
+    const elegido = select.value;
+    const state = item.querySelector(".state");
+    select.disabled = true;
+    state.textContent = "Reescribiendo en otro idioma…";
+    try {
+      const actual = await getSet();
+      const { profile } = await chrome.storage.local.get("profile");
+      const { siteProfile } = profile ? {} : await chrome.storage.local.get("siteProfile");
+      const out = await api("/api/contactos/v2/reescribir", {
+        vacante: actual.vacante,
+        ...(profile || siteProfile ? { profile: profile || siteProfile } : {}),
+        idioma: elegido,
+        ...(elegido === "es" ? { variante: c.variante || varianteDeEmpresa(actual.vacante) } : {}),
+        contacto: {
+          nombre: c.nombre,
+          cargo: c.cargo || "",
+          sede: c.sede || "",
+          rol: X.rolOf(c),
+          trayectoria: c.trayectoria || "",
+          vinculo: c.vinculo || "",
+          contactos_en_comun: c.contactos_en_comun || [],
+          solo_via_oficial: !!c.solo_via_oficial,
+          angulo: c.angulo || "",
+        },
+      });
+      Object.assign(c, { idioma: out.idioma, variante: out.variante, pitch: out.pitch, cuerpo: out.cuerpo, nota: out.nota, mensaje: out.mensaje });
+      await updateContact(c.url, { idioma: c.idioma, variante: c.variante, pitch: c.pitch, cuerpo: c.cuerpo, nota: c.nota, mensaje: c.mensaje });
+      note.value = c.nota;
+      message.value = c.mensaje;
+      countNote(item, c.nota);
+      countMessage(item, c.mensaje);
+      state.textContent = ESTADOS[c.estado] || "";
+    } catch (err) {
+      select.value = c.idioma || "en";
+      state.textContent = err instanceof UserError ? err.message : "No pudimos reescribir la nota. Probá de nuevo.";
+    } finally {
+      select.disabled = false;
+    }
   });
   item.querySelector(".copy-note").addEventListener("click", (e) => copy(note.value, e.currentTarget));
   item.querySelector(".copy-message").addEventListener("click", (e) => copy(message.value, e.currentTarget));
