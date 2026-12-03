@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Maru Coach: completá postulaciones con tu CV",
   "short_name": "Maru Coach",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Cargá tu CV una vez y completá formularios de postulación con un clic. Vos revisás y enviás.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -74,6 +74,40 @@
         "bridge.js"
       ],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/128.png"
+      ],
+      "matches": [
+        "https://*.greenhouse.io/*",
+        "https://*.lever.co/*",
+        "https://*.ashbyhq.com/*",
+        "https://*.workable.com/*",
+        "https://*.myworkdayjobs.com/*",
+        "https://*.workday.com/*",
+        "https://*.smartrecruiters.com/*",
+        "https://*.teamtailor.com/*",
+        "https://*.bamboohr.com/*",
+        "https://*.recruitee.com/*",
+        "https://*.jobvite.com/*",
+        "https://*.icims.com/*",
+        "https://*.successfactors.com/*",
+        "https://*.successfactors.eu/*",
+        "https://*.hiringroom.com/*",
+        "https://*.breezy.hr/*",
+        "https://*.personio.de/*",
+        "https://*.personio.com/*",
+        "https://*.gupy.io/*",
+        "https://*.pinpointhq.com/*",
+        "https://*.jazzhr.com/*",
+        "https://*.applytojob.com/*",
+        "https://*.bumeran.com.ar/*",
+        "https://*.zonajobs.com.ar/*",
+        "https://*.computrabajo.com/*"
+      ]
     }
   ]
 }

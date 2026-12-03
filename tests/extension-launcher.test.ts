@@ -16,9 +16,40 @@ const MARU_ATS = sandbox.MARU_ATS!;
 let dom: JSDOM | undefined;
 afterEach(() => dom?.window.close());
 
-type Win = DOMWindow & { __maruLauncher?: { applicationForm(): boolean; check(): boolean }; __sent: unknown[] };
+type Win = DOMWindow & { __maruLauncher?: { applicationForm(): boolean; jobPage(): boolean; check(): boolean }; __sent: { type: string }[] };
+type Msg = { type: string; [k: string]: unknown };
 
-function load(html: string, url = "https://job-boards.greenhouse.io/anthropic/jobs/5444778008", reply: unknown = { ok: true }) {
+const STATE = {
+  profile: true,
+  job: { title: "Head of Performance Marketing", company: "OpenAI" },
+  cv: { kind: "tailored", title: "CV a medida · Head of Performance Marketing", sub: "Armado en Maru el 3 dic", ext: "PDF", canView: true },
+  steps: [
+    { label: "CV a medida", done: true },
+    { label: "Postulación sin enviar", done: false },
+    { label: "Responsables sin contactar", done: false },
+  ],
+};
+const PREVIEW = {
+  ats: "Ashby",
+  total: 12,
+  groups: [
+    { title: "De tu CV", count: 9, items: ["First Name", "Email", "LinkedIn Profile"] },
+    { title: "Respuestas que armaste en Maru", count: 3, items: ["Why OpenAI?"] },
+    { title: "Te toca a vos", count: 1, items: ["Demografía y consentimientos: Maru no los toca"], you: true },
+  ],
+};
+const RESULT = {
+  completados: 14,
+  revisar: 1,
+  pendientes: 2,
+  tailored: true,
+  items: [
+    { id: "0:f7", kind: "revisar", label: "Expected compensation", nota: "Pusimos USD 3.000 netos por mes." },
+    { id: "0:f9", kind: "falta", label: "Earliest start date" },
+  ],
+};
+
+function load(html: string, url = "https://job-boards.greenhouse.io/anthropic/jobs/5444778008", replies: Record<string, unknown> = {}) {
   dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url });
   const win = dom.window as unknown as Win;
   const visible = (el: Element) => !el.closest("[hidden]") && win.getComputedStyle(el).display !== "none";
@@ -27,12 +58,22 @@ function load(html: string, url = "https://job-boards.greenhouse.io/anthropic/jo
     return { x: 0, y: 0, top: 0, left: 0, right: 200, bottom: 40, width: v ? 200 : 0, height: v ? 40 : 0, toJSON() {} };
   };
   win.__sent = [];
-  (win as unknown as { chrome: unknown }).chrome = { runtime: { sendMessage: (m: unknown) => (win.__sent.push(m), Promise.resolve(reply)) } };
+  const all: Record<string, unknown> = { "panel-state": STATE, "preview-tab": PREVIEW, "fill-tab": RESULT, ...replies };
+  (win as unknown as { chrome: unknown }).chrome = {
+    runtime: {
+      sendMessage: (m: Msg) => (win.__sent.push(m), Promise.resolve(all[m.type] ?? { ok: true })),
+      getURL: (p: string) => `chrome-extension://maru/${p}`,
+      onMessage: { addListener() {} },
+    },
+  };
   win.eval(launcher);
   return win;
 }
 
 const shadow = (win: Win) => win.document.querySelector("[data-maru-launcher]")?.shadowRoot ?? null;
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const click = (win: Win, action: string) => (shadow(win)!.querySelector(`[data-a="${action}"]`) as HTMLElement).click();
+const text = (win: Win) => shadow(win)!.textContent ?? "";
 
 const FORM = `<main><h1>Marketing Manager, Tech Partnerships</h1><form>
   <label for="n">First Name</label><input id="n" name="first_name">
@@ -40,43 +81,95 @@ const FORM = `<main><h1>Marketing Manager, Tech Partnerships</h1><form>
   <label for="l">LinkedIn Profile</label><input id="l">
   <label for="w">Why Anthropic?</label><textarea id="w"></textarea>
   <input type="file" name="resume"></form></main>`;
+const ASHBY = "https://jobs.ashbyhq.com/openai/cf0516c9-5227-4d7c-a8e9-219a4ac52422";
 
-describe("botón de Maru en los portales (launcher.js)", () => {
-  it("aparece con un formulario de postulación y no manda nada hasta el clic", () => {
+describe("panel de Maru en los portales (launcher.js)", () => {
+  it("con un formulario: panel abierto a la derecha, con el avance y el CV; sólo pide su estado a la extensión", async () => {
     const win = load(FORM);
-    const root = shadow(win);
-    expect(root).not.toBeNull();
-    expect(root!.querySelector(".fill")!.textContent).toBe("Completar con Maru");
-    expect(win.__sent).toEqual([]);
+    await tick();
+    expect(shadow(win)!.querySelector(".panel")).not.toBeNull();
+    expect(text(win)).toContain("Ir al formulario y completar");
+    expect(text(win)).toContain("CV a medida · Head of Performance Marketing");
+    expect(text(win)).toContain("Postulación sin enviar");
+    expect(win.__sent.map((m) => m.type)).toEqual(["panel-state"]);
   });
-  it("«Completar» y «Contactos» le piden el trabajo a la extensión", async () => {
-    const win = load(FORM, undefined, { error: "Para buscar contactos, tocá el ícono de Maru." });
-    const root = shadow(win)!;
-    (root.querySelector(".fill") as HTMLElement).click();
-    (root.querySelector(".contacts") as HTMLElement).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(win.__sent).toEqual([{ type: "fill-tab" }, { type: "contacts-tab" }]);
-    // El error de contactos se muestra en la pastilla.
-    expect(root.querySelector(".msg")!.textContent).toContain("ícono de Maru");
+
+  it("también aparece en el aviso (Overview), antes del formulario", async () => {
+    const win = load("<main><h1>Head of Performance Marketing</h1><p>About the Team</p></main>", ASHBY);
+    await tick();
+    expect(win.__maruLauncher!.jobPage()).toBe(true);
+    expect(shadow(win)!.querySelector(".panel")).not.toBeNull();
   });
-  it("no aparece en una página sin formulario de postulación (buscador o newsletter)", () => {
-    const win = load('<main><h1>Open roles</h1><form><input name="q" placeholder="Search"><select name="team"><option>All</option></select></form><form><input type="email" placeholder="Newsletter"></form></main>');
+
+  it("no aparece en una página sin aviso ni formulario (buscador o newsletter)", () => {
+    const win = load('<main><h1>Open roles</h1><form><input name="q" placeholder="Search"><select name="team"><option>All</option></select></form><form><input type="email" placeholder="Newsletter"></form></main>', "https://job-boards.greenhouse.io/anthropic");
     expect(shadow(win)).toBeNull();
     expect(win.__maruLauncher!.applicationForm()).toBe(false);
   });
+
+  it("vista previa sin gastar un uso, «Completar N campos» y el resultado con lo que hay que revisar", async () => {
+    const win = load(FORM);
+    await tick();
+    click(win, "go");
+    await tick();
+    expect(win.__sent.map((m) => m.type)).toEqual(["panel-state", "preview-tab"]);
+    expect(text(win)).toContain("Se adjunta este CV");
+    expect(text(win)).toContain("Respuestas que armaste en Maru");
+    expect(text(win)).toContain("Completar 12 campos");
+    click(win, "fill");
+    await tick();
+    expect(win.__sent.at(-1)).toEqual({ type: "fill-tab", panel: true });
+    expect(text(win)).toContain("88%");
+    expect(text(win)).toContain("Expected compensation");
+    expect(text(win)).toContain("Earliest start date (obligatoria)");
+    (shadow(win)!.querySelector('[data-id="0:f9"]') as HTMLElement).click();
+    expect(win.__sent.at(-1)).toEqual({ type: "focus-field", id: "0:f9" });
+    click(win, "applied");
+    await tick();
+    expect(win.__sent.some((m) => m.type === "applied-tab")).toBe(true);
+    expect(text(win)).toContain("Guardada en tu seguimiento como Postulada.");
+  });
+
+  it("en el aviso, «Ir al formulario» abre la pestaña Application y, cuando aparece el formulario, la vista previa", async () => {
+    const win = load("<main><h1>Head of Performance Marketing</h1><button id='tab'>Application</button><div id='app'></div></main>", ASHBY);
+    await tick();
+    let opened = false;
+    win.document.getElementById("tab")!.addEventListener("click", () => {
+      opened = true;
+      win.document.getElementById("app")!.innerHTML = FORM;
+    });
+    click(win, "go");
+    expect(opened).toBe(true);
+    await tick(600);
+    expect(win.__sent.map((m) => m.type)).toContain("preview-tab");
+  });
+
   it("aparece cuando el portal dibuja el formulario después de cargar", async () => {
-    const win = load("<main><h1>Head of Performance Marketing</h1><div id='app'></div></main>", "https://jobs.ashbyhq.com/openai/cf0516c9-5227-4d7c-a8e9-219a4ac52422/application");
+    const win = load("<main><div id='app'></div></main>", "https://example.com/careers");
     expect(shadow(win)).toBeNull();
     win.document.getElementById("app")!.innerHTML = FORM;
-    await new Promise((r) => setTimeout(r, 600));
+    await tick(600);
     expect(shadow(win)).not.toBeNull();
   });
-  it("la persona la puede cerrar para esta página", () => {
+
+  it("cerrado queda como pestaña «Aplicar» en el borde, también al volver a mirar la página", async () => {
     const win = load(FORM);
-    (shadow(win)!.querySelector(".close") as HTMLElement).click();
-    expect(win.document.querySelector("[data-maru-launcher]")).toBeNull();
-    expect(win.__maruLauncher!.check()).toBe(false);
+    await tick();
+    click(win, "close");
+    expect(shadow(win)!.querySelector(".panel")).toBeNull();
+    expect(shadow(win)!.querySelector(".tab")!.textContent).toContain("Aplicar");
+    win.__maruLauncher!.check();
+    expect(shadow(win)!.querySelector(".tab")).not.toBeNull();
+    click(win, "open");
+    expect(shadow(win)!.querySelector(".panel")).not.toBeNull();
   });
+
+  it("sin CV cargado, explica cómo cargarlo", async () => {
+    const win = load(FORM, undefined, { "panel-state": { profile: false, steps: [] } });
+    await tick();
+    expect(text(win)).toContain("cargá tu CV una vez");
+  });
+
   it("no se carga dentro de un iframe", () => {
     dom = new JSDOM("<iframe></iframe>", { runScripts: "outside-only", url: "https://boards.greenhouse.io/x" });
     const frame = dom.window.document.querySelector("iframe")!.contentWindow as unknown as Win;

@@ -195,7 +195,19 @@ function quotaLine(data) {
 
 /* ---------- Completar ---------- */
 
-async function fillTab(tab) {
+/** ¿Está el panel de Maru en esta pestaña (launcher.js)? Ahí se muestran el progreso y el resultado, sin avisos sueltos. */
+async function hasPanel(tabId) {
+  const [r] = await run(tabId, () => !!(window.__maruLauncher && window.__maruLauncher.panel), [], [0]).catch(() => []);
+  return !!(r && r.result);
+}
+
+/** Progreso del autocompletado: en el panel, si está; si no, un aviso en la página. */
+async function notify(tabId, panel, message) {
+  if (panel) return chrome.tabs.sendMessage(tabId, { type: "maru-panel", progress: message }).catch(() => {});
+  return toast(tabId, message, { sticky: true });
+}
+
+async function fillTab(tab, panel = false) {
   if (!tab || !tab.id || !/^(https?|file):/.test(tab.url || "")) {
     throw new UserError("Abrí el formulario de postulación en esta pestaña y probá de nuevo.");
   }
@@ -206,7 +218,7 @@ async function fillTab(tab) {
   await inject(tabId);
   const blocked = await missingAtsPermissions(tabId);
   progress("Leyendo el formulario…");
-  await toast(tabId, "Maru está leyendo el formulario…", { sticky: true });
+  await notify(tabId, panel, "Maru está leyendo el formulario…");
 
   const allScans = await run(tabId, () => window.__maru.scan());
   const topOrigin = ((allScans.find((s) => s.frameId === 0) || {}).result || {}).origin;
@@ -239,7 +251,7 @@ async function fillTab(tab) {
   }
 
   progress(`Completando ${fields.length} campos…`);
-  await toast(tabId, `Maru está completando ${fields.length} campos…`, { sticky: true });
+  await notify(tabId, panel, `Maru está completando ${fields.length} campos…`);
   let res;
   try {
     res = await fetch(`${server}/api/autofill`, {
@@ -292,12 +304,16 @@ async function fillTab(tab) {
     byFrame.get(frame).push({ ...a, id });
   }
   const total = { completados: 0, revisar: 0, pendientes: 0 };
+  const items = [];
   for (const { frameId } of scans) {
     const answers = byFrame.get(frameId) || [];
     const withCv = answers.some((a) => a.valor === "cv") ? attach : null;
     const pass = scans.find((s) => s.frameId === frameId).result.pass;
     const [r] = await run(tabId, (a, c, p) => window.__maru.apply(a, c, p), [answers, withCv, pass], [frameId]);
-    if (r) for (const k of Object.keys(total)) total[k] += r.result[k];
+    if (r) {
+      for (const k of Object.keys(total)) total[k] += r.result[k];
+      for (const it of r.result.items || []) items.push({ ...it, id: `${frameId}:${it.id}` });
+    }
   }
 
   const page = { url: tab.url, title: top.title || tab.title || "" };
@@ -318,7 +334,7 @@ async function fillTab(tab) {
   }
   const actions = post ? [] : [{ label: "Personalizá tu CV para esta vacante", href: `${server}/postulacion?${new URLSearchParams({ url: tab.url })}#empezar`, secondary: true }];
   const summary = lines.join("\n");
-  await toast(tabId, summary, { actions });
+  if (!panel) await toast(tabId, summary, { actions });
 
   // Queda atento al envío para ofrecer guardarla en el seguimiento (nunca envía nada).
   await chrome.storage.session.set({
@@ -336,7 +352,9 @@ async function fillTab(tab) {
   if (total.completados) trackFilled(page, post);
   await run(tabId, () => window.__maru.watch(), [], [0]).catch(() => {});
 
-  return { ...total, summary, tailored, company: post ? post.company : "", page, remaining: data.remaining, limit: data.limit };
+  // Primero lo que falta completar, después lo que hay que revisar.
+  items.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "falta" ? 1 : -1));
+  return { ...total, items, summary, tailored, company: post ? post.company : "", page, remaining: data.remaining, limit: data.limit };
 }
 
 /** El formulario está embebido desde un ATS sin permiso: el permiso se pide desde el popup (necesita el clic). */
@@ -357,23 +375,30 @@ function summarize({ completados, revisar, pendientes }) {
 /** Pestañas que se están completando: un segundo pedido mientras corre el primero mezclaría los campos. */
 const running = new Set();
 
-async function fillActiveTab(given) {
+/**
+ * Completa la pestaña. `fromPanel`: lo pidió el panel de Maru, que muestra el resultado. Si se pidió desde el ícono
+ * o con Alt+Shift+M y la página tiene el panel, el resultado también va al panel (y no hay aviso suelto).
+ */
+async function fillActiveTab(given, fromPanel = false) {
   const [tab] = given ? [given] : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (tab && tab.id && running.has(tab.id)) return { error: "Ya estoy completando este formulario: esperá unos segundos." };
+  const panel = !!(tab && tab.id) && (fromPanel || (await hasPanel(tab.id)));
   if (tab && tab.id) {
     running.add(tab.id);
     badge.working(tab.id);
   }
   try {
-    const result = await fillTab(tab);
+    const result = await fillTab(tab, panel);
     if (tab && tab.id) badge.done(tab.id, result.completados);
+    if (panel && !fromPanel) chrome.tabs.sendMessage(tab.id, { type: "maru-panel", result }).catch(() => {});
     return result;
   } catch (err) {
     const message = err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo.";
     if (!(err instanceof UserError)) console.error(err);
     if (tab && tab.id) {
       badge.error(tab.id);
-      await toast(tab.id, message, { error: true, actions: (err instanceof UserError && err.actions) || [] });
+      if (panel && !fromPanel) chrome.tabs.sendMessage(tab.id, { type: "maru-panel", result: { error: message } }).catch(() => {});
+      else if (!panel) await toast(tab.id, message, { error: true, actions: (err instanceof UserError && err.actions) || [] });
     }
     return { error: message };
   } finally {
@@ -655,6 +680,188 @@ function fromLauncher(sender) {
   }
 }
 
+/* ---------- Panel de Maru en los portales (launcher.js, 0.7.2) ---------- */
+
+const PANEL_MESSAGES = new Set(["panel-state", "preview-tab", "focus-field", "view-cv", "open-maru", "applied-tab"]);
+
+const fmtDay = (t) => (t ? new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short" }) : "");
+const extOf = (name) => (String(name || "").match(/\.(\w{2,4})$/) || [, "pdf"])[1].toUpperCase();
+
+/** Las URLs del aviso: la pestaña y, si Maru la armó para el link de otra bolsa, el de la postulación. */
+async function panelContext(tab, page) {
+  const { profile, cv, server, postulaciones, extras } = await settings();
+  const url = tab.url || "";
+  const exact = findPostulacion(postulaciones, [url]);
+  const post = exact || (page ? self.maruMatchByCompany(postulaciones, { urls: [url], title: page.title || "", text: page.text || "" }) : null);
+  return { profile, cv, server, post, extras: extras || "", url };
+}
+
+/** El CV que se va a adjuntar, como lo muestra el panel. */
+function cvInfo({ cv, post, server, url, profile }) {
+  if (post && post.cvHtml) return { kind: "tailored", title: `CV a medida · ${post.title || "esta vacante"}`, sub: `Armado en Maru el ${fmtDay(post.updatedAt)}`, ext: "PDF", canView: true };
+  const tailorUrl = `${server}/postulacion?${new URLSearchParams({ url })}#empezar`;
+  if (cv) return { kind: "general", title: `Tu CV · ${cv.name}`, sub: "El que cargaste en Maru", ext: extOf(cv.name), canView: true, tailorUrl };
+  if (profile) return { kind: "site", title: "Tu CV de Maru", sub: "Sin archivo para adjuntar: el adjunto lo agregás vos", ext: "CV", canView: false, tailorUrl };
+  return null;
+}
+
+/** Postulaciones que la persona marcó como enviadas desde el panel («Ya la envié»), por clave de aviso. */
+async function appliedJobs() {
+  const { appliedJobs: saved } = await chrome.storage.local.get("appliedJobs");
+  return saved && typeof saved === "object" ? saved : {};
+}
+
+async function panelState(tab, page) {
+  const ctx = await panelContext(tab, page);
+  const key = contactKey(ctx.url) || ctx.url;
+  const applied = (await appliedJobs())[self.maruJobKey(ctx.url)];
+  const set = (await contactSets()).find((s) => s.key === key && s.estado === "listo");
+  const contacts = set ? set.contactos || [] : [];
+  const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado").length;
+  const post = ctx.post;
+  return {
+    profile: !!ctx.profile,
+    job: { title: (post && post.title) || (page && page.title) || "", company: (post && post.company) || (page && page.company) || "" },
+    cv: cvInfo(ctx),
+    steps: [
+      { label: "CV a medida", done: !!(post && post.cvHtml) },
+      { label: applied ? `Postulación enviada el ${fmtDay(applied)}` : "Postulación sin enviar", done: !!applied },
+      { label: invited ? `Responsables contactados: ${invited} de ${contacts.length}` : "Responsables sin contactar", done: invited > 0 },
+    ],
+  };
+}
+
+const DEMOGRAPHIC = /gender|g[eé]nero|sexo\b|pronoun|pronombre|race|raza|ethnic|etnia|hispanic|latino|veteran|disab|discapac|sexual orientation|orientaci[oó]n sexual|transgender/i;
+const CONSENT = /consent|acepto|accept|agree|privacy|privacidad|t[eé]rminos|terms|acknowledg|certif|declaro|autorizo|gdpr|data processing|tratamiento de (mis )?datos/i;
+const PERSONAL = [
+  ["Pretensión salarial", /salar|compensa|pretensi|remunera|sueldo|expected pay|pay expectation/i, /pretensi|salar|sueldo|remunera|usd|ars|\$/i],
+  ["Disponibilidad", /notice|availab|disponib|preaviso/i, /disponib|notice|preaviso|inmediat/i],
+  ["Fecha de inicio", /start date|earliest start|fecha de (inicio|ingreso)|when can you start|cu[aá]ndo (pod[eé]s|puedes) empezar/i, /fecha de inicio|start|empezar|ingreso/i],
+  ["Permiso de trabajo", /authori[sz]|work permit|visa|sponsor|permiso de trabajo|right to work|citizenship|ciudadan/i, /permiso|visa|sponsor|ciudadan|authori/i],
+  ["Modalidad", /remote|remoto|hybrid|h[ií]brido|on-?site|presencial|relocat|reubica/i, /modalidad|remoto|h[ií]brido|presencial|relocat/i],
+  ["Cómo te enteraste", /how did you hear|c[oó]mo te enteraste|\bsource\b|referr|referido/i, /enter[eé]|hear|linkedin|referid/i],
+];
+
+/**
+ * Vista previa del panel: qué va a completar Maru y de dónde sale, con la lectura del formulario (sin IA ni cupo).
+ * De tu CV, respuestas (las que armaste en Maru, o que Maru redacta), tus datos para formularios y lo que te toca a vos.
+ */
+function classifyFields(fields, { extras = "", post = null } = {}) {
+  const cv = [];
+  const answers = [];
+  const data = [];
+  const you = [];
+  const shortLabel = (f) => String(f.etiqueta || "").replace(/\s*[*:]+\s*$/, "").slice(0, 70) || "Campo sin nombre";
+  for (const f of fields) {
+    const text = `${f.etiqueta || ""} ${f.ayuda || ""}`;
+    if (DEMOGRAPHIC.test(text) || (f.tipo === "casilla" && CONSENT.test(text))) {
+      you.push({ f, why: "demografia" });
+      continue;
+    }
+    const personal = PERSONAL.find(([, re]) => re.test(text));
+    if (personal) {
+      if (personal[2].test(extras)) data.push({ f, name: personal[0] });
+      else you.push({ f, why: "dato", name: personal[0] });
+      continue;
+    }
+    if (f.tipo === "texto_largo" || (/\?/.test(f.etiqueta || "") && f.tipo === "texto")) answers.push({ f });
+    else cv.push({ f });
+  }
+  const names = (list, n = 3) => {
+    const out = [...new Set(list.map((x) => x.name || shortLabel(x.f)))];
+    return out.length > n ? [...out.slice(0, n), `y ${out.length - n} más`] : out;
+  };
+  const groups = [];
+  if (cv.length) groups.push({ title: "De tu CV", count: cv.length, items: names(cv) });
+  if (answers.length) groups.push({ title: post && (post.respuestas || []).length ? "Respuestas que armaste en Maru" : "Respuestas que Maru redacta con tu CV", count: answers.length, items: names(answers, 2) });
+  if (data.length) groups.push({ title: "Tus datos para formularios", count: data.length, items: names(data) });
+  if (you.length) {
+    const items = [];
+    const missing = you.filter((x) => x.why === "dato");
+    if (missing.length) items.push(...names(missing, 2).map((n) => (/^y \d+ más$/.test(n) ? n : `${n} (no está en tus datos)`)));
+    if (you.some((x) => x.why === "demografia")) items.push("Demografía y consentimientos: Maru no los toca");
+    groups.push({ title: "Te toca a vos", count: you.length, items, you: true });
+  }
+  return { groups, total: cv.length + answers.length + data.length };
+}
+
+async function previewTab(tab) {
+  const tabId = tab.id;
+  await inject(tabId);
+  const allScans = await run(tabId, () => window.__maru.scan(true));
+  const topOrigin = ((allScans.find((s) => s.frameId === 0) || {}).result || {}).origin;
+  const scans = allScans.filter((s) => s.frameId === 0 || ownFrame(s.result, topOrigin));
+  const fields = scans.flatMap((s) => s.result.fields);
+  const top = (scans.find((s) => s.frameId === 0) || {}).result || { title: "", text: "" };
+  const ctx = await panelContext(tab, { title: top.title, text: top.text });
+  if (!ctx.profile) throw new UserError("Primero cargá tu CV: tocá el ícono de Maru en la barra de Chrome.");
+  const blocked = await missingAtsPermissions(tabId);
+  if (!fields.length) {
+    if (blocked.length) throw new UserError(blockedMessage(blocked));
+    throw new UserError("No encontramos campos vacíos para completar. Si el formulario aparece al tocar «Postularme», abrilo y probá de nuevo.");
+  }
+  const ats = atsOf(tab.url) || atsOf((scans.find((s) => s.frameId !== 0) || { result: {} }).result.url || "");
+  return { ...classifyFields(fields, { extras: ctx.extras, post: ctx.post }), ats: ats ? ats[0].toUpperCase() + ats.slice(1) : "" };
+}
+
+/** Abre el CV que se adjunta (el a medida que imprime Maru, o el que cargó la persona) en una pestaña de la extensión. */
+async function viewCv(tab) {
+  const ctx = await panelContext(tab, null);
+  let file = null;
+  if (ctx.post && ctx.post.cvHtml) file = await tailoredCv(ctx.server, ctx.post);
+  if (!file && ctx.cv) file = ctx.cv;
+  if (!file) throw new UserError("Para ver tu CV a medida, ingresá en Maru en este Chrome.");
+  await chrome.storage.session.set({ viewCv: { name: file.name, mime: file.mime, base64: file.base64 } });
+  await chrome.tabs.create({ url: chrome.runtime.getURL("cv.html"), index: tab.index + 1 });
+  return { ok: true };
+}
+
+/** «Ya la envié» en el panel: queda en el seguimiento como Postulada (sin sesión, se abre el seguimiento de Maru). */
+async function markAppliedFromPanel(tab, page) {
+  const { [`track:${tab.id}`]: pending } = await chrome.storage.session.get(`track:${tab.id}`);
+  const ctx = await panelContext(tab, page);
+  const post = ctx.post;
+  const extra = pending || {
+    title: (post && post.title) || (page && page.title) || "",
+    company: (post && post.company) || (page && page.company) || "",
+    jobUrl: post && /^https?:\/\//.test(post.jobUrl || "") ? post.jobUrl : "",
+    ats: atsOf(tab.url),
+  };
+  const result = await trackApplication(null, (pending && pending.page) || { url: tab.url, title: (page && page.title) || tab.title || "" }, extra);
+  const saved = await appliedJobs();
+  saved[self.maruJobKey(tab.url)] = Date.now();
+  const recent = Object.entries(saved).sort((a, b) => b[1] - a[1]).slice(0, 200);
+  await chrome.storage.local.set({ appliedJobs: Object.fromEntries(recent) });
+  return result;
+}
+
+async function panelMessage(msg, tab) {
+  if (msg.type === "panel-state") return panelState(tab, msg.page && typeof msg.page === "object" ? cleanPage(msg.page) : null);
+  if (msg.type === "preview-tab") return previewTab(tab);
+  if (msg.type === "focus-field") {
+    const id = String(msg.id || "");
+    const frame = Number(id.split(":")[0]);
+    if (!Number.isInteger(frame) || !id.includes(":")) return { ok: false };
+    await run(tab.id, (fid) => window.__maru && window.__maru.focusField(fid), [id.slice(id.indexOf(":") + 1)], [frame]).catch(() => {});
+    return { ok: true };
+  }
+  if (msg.type === "view-cv") return viewCv(tab);
+  if (msg.type === "open-maru") {
+    const { server } = await settings();
+    const path = msg.path === "/seguimiento" ? "/seguimiento" : "/";
+    await chrome.tabs.create({ url: `${server}${path}`, index: tab.index + 1 });
+    return { ok: true };
+  }
+  if (msg.type === "applied-tab") return markAppliedFromPanel(tab, msg.page && typeof msg.page === "object" ? cleanPage(msg.page) : null);
+  return { ok: false };
+}
+
+/** Lo que manda el panel sobre la página: sólo texto, con tope de tamaño. */
+function cleanPage(p) {
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  return { url: str(p.url, 2000), title: str(p.title, 300), company: str(p.company, 200), text: str(p.text, 20000) };
+}
+
 /* ---------- Puente con el sitio de Maru ---------- */
 
 /** Limpia lo que llega del sitio de Maru antes de guardarlo: sólo campos conocidos y con tope de tamaño. */
@@ -680,10 +887,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     fillActiveTab().then(sendResponse);
     return true;
   }
+  if (PANEL_MESSAGES.has(msg.type) && fromLauncher(sender)) {
+    panelMessage(msg, sender.tab).then(sendResponse, (err) => {
+      if (!(err instanceof UserError)) console.error(err);
+      sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
+    });
+    return true;
+  }
   if ((msg.type === "fill-tab" || msg.type === "contacts-tab") && fromLauncher(sender)) {
     const work =
       msg.type === "fill-tab"
-        ? fillActiveTab(sender.tab)
+        ? fillActiveTab(sender.tab, !!msg.panel)
         : (async () => {
             // El permiso para LinkedIn sólo se puede pedir con un clic en el popup.
             if (!(await chrome.permissions.contains({ origins: [LINKEDIN] }))) {
@@ -695,6 +909,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!(err instanceof UserError)) console.error(err);
       sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
     });
+    return true;
+  }
+  if (msg.type === "cv-for-tab" && sender.id === chrome.runtime.id && !sender.tab && typeof msg.tabId === "number") {
+    // El popup muestra el CV que se adjunta en la pestaña abierta (el a medida, si Maru lo armó para ese aviso).
+    chrome.tabs
+      .get(msg.tabId)
+      .then((tab) => panelContext(tab, null))
+      .then((ctx) => sendResponse(cvInfo(ctx)), () => sendResponse(null));
     return true;
   }
   if (msg.type === "contacts" && sender.id === chrome.runtime.id && !sender.tab) {
@@ -768,4 +990,6 @@ self.trackApplication = trackApplication;
 self.contactsPayload = contactsPayload;
 self.contactKey = contactKey;
 self.findContactSet = findContactSet;
+self.classifyFields = classifyFields;
+self.panelState = panelState;
 self.syncLauncher = syncLauncher;

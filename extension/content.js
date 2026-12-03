@@ -2,15 +2,18 @@
 // Lee los campos del formulario (scan) y los completa con las respuestas de Maru (apply).
 // No envía nada: el botón de enviar lo aprieta la persona.
 (() => {
-  const VERSION = "0.7.1";
+  const VERSION = "0.7.2";
   if (window.__maru?.version === VERSION) return;
 
   const ATTR = "data-maru-id";
   const MAX_FIELDS = 250;
   const MAX_OPTIONS = 400;
   const MAX_COMBOS = 60;
-  const GREEN = "#6f8466";
-  const AMBER = "#d9a441";
+  // Los colores del panel de Maru: verde lo completó, ámbar para revisar, rojo un obligatorio vacío.
+  const GREEN = "#00d795";
+  const AMBER = "#fda700";
+  const RED = "#c2253a";
+  const TAG = "data-maru-tag";
 
   const clean = (s) => (s || "").replace(/[\s​-‍⁠﻿]+/g, " ").trim();
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -236,6 +239,8 @@
   const registry = new Map();
   /** Ids de los campos obligatorios, para marcar los que queden vacíos. */
   const required = new Set();
+  /** La etiqueta de cada campo, para listar en el panel lo que hay que revisar. */
+  const labels = new Map();
 
   function register(els) {
     const id = `f${++seq}`;
@@ -257,21 +262,25 @@
     return field;
   }
 
-  async function scan() {
+  /** `light`: para la vista previa del panel, sin abrir las listas desplegables (sólo cuenta los campos). */
+  async function scan(light = false) {
     const { scrollX, scrollY } = window;
     try {
-      return await withoutSubmit(scanFields);
+      return await withoutSubmit(() => scanFields(light));
     } finally {
       window.scrollTo(scrollX, scrollY);
     }
   }
 
-  async function scanFields() {
+  async function scanFields(light) {
     pass++;
     seq = 0;
     registry.clear();
     required.clear();
+    labels.clear();
     document.querySelectorAll(`[${ATTR}]`).forEach((n) => n.removeAttribute(ATTR));
+    // Las etiquetas «Maru», «Revisá» y «Falta» de una pasada anterior no son parte de la pregunta.
+    document.querySelectorAll(`[${TAG}]`).forEach((n) => n.remove());
 
     const fields = [];
     const groups = new Map();
@@ -359,6 +368,12 @@
       } else if (f.combo) {
         // Las opciones aparecen recién al abrir la lista. Las que se cargan al tipear (ciudades) quedan para después.
         if (++combos > MAX_COMBOS) continue;
+        if (light) {
+          out.push(describe(f.el, { id: register([f.el]), ...f.base }));
+          const last = out[out.length - 1];
+          if (last.obligatorio) required.add(last.id);
+          continue;
+        }
         const options = await openCombo(f.el);
         await closeCombo(f.el);
         if (!options.length) continue;
@@ -370,6 +385,7 @@
       const last = out[out.length - 1];
       if (last.obligatorio) required.add(last.id);
     }
+    for (const f of out) labels.set(f.id, f.etiqueta);
 
     const top = window === window.top;
     return {
@@ -492,17 +508,69 @@
     return (el.labels && el.labels[0]) || el.parentElement;
   }
 
-  function mark(els, color, note) {
+  /** El texto de la pregunta, donde va la etiqueta «Maru», «Revisá» o «Falta». */
+  function questionLabel(els) {
+    const el = els[0];
+    if (els.length > 1) {
+      const fs = el.closest("fieldset");
+      const legend = fs && fs.querySelector("legend");
+      if (legend) return legend;
+      const group = el.closest("[role='radiogroup'], [role='group']");
+      const ids = group && group.getAttribute("aria-labelledby");
+      return (ids && document.getElementById(ids.split(/\s+/)[0])) || null;
+    }
+    const ids = el.getAttribute("aria-labelledby");
+    if (ids && document.getElementById(ids.split(/\s+/)[0])) return document.getElementById(ids.split(/\s+/)[0]);
+    const label = el.labels && el.labels[0];
+    if (label && !label.contains(el)) return label;
+    return null;
+  }
+
+  const TAGS = {
+    ok: ["Maru", "#136c39", "#e4f7d4"],
+    revisar: ["Revisá", "#7a5100", "#fceeba"],
+    falta: ["Falta", "#9b1c2e", "#ffe5e0"],
+  };
+
+  function tag(els, kind) {
+    const label = questionLabel(els);
+    if (!label) return;
+    const old = label.querySelector(`[${TAG}]`);
+    if (old) old.remove();
+    const [text, color, bg] = TAGS[kind];
+    const span = document.createElement("span");
+    span.setAttribute(TAG, kind);
+    span.textContent = text;
+    span.style.cssText = `display:inline-block;margin-left:8px;padding:2px 6px;border-radius:6px;font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif;vertical-align:middle;color:${color};background:${bg};text-transform:none;letter-spacing:0`;
+    label.appendChild(span);
+  }
+
+  function mark(els, color, note, kind) {
     const target = outlineTarget(els);
     if (!target) return;
     target.style.setProperty("outline", `2px solid ${color}`, "important");
     target.style.setProperty("outline-offset", "2px", "important");
     if (note) target.title = `Maru: ${note}`;
+    if (kind) tag(els, kind);
+  }
+
+  /** Lleva la vista al campo (desde la lista del panel) y le da foco, sin cambiar su valor. */
+  function focusField(id) {
+    const els = registry.get(id);
+    if (!els || !els[0].isConnected) return false;
+    const target = outlineTarget(els) || els[0];
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    try {
+      els[0].focus({ preventScroll: true });
+    } catch {
+      // un control que no admite foco
+    }
+    return true;
   }
 
   async function apply(answers, cv, forPass) {
     // Si el formulario se volvió a leer después de este pedido, los números de campo ya no son los mismos.
-    if (forPass !== undefined && forPass !== pass) return { completados: 0, revisar: 0, pendientes: 0 };
+    if (forPass !== undefined && forPass !== pass) return { completados: 0, revisar: 0, pendientes: 0, items: [] };
     const { scrollX, scrollY } = window;
     try {
       return await withoutSubmit(() => applyAnswers(answers, cv));
@@ -512,7 +580,7 @@
   }
 
   async function applyAnswers(answers, cv) {
-    const stats = { completados: 0, revisar: 0, pendientes: 0 };
+    const stats = { completados: 0, revisar: 0, pendientes: 0, items: [] };
     const done = new Set();
     for (const a of answers) {
       const els = registry.get(a.id);
@@ -528,15 +596,19 @@
       if (!ok) continue;
       done.add(a.id);
       stats.completados++;
-      if (a.revisar) stats.revisar++;
-      mark(els, a.revisar ? AMBER : GREEN, a.revisar ? a.nota || "revisá este campo" : "");
+      if (a.revisar) {
+        stats.revisar++;
+        stats.items.push({ id: a.id, kind: "revisar", label: cut(labels.get(a.id) || "Campo", 120), nota: cut(clean(a.nota || ""), 200) });
+      }
+      mark(els, a.revisar ? AMBER : GREEN, a.revisar ? a.nota || "revisá este campo" : "", a.revisar ? "revisar" : "ok");
     }
     // Obligatorios que quedaron vacíos: los marca para que la persona los complete.
     for (const id of required) {
       const els = registry.get(id);
       if (done.has(id) || !els[0].isConnected || !stillEmpty(els)) continue;
       stats.pendientes++;
-      mark(els, AMBER, "completalo vos");
+      stats.items.push({ id, kind: "falta", label: cut(labels.get(id) || "Campo obligatorio", 120) });
+      mark(els, RED, "completalo vos", "falta");
     }
     return stats;
   }
@@ -667,5 +739,5 @@
     return false;
   }
 
-  window.__maru = { version: VERSION, scan, apply, toast, watch, confirmationShown };
+  window.__maru = { version: VERSION, scan, apply, focusField, toast, watch, confirmationShown };
 })();
