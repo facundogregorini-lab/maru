@@ -127,7 +127,8 @@ export type RadarSettings = {
   frequencies: Record<Priority, Frequency>;
   timezone: string;
   digest: { enabled: boolean; day: number; time: string };
-  instantAlerts: { enabled: boolean; threshold: number };
+  /** `priorities`: de qué empresas avisa al instante (sin el campo, sólo P1, como antes). */
+  instantAlerts: { enabled: boolean; threshold: number; priorities?: Priority[] };
   channels: { inApp: boolean; email: boolean };
   weights: MatchWeights;
   /** Lo que la persona declara para la elegibilidad. Nunca se infiere nacionalidad ni permiso de trabajo. */

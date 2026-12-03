@@ -22,6 +22,13 @@ export const RADAR_ITEM: Item = {
   ),
 };
 
+/** Alertas de Match y del Radar juntas (pedido del dueño, 03/12/2026): va debajo de Match y Radar. */
+export const ALERTS_ITEM: Item = {
+  href: "/alertas",
+  label: "Alertas",
+  icon: <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />,
+};
+
 /** Íconos de la barra lateral. Orden pedido por el dueño (03/12/2026): Match, Radar, Búsquedas, Seguimiento y el resto. */
 const ITEMS: Item[] = [
   {
@@ -45,11 +52,10 @@ const ITEMS: Item[] = [
   { href: EXTENSION_STORE_URL, label: "Extensión", icon: <path d="M9 4h4v3a2 2 0 1 0 0 4v0h4v4h-3a2 2 0 1 0 0 4H9v-4a2 2 0 1 1 0-4V7H5V4h4" /> },
 ];
 
-/** Los ítems de la barra; con el flag apagado, exactamente los de siempre. */
+/** Los ítems de la barra; con el flag apagado, sin Radar. */
 export function navItems(radar: boolean): Item[] {
-  if (!radar) return ITEMS;
   const i = ITEMS.findIndex((it) => it.href === "/match");
-  return [...ITEMS.slice(0, i + 1), RADAR_ITEM, ...ITEMS.slice(i + 1)];
+  return [...ITEMS.slice(0, i + 1), ...(radar ? [RADAR_ITEM] : []), ALERTS_ITEM, ...ITEMS.slice(i + 1)];
 }
 
 /** Secciones que vuelven a lo último que se vio (pestaña del Radar, filtros de Búsquedas). */

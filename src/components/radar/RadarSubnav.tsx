@@ -25,7 +25,7 @@ export default function RadarSubnav() {
       .catch(() => {});
   }, [path]);
   return (
-    <nav aria-label="Secciones de Radar laboral" className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+    <nav aria-label="Secciones de Radar laboral" className="-mx-3 flex flex-wrap items-center gap-2 overflow-x-auto px-3 sm:mx-0 sm:px-0">
       <ul className="flex w-max gap-1 rounded-full bg-white p-1 ring-1 ring-black/[0.06]">
         {RADAR_TABS.map((t) => {
           const on = path.startsWith(t.href);
@@ -48,6 +48,9 @@ export default function RadarSubnav() {
           );
         })}
       </ul>
+      <Link href="/alertas" className="flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-banner px-4 text-sm font-semibold ring-1 ring-neon-deep outline-none focus-visible:ring-2 focus-visible:ring-ink">
+        🔔 Alertas{unread > 0 ? ` · ${unread} sin leer` : ""}
+      </Link>
     </nav>
   );
 }

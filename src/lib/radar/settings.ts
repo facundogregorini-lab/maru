@@ -63,7 +63,7 @@ export const settingsInput = z
       day: z.number().int().min(0).max(6),
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "La hora tiene que ser HH:MM."),
     }),
-    instantAlerts: z.object({ enabled: z.boolean(), threshold: z.number().int().min(50).max(100) }),
+    instantAlerts: z.object({ enabled: z.boolean(), threshold: z.number().int().min(50).max(100), priorities: z.array(z.enum(["P1", "P2", "P3"])).max(3).optional() }),
     channels: z.object({ inApp: z.literal(true), email: z.boolean() }),
     weights: z.object({ experiencia: pct, seniority: pct, ubicacion: pct, compensacion: pct, interes: pct }),
     eligibility: z

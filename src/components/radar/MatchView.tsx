@@ -4,19 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import ScoreRing from "@/components/ScoreRing";
-import { handoffToPostulacion, loadMatch, matchForHandoff, refinedRecently, searchHash } from "@/lib/match/clientStore";
-import type { RankOutput, RankedItem } from "@/lib/match/ranking";
-import { readLast, writeLast } from "@/lib/lastView";
+import { handoffToPostulacion, matchForHandoff } from "@/lib/match/clientStore";
+import type { RankedItem } from "@/lib/match/ranking";
 import { trackRadar } from "@/lib/radar/analytics";
 import { MATCH_DEFAULT_PRIORITY, followedKeys, isFollowed, radarScore } from "@/lib/radar/fromMatch";
 import { DEFAULT_WEIGHTS } from "@/lib/radar/settings";
 import type { TargetView } from "@/lib/radar/types";
 import { upsertTracked } from "@/lib/tracker";
-import { post } from "../ui";
 import { radarApi, radarCached } from "./api";
+import { useMatchRanking } from "./useMatchRanking";
 import { EmptyState, Monogram, Notice, PriorityPill, Skeleton, btnDark, btnGhost, btnNeon, card } from "./ui";
-
-const LIMIT = 120;
 
 type Row = { item: RankedItem; score: number };
 
@@ -27,8 +24,7 @@ type Row = { item: RankedItem; score: number };
  */
 export default function MatchView() {
   const router = useRouter();
-  const [state] = useState(() => (typeof window === "undefined" ? null : loadMatch()));
-  const [ranked, setRanked] = useState<RankedItem[] | null>(null);
+  const { state, ranked, error: rankError } = useMatchRanking();
   const [targets, setTargets] = useState<TargetView[] | null>(null);
   const [interest, setInterest] = useState(DEFAULT_WEIGHTS.interes);
   const [error, setError] = useState("");
@@ -37,15 +33,6 @@ export default function MatchView() {
 
   useEffect(() => {
     if (!state?.profile || !state.prefs) return;
-    const body = { profile: state.profile, prefs: state.prefs, interactions: state.interactions, filters: {}, external: state.external, limit: LIMIT };
-    const refined = refinedRecently(searchHash(JSON.stringify({ profile: state.profile, prefs: state.prefs })));
-    // Con los mismos criterios que la última vez, queda lo que se vio (lastView.ts).
-    const key = JSON.stringify({ body, refined });
-    const last = readLast<RankedItem[]>("match:radar", key, 6 * 60 * 60_000);
-    const ranking = last ? Promise.resolve(last) : post<RankOutput>("/api/match/ranking", refined ? body : { ...body, ia: false }).then((r) => (writeLast("match:radar", key, r.eligible), r.eligible));
-    ranking
-      .then((r) => setRanked(r))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No pudimos traer las búsquedas de Match."));
     radarCached<{ items: TargetView[] }>("/api/radar/empresas")
       .then((r) => setTargets(r.items))
       .catch(() => setTargets([]));
@@ -122,8 +109,8 @@ export default function MatchView() {
         )}
       </section>
 
-      {error && <Notice tone="error">{error}</Notice>}
-      {!rows && !error && <Skeleton rows={5} />}
+      {(error || rankError) && <Notice tone="error">{error || rankError}</Notice>}
+      {!rows && !error && !rankError && <Skeleton rows={5} />}
       {rows && rows.length === 0 && (
         <EmptyState title="Todo lo mejor de Match ya está en tus empresas" actions={<Link href="/radar/oportunidades" className={btnDark}>Ver Oportunidades</Link>}>
           Las búsquedas de las empresas que seguís están en Oportunidades.
