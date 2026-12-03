@@ -1,6 +1,6 @@
 # Radar laboral — rollout y rollback
 
-**Estado al 28/11/2026: prendido en Production sólo para la cuenta del dueño** (`RADAR_ENABLED=true` y `RADAR_ALLOWLIST` con su email; pasos 1 y 2 del rollout hechos, salvo la clave de GitHub). Para cualquier otra visita, `/radar/*` y `/api/radar/*` siguen dando 404 y la navegación no cambia. El cron diario ya corre para las empresas que siga esa cuenta.
+**Estado al 03/12/2026: abierto a todas las cuentas en Production** (paso 5). `RADAR_ENABLED=true` sigue cargada; la allowlist quedó renombrada a `RADAR_ALLOWLIST_PAUSADA` (con el email del dueño), así que no se lee. Para volver a limitarlo a esa cuenta, renombrarla a `RADAR_ALLOWLIST` y redeployar.
 
 ## Qué funciona con fuente real y qué sigue en fixture
 
