@@ -1,0 +1,38 @@
+import { withAccountModel } from "@/lib/billing/http";
+import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
+import { FICHAS_EDITORIAL_PATHS, FichasRequestSchema, FichasSchema, fichasBlocks, finalizeFichas } from "@/lib/contactos2";
+import { CONTACTOS_PROMPT_VERSION, CONTACTOS_V2_FICHAS_SYSTEM } from "@/lib/contactos-prompts";
+import { extensionOutdated } from "@/lib/extensionVersion";
+
+// Hasta 13 fichas con nota y mensaje: con el modelo de las cuentas con plan puede pasar del minuto.
+export const maxDuration = 300;
+
+/**
+ * Paso 3 de «Contactos de la vacante» v2: con las tarjetas, los perfiles y los posts que la extensión leyó en LinkedIn,
+ * arma el contexto de la búsqueda y una ficha por persona (rol, confianza, señales, trayectoria, vínculo con el CV,
+ * nota y mensaje). La persona revisa y envía cada invitación. El cupo se cuenta en el paso 1.
+ */
+export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
+
+async function handlePost(req: Request) {
+  try {
+    if (extensionOutdated(req.headers.get("X-Maru-Version"))) {
+      throw new UserFacingError("Actualizá la extensión de Maru para buscar contactos.", "EXTENSION_OUTDATED", 426);
+    }
+    const parsed = FichasRequestSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) throw new UserFacingError("No pudimos leer los resultados de LinkedIn. Probá de nuevo.", "BAD_REQUEST");
+    const body = parsed.data;
+    const fichas = await askStructured({
+      system: CONTACTOS_V2_FICHAS_SYSTEM,
+      content: fichasBlocks(body),
+      schema: FichasSchema,
+      effort: "medium",
+      maxTokens: 16000,
+      // Sólo la prosa: nombres, cargos, urls, señales y contactos en común se copian de LinkedIn.
+      editorialPaths: FICHAS_EDITORIAL_PATHS,
+    });
+    return Response.json({ ...finalizeFichas(fichas, body), promptVersion: CONTACTOS_PROMPT_VERSION });
+  } catch (err) {
+    return errorResponse(err);
+  }
+}

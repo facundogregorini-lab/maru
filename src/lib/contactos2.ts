@@ -1,0 +1,489 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { NOTE_MAX, fitNote, linkedinSearchUrl, profileUrl } from "./contactos";
+import { ProfileSchema } from "./schemas";
+
+/**
+ * «Contactos de la vacante», versión 2 (extensión 0.6.0). La extensión busca en el LinkedIn de la persona (su sesión,
+ * su navegador) y este módulo arma lo que pasa en el servidor:
+ * 1. `buildSearchesV2`: las búsquedas a partir de la vacante leída por la IA (1.er grado, liderazgo, equipo, recruiting
+ *    según el nivel y posts).
+ * 2. `preseleccionar`: sin IA, descarta a quien no trabaja hoy en la empresa y a RR. HH. que no recluta, puntúa y
+ *    elige qué perfiles abrir (como mucho `MAX_PROFILES`).
+ * 3. `finalizeFichas`: valida lo que devuelve la IA: sólo personas vistas, 1.er grado arriba, sin «líder» sin señales,
+ *    notas dentro del límite, 5 recomendados y hasta 8 alternativos.
+ * Nunca se envía nada a LinkedIn desde el servidor. Las rutas de la 0.5.x (`contactos.ts`) siguen como estaban.
+ */
+
+type Block = Anthropic.Beta.BetaContentBlockParam;
+
+export const BUSQUEDAS = ["primer_grado", "liderazgo", "equipo", "recruiting", "recruiting_liderazgo"] as const;
+export type Busqueda = (typeof BUSQUEDAS)[number];
+export const ROLES = ["puede_referirte", "lider_area", "jefe_directo", "equipo", "recruiting", "recruiting_liderazgo"] as const;
+export type Rol = (typeof ROLES)[number];
+export const NIVELES = ["ic", "manager", "head_director", "vp_c"] as const;
+
+export const MAX_RECOMENDADOS = 5;
+export const MAX_ALTERNATIVOS = 8;
+/** Perfiles que la extensión abre para leerlos completos: cada uno es una navegación más en LinkedIn. */
+export const MAX_PROFILES = 10;
+export const MAX_TARJETAS = 50;
+const MAX_PAGE_TEXT = 12000;
+
+/* ---------- 1. Vacante y búsquedas ---------- */
+
+export const VacanteSchema = z.object({
+  empresa: z.string().describe("Empresa que contrata, como se la conoce (sin S.A., Inc., PBC…). '' si no se puede saber."),
+  puesto: z.string().describe("Título exacto del puesto, tal como figura"),
+  nivel: z.enum(NIVELES),
+  area: z.string().describe("Área, en dos o tres palabras"),
+  equipo: z.string().describe("Equipo concreto si el texto lo nombra; '' si no"),
+  sedes: z.array(z.string()).describe("Ciudades o países donde se puede trabajar, tal como figuran"),
+  coordina_con: z.array(z.string()).describe("Áreas o roles con los que va a trabajar según el texto"),
+  partners: z.array(z.string()).describe("Empresas, productos o plataformas clave que nombra"),
+  fecha_publicacion: z.string().describe("Lo que dice la página sobre cuándo se publicó; '' si no lo dice"),
+  idioma: z.enum(["en", "es", "pt"]).describe("Idioma para escribirles a las personas de la empresa"),
+  keywords: z.object({
+    liderazgo: z.string().describe("Cargos senior del área unidos con OR, sin la empresa"),
+    equipo: z.string().describe("Palabras del área y del equipo unidas con OR, sin la empresa"),
+    recruiting: z.string().describe("Tipos de recruiter del área unidos con OR, sin la empresa"),
+  }),
+});
+export type Vacante = z.infer<typeof VacanteSchema>;
+
+export const PlanV2RequestSchema = z.object({
+  page: z.object({ url: z.string().max(2000), title: z.string().max(500), text: z.string().max(20000) }),
+  postulacion: z.object({ empresa: z.string().max(200), puesto: z.string().max(300) }).optional(),
+});
+export type PlanV2Request = z.infer<typeof PlanV2RequestSchema>;
+
+const attr = (s: string) => s.replace(/"/g, "'");
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+export function planV2Blocks(body: PlanV2Request): Block[] {
+  return [
+    {
+      type: "text",
+      text: [
+        ...(body.postulacion ? [`<postulacion_en_maru empresa="${attr(body.postulacion.empresa)}" puesto="${attr(body.postulacion.puesto)}" />`] : []),
+        `<pagina url="${attr(body.page.url)}" titulo="${attr(body.page.title)}">\n${body.page.text.slice(0, MAX_PAGE_TEXT)}\n</pagina>`,
+        "Leé la vacante y armá las búsquedas.",
+      ].join("\n\n"),
+    },
+  ];
+}
+
+/** Lo que la extensión reemplaza por el id de la empresa en LinkedIn. Igual que en contactos.ts. */
+export const COMPANY_ID_TOKEN = "EMPRESA_ID";
+
+/** Recruiting para puestos de Head, Director, VP o C-level: además del del área, el de liderazgo. */
+export const EXECUTIVE_RECRUITING = '"executive recruiting" OR "leadership recruiting" OR "executive search" OR "head of GTM recruitment" OR "executive recruiter"';
+
+function peopleSearch({ keywords, companyId, network }: { keywords?: string; companyId?: string; network?: string }): string {
+  const q = new URLSearchParams();
+  if (companyId) q.set("currentCompany", JSON.stringify([companyId]));
+  if (network) q.set("network", JSON.stringify([network]));
+  if (keywords) q.set("keywords", keywords);
+  q.set("origin", "FACETED_SEARCH");
+  return `https://www.linkedin.com/search/results/people/?${q.toString().replace(/\+/g, "%20")}`;
+}
+
+/** Búsqueda de posts del último mes, de los más nuevos a los más viejos. */
+export function linkedinPostsSearchUrl(keywords: string): string {
+  const q = new URLSearchParams({ keywords, datePosted: '"past-month"', sortBy: '"date_posted"', origin: "FACETED_SEARCH" });
+  return `https://www.linkedin.com/search/results/content/?${q.toString().replace(/\+/g, "%20")}`;
+}
+
+export type SearchV2 = {
+  tipo: Busqueda;
+  keywords: string;
+  /** Sin el id de la empresa: por palabras, con la empresa entre comillas (trae ex empleados; sólo si falta el id). */
+  url: string;
+  /** Filtrada por empresa actual, con COMPANY_ID_TOKEN en lugar del id. */
+  urlEmpresa: string;
+};
+
+export type PostsSearch = { keywords: string; url: string };
+
+const senior = (nivel: Vacante["nivel"]) => nivel === "head_director" || nivel === "vp_c";
+
+/**
+ * Las búsquedas de personas, en el orden en que conviene hacerlas: 1.er grado en la empresa (sin palabras), liderazgo,
+ * equipo, recruiting del área y, para puestos senior, recruiting de liderazgo. Más dos búsquedas de posts.
+ */
+export function buildSearchesV2(v: Vacante): { busquedas: SearchV2[]; posts: PostsSearch[] } {
+  const empresa = oneLine(v.empresa).replace(/"/g, "");
+  if (!empresa) return { busquedas: [], posts: [] };
+  const busquedas: SearchV2[] = [
+    { tipo: "primer_grado", keywords: "", url: peopleSearch({ keywords: `"${empresa}"`, network: "F" }), urlEmpresa: peopleSearch({ companyId: COMPANY_ID_TOKEN, network: "F" }) },
+  ];
+  const add = (tipo: Busqueda, raw: string) => {
+    const keywords = oneLine(raw).slice(0, 200);
+    if (!keywords) return;
+    busquedas.push({ tipo, keywords, url: linkedinSearchUrl(`"${empresa}" ${keywords}`), urlEmpresa: peopleSearch({ keywords, companyId: COMPANY_ID_TOKEN }) });
+  };
+  add("liderazgo", v.keywords.liderazgo);
+  add("equipo", v.keywords.equipo);
+  add("recruiting", v.keywords.recruiting || '"talent acquisition" OR recruiter');
+  if (senior(v.nivel)) add("recruiting_liderazgo", EXECUTIVE_RECRUITING);
+  const puesto = oneLine(v.puesto).replace(/"/g, "").slice(0, 120);
+  const posts = puesto
+    ? [`${empresa} hiring "${puesto}"`, `"${puesto}" ${empresa}`].map((keywords) => ({ keywords, url: linkedinPostsSearchUrl(keywords) }))
+    : [];
+  return { busquedas, posts };
+}
+
+/* ---------- 2. Preselección (sin IA) ---------- */
+
+export const CardV2Schema = z.object({
+  url: z.string().max(300),
+  texto: z.string().max(800),
+  busqueda: z.enum(BUSQUEDAS),
+  /** Salió de la búsqueda filtrada por «Empresa actual». */
+  empresaActual: z.boolean().optional(),
+});
+export type CardV2 = z.infer<typeof CardV2Schema>;
+
+export const PreseleccionRequestSchema = z.object({
+  vacante: VacanteSchema,
+  tarjetas: z.array(CardV2Schema).max(MAX_TARJETAS),
+});
+
+/** Nombre de empresa comparable: igual que `companyKey` de extension/linkedin.js. */
+export function companyKey(name: string): string {
+  let key = oneLine(name)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\.(com|io|ai|co|app|net|org|dev|tech|la|ar|mx|br|cl|uy|es)(\.[a-z]{2})?$/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const SUFFIX = / (inc|llc|ltd|limited|corp|corporation|gmbh|plc|pbc|sa|s a|sas|s a s|srl|s r l|sau|s a u|sl|s l)$/;
+  while (SUFFIX.test(key)) key = key.replace(SUFFIX, "");
+  return key;
+}
+
+const norm = (s: string) => ` ${companyKey(s)} `;
+const mentions = (text: string, empresa: string) => !!companyKey(empresa) && norm(text).includes(norm(empresa));
+
+export type Grado = "1" | "2" | "3" | "fuera";
+
+/** Grado de conexión según el texto de la tarjeta («1.er», «2.º», «3.er+», «1st», «2nd»…). */
+export function gradoOf(texto: string): Grado {
+  const m = texto.match(/(?:^|[·\s])(1|2|3)(?:\.?(?:er|st|nd|rd)\b|\.?[º°])/i);
+  return m ? (m[1] as Grado) : "fuera";
+}
+
+/** Segmentos de la tarjeta («nombre · grado · titular · ubicación · …»). */
+const segments = (texto: string) => texto.split(/\s+·\s+/).map(oneLine).filter(Boolean);
+
+/** RR. HH. que no recluta: no sirve como contacto para una vacante. */
+const HR_NO_RECRUIT = /people systems|\bhris\b|people ops|people operations|\bhrbp\b|hr business partner|people (business )?partner|business partner,? (hr|people)|payroll|n[oó]mina|benefits|beneficios|total rewards|compensation|compensaciones|employee experience|people analytics|\bworkplace\b/i;
+const RECRUIT = /recruit|reclut|talent acquisition|adquisici[oó]n de talento|talent partner|\btalent\b|sourc|headhunt|executive search|selecci[oó]n/i;
+/**
+ * Afiliación explícita en el titular: «Partner at Menlo Ventures», «Recruiting @ OpenAI». Sólo «at» y «@»: «en» es
+ * ambiguo («Especialista en Growth»).
+ */
+const AFFILIATION = /(?:\bat\s+|@\s*)([A-Z0-9][^·|,;()]{1,60})/g;
+/** Inversores y socios que LinkedIn cuela en el filtro de empresa actual. */
+const INVESTOR = /\b(investor|inversor|investing|venture|ventures|capital|vc|board member|advisor|asesor)\b|\bpartner at\b/i;
+
+export type Validacion = { ok: true; segura: boolean } | { ok: false; motivo: string };
+
+/**
+ * ¿Trabaja hoy en la empresa? Sí si la línea «Actual:» o el titular la nombran. Con el filtro de empresa actual y sin
+ * otra empresa en el titular, se acepta como probable (el perfil lo confirma). Se descartan los ex empleados y los
+ * inversores o socios que LinkedIn cuela en el filtro («Partner at Menlo Ventures»).
+ */
+export function validarEmpresa(card: CardV2, empresa: string): Validacion {
+  const segs = segments(card.texto);
+  const actual = segs.filter((s) => /^(actual|current|presente)\s*:/i.test(s));
+  const anterior = segs.filter((s) => /^(anterior|past|previous)\s*:/i.test(s));
+  const resto = segs.filter((s) => !actual.includes(s) && !anterior.includes(s)).join(" · ");
+  if (actual.some((s) => mentions(s, empresa))) return { ok: true, segura: true };
+  const key = companyKey(empresa);
+  // «ex-Anthropic», «Former Anthropic», «previously at Anthropic»; «ex-Google» en un titular de Anthropic no cuenta.
+  if (key && !actual.length && new RegExp(` (ex|former|formerly|anteriormente|previously)( at| en)? ${key} `).test(norm(resto))) {
+    return { ok: false, motivo: "trabajó antes en la empresa" };
+  }
+  if (anterior.some((s) => mentions(s, empresa)) && !mentions(resto, empresa)) return { ok: false, motivo: "trabajó antes en la empresa" };
+  const otras = otherAffiliation(resto, empresa);
+  if (mentions(resto, empresa)) {
+    // «Partner at Menlo Ventures · Investor in Anthropic»: nombra la empresa, pero trabaja en otra.
+    if (otras.length && INVESTOR.test(resto)) return { ok: false, motivo: `inversor o socio (${otras[0]})` };
+    return { ok: true, segura: true };
+  }
+  if (otras.length) return { ok: false, motivo: INVESTOR.test(resto) ? `inversor o socio (${otras[0]})` : `trabaja en ${otras[0]}` };
+  if (card.empresaActual) return { ok: true, segura: false };
+  return { ok: false, motivo: "no se ve que trabaje hoy en la empresa" };
+}
+
+function otherAffiliation(text: string, empresa: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(AFFILIATION)) {
+    const name = oneLine(m[1]).replace(/[.\s]+$/, "");
+    if (name && !mentions(name, empresa) && !mentions(empresa, name)) out.push(name);
+  }
+  return out;
+}
+
+const SENIORITY: [RegExp, number][] = [
+  [/\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp)\b/i, 40],
+  [/\b(head|director|directora|global lead|general manager|gerente general)\b/i, 30],
+  [/\binterim\b/i, 5],
+  [/\b(lead|leader|manager|gerente|jef[ea]|principal)\b/i, 15],
+  [/\bsenior|sr\.?\b/i, 5],
+];
+
+/** Palabras de 4 letras o más del área, el equipo y los partners (para puntuar coincidencias). */
+function areaWords(v: Vacante): string[] {
+  const stop = new Set(["team", "equipo", "the", "and", "para", "with", "area", "área"]);
+  return [...new Set(`${v.area} ${v.equipo}`.toLowerCase().split(/[^a-záéíóúñü]+/).filter((w) => w.length >= 4 && !stop.has(w)))];
+}
+
+/** Puntaje para ordenar dentro de cada búsqueda: grado, seniority, área, sede y, en recruiting, el tipo. */
+export function scoreCard(card: CardV2, v: Vacante): number {
+  const t = card.texto;
+  let score = 0;
+  const grado = gradoOf(t);
+  if (grado === "1") score += 100;
+  if (grado === "2") score += 8;
+  if (card.busqueda === "liderazgo" || card.busqueda === "equipo") for (const [re, pts] of SENIORITY) if (re.test(t)) score += pts;
+  const words = areaWords(v);
+  const low = t.toLowerCase();
+  score += Math.min(3, words.filter((w) => low.includes(w)).length) * 10;
+  if (v.sedes.some((s) => s.split(/[,/]/).some((part) => part.trim().length >= 3 && low.includes(part.trim().toLowerCase())))) score += 10;
+  if (card.busqueda === "recruiting" || card.busqueda === "recruiting_liderazgo") {
+    if (/\b(gtm|go-to-market|marketing|business|sales|growth)\b/i.test(t)) score += 15;
+    if (senior(v.nivel) && /executive|leadership|head of .*recruit/i.test(t)) score += 20;
+  }
+  if (/contactos? en com[uú]n|mutual connection/i.test(t)) score += 5;
+  if (!validarEmpresaSegura(card, v.empresa)) score -= 5;
+  return score;
+}
+
+const validarEmpresaSegura = (card: CardV2, empresa: string) => {
+  const r = validarEmpresa(card, empresa);
+  return r.ok && r.segura;
+};
+
+export type Preseleccion = {
+  /** Tarjetas válidas, ordenadas por búsqueda y puntaje, con su grado. */
+  validas: (CardV2 & { grado: Grado; score: number; soloRrhh?: boolean })[];
+  /** Perfiles para abrir y leer completos, en orden. */
+  abrir: string[];
+  descartadas: { url: string; motivo: string }[];
+};
+
+/**
+ * Sin IA: deja sólo a quienes trabajan hoy en la empresa, saca a RR. HH. que no recluta (salvo que no haya ningún
+ * recruiter: entonces queda una persona, marcada) y elige qué perfiles abrir: los de 1.er grado (hasta 3), 3 de
+ * liderazgo, 2 del equipo y 3 de recruiting (en puestos senior, al menos uno de recruiting de liderazgo).
+ */
+export function preseleccionar(v: Vacante, tarjetas: CardV2[]): Preseleccion {
+  const seen = new Set<string>();
+  const descartadas: Preseleccion["descartadas"] = [];
+  const validas: Preseleccion["validas"] = [];
+  const hr: Preseleccion["validas"] = [];
+  for (const raw of tarjetas) {
+    const url = profileUrl(raw.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const card = { ...raw, url, texto: oneLine(raw.texto) };
+    const check = validarEmpresa(card, v.empresa);
+    if (!check.ok) {
+      descartadas.push({ url, motivo: check.motivo });
+      continue;
+    }
+    const item = { ...card, grado: gradoOf(card.texto), score: scoreCard(card, v) };
+    if (HR_NO_RECRUIT.test(card.texto) && !RECRUIT.test(card.texto)) {
+      hr.push(item);
+      continue;
+    }
+    validas.push(item);
+  }
+  const hayRecruiters = validas.some((c) => c.busqueda === "recruiting" || c.busqueda === "recruiting_liderazgo");
+  hr.sort((a, b) => b.score - a.score);
+  hr.forEach((c, i) => {
+    if (!hayRecruiters && i === 0) validas.push({ ...c, soloRrhh: true });
+    else descartadas.push({ url: c.url, motivo: "RR. HH. que no recluta" });
+  });
+  validas.sort((a, b) => BUSQUEDAS.indexOf(a.busqueda) - BUSQUEDAS.indexOf(b.busqueda) || b.score - a.score);
+
+  const abrir: string[] = [];
+  const take = (list: Preseleccion["validas"], n: number) => {
+    for (const c of list) {
+      if (n <= 0 || abrir.length >= MAX_PROFILES) break;
+      if (abrir.includes(c.url)) continue;
+      abrir.push(c.url);
+      n--;
+    }
+  };
+  const by = (...tipos: Busqueda[]) => validas.filter((c) => tipos.includes(c.busqueda)).sort((a, b) => b.score - a.score);
+  take(validas.filter((c) => c.grado === "1").sort((a, b) => b.score - a.score), 3);
+  take(by("liderazgo"), 3);
+  take(by("equipo"), 2);
+  if (senior(v.nivel)) take(by("recruiting_liderazgo"), 1);
+  take(by("recruiting", "recruiting_liderazgo"), senior(v.nivel) ? 2 : 3);
+  take([...validas].sort((a, b) => b.score - a.score), MAX_PROFILES);
+  return { validas, abrir, descartadas };
+}
+
+/* ---------- 3. Fichas (IA) ---------- */
+
+export const PerfilLeidoSchema = z.object({ url: z.string().max(300), texto: z.string().max(6000) });
+export const PostLeidoSchema = z.object({ autor: z.string().max(200), autorUrl: z.string().max(300).optional(), texto: z.string().max(1200), antiguedad: z.string().max(60) });
+
+export const FichasRequestSchema = z.object({
+  vacante: VacanteSchema,
+  textoVacante: z.string().max(MAX_PAGE_TEXT),
+  /** Si el perfil guardado es de un formato viejo, se sigue sin él. */
+  profile: ProfileSchema.optional().catch(undefined),
+  tarjetas: z.array(CardV2Schema.extend({ soloRrhh: z.boolean().optional() })).min(1).max(MAX_TARJETAS),
+  perfiles: z.array(PerfilLeidoSchema).max(MAX_PROFILES + 2).default([]),
+  posts: z.array(PostLeidoSchema).max(20).default([]),
+});
+export type FichasRequest = z.infer<typeof FichasRequestSchema>;
+
+export const FichasSchema = z.object({
+  contexto: z.object({
+    antiguedad: z.string().describe("Cuándo se publicó y qué tan disputada parece; si no hay datos, decirlo"),
+    posts: z.string().describe("Posts relevantes del equipo o de los líderes y su postura sobre cómo contactarlos; si no hay, decirlo"),
+    caminos: z.string().describe("Caminos para que la presenten: 1.er grado y contactos en común clave, con nombre"),
+    orden_notas: z.string().describe("En qué orden usar las 5 notas del mes y a quién mandarle invitación sin nota"),
+  }),
+  contactos: z
+    .array(
+      z.object({
+        url: z.string().describe("La url de la tarjeta, tal cual"),
+        nombre: z.string(),
+        cargo: z.string().describe("Cargo actual, copiado"),
+        sede: z.string().describe("Ubicación que figura; '' si no figura"),
+        grado: z.enum(["1", "2", "3", "fuera"]),
+        rol: z.enum(ROLES),
+        confianza: z.enum(["alta", "media", "baja"]),
+        senales: z.array(z.string()).describe("1 a 4 señales concretas y verificables"),
+        trayectoria: z.string().describe("1 o 2 líneas: de dónde viene y qué hace hoy"),
+        vinculo: z.string().describe("Lo que tiene en común con quien aplicó, o exactamente 'Sin vínculo directo'"),
+        contactos_en_comun: z.array(z.string()).describe("Nombres copiados del texto; [] si no figuran"),
+        solo_via_oficial: z.boolean(),
+        angulo: z.string().describe("Desde dónde escribirle, en una línea"),
+        nota: z.string().describe("Nota de invitación: 200 caracteres como máximo, apuntando a 170-190"),
+        mensaje: z.string().describe("Mensaje para cuando acepte: entre 400 y 700 caracteres"),
+        recomendado: z.boolean(),
+      }),
+    )
+    .describe("Hasta 13 personas: 5 recomendadas y hasta 8 alternativas, de la más a la menos importante"),
+});
+export type Fichas = z.infer<typeof FichasSchema>;
+export type Ficha = Fichas["contactos"][number];
+
+/** Lo justo del CV para encontrar vínculos y escribir: sin email ni teléfono. */
+function profileForFichas(profile: FichasRequest["profile"]): string {
+  if (!profile) return "(la persona no cargó su CV)";
+  return JSON.stringify({
+    nombre: profile.nombre,
+    titulo: profile.titulo,
+    ubicacion: profile.ubicacion,
+    resumen: profile.resumen.slice(0, 1500),
+    aptitudes: profile.aptitudes.slice(0, 30),
+    experiencia: profile.experiencia.slice(0, 6).map((e) => ({ empresa: e.empresa, cargo: e.cargo, inicio: e.inicio, fin: e.fin, ubicacion: e.ubicacion, logros: e.logros.slice(0, 4) })),
+    educacion: profile.educacion,
+    idiomas: profile.idiomas,
+  });
+}
+
+export function fichasBlocks(body: FichasRequest): Block[] {
+  const v = body.vacante;
+  const cards = body.tarjetas
+    .map((c) => `<tarjeta url="${attr(profileUrl(c.url) || c.url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}"${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}>${oneLine(c.texto)}</tarjeta>`)
+    .join("\n");
+  const perfiles = body.perfiles.map((p) => `<perfil url="${attr(profileUrl(p.url) || p.url)}">\n${p.texto.trim()}\n</perfil>`).join("\n");
+  const posts = body.posts.map((p) => `<post autor="${attr(p.autor)}" antiguedad="${attr(p.antiguedad)}">${oneLine(p.texto)}</post>`).join("\n");
+  return [
+    {
+      type: "text",
+      text: [
+        `<perfil_de_la_persona>\n${profileForFichas(body.profile)}\n</perfil_de_la_persona>`,
+        `<vacante empresa="${attr(v.empresa)}" puesto="${attr(v.puesto)}" nivel="${v.nivel}" area="${attr(v.area)}" equipo="${attr(v.equipo)}" sedes="${attr(v.sedes.join("; "))}" coordina_con="${attr(v.coordina_con.join("; "))}" partners="${attr(v.partners.join("; "))}" publicada="${attr(v.fecha_publicacion)}" idioma="${v.idioma}">\n${body.textoVacante.slice(0, MAX_PAGE_TEXT)}\n</vacante>`,
+        `<tarjetas>\n${cards}\n</tarjetas>`,
+        `<perfiles>\n${perfiles || "(no se abrieron perfiles)"}\n</perfiles>`,
+        `<posts>\n${posts || "(no se encontraron posts)"}\n</posts>`,
+        "Elegí a quiénes contactar, armá las fichas, el contexto y las notas.",
+      ].join("\n\n"),
+    },
+  ];
+}
+
+export const FICHAS_EDITORIAL_PATHS = [
+  "contexto.antiguedad",
+  "contexto.posts",
+  "contexto.caminos",
+  "contexto.orden_notas",
+  "contactos.*.trayectoria",
+  "contactos.*.vinculo",
+  "contactos.*.angulo",
+  "contactos.*.nota",
+  "contactos.*.mensaje",
+];
+
+const LEADER_ROLES: Rol[] = ["lider_area", "jefe_directo"];
+const SIN_VINCULO = "Sin vínculo directo";
+
+export type FichaFinal = Omit<Ficha, "recomendado"> & { recomendado: boolean };
+
+/**
+ * Valida las fichas contra lo que se vio en LinkedIn:
+ * - sólo personas de las tarjetas, una vez cada una; el grado sale de la tarjeta, no de la IA;
+ * - 1.er grado: rol «Puede referirte» y arriba de todo; nadie más lleva ese rol;
+ * - «Líder del área» o «Probable jefe directo» sin señales pasa a «Equipo» con confianza baja;
+ * - RR. HH. que no recluta queda afuera salvo la tarjeta marcada `soloRrhh`;
+ * - contactos en común: sólo nombres que figuran en el texto visto;
+ * - nota dentro del límite; 5 recomendados y hasta 8 alternativos.
+ */
+export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjetas" | "perfiles">): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
+  const cards = new Map(body.tarjetas.map((t) => [profileUrl(t.url), t] as const).filter(([u]) => !!u));
+  const perfiles = new Map(body.perfiles.map((p) => [profileUrl(p.url), p.texto] as const));
+  const seen = new Set<string>();
+  const out: FichaFinal[] = [];
+  for (const f of fichas.contactos) {
+    const url = profileUrl(f.url);
+    const card = cards.get(url);
+    if (!url || !card || seen.has(url)) continue;
+    if (HR_NO_RECRUIT.test(`${card.texto} ${f.cargo}`) && !RECRUIT.test(`${card.texto} ${f.cargo}`) && !card.soloRrhh) continue;
+    seen.add(url);
+    const grado = gradoOf(card.texto);
+    const visto = `${card.texto} ${perfiles.get(url) || ""}`.toLowerCase();
+    const senales = f.senales.map(oneLine).filter(Boolean).slice(0, 4);
+    let rol = f.rol;
+    let confianza = f.confianza;
+    if (grado === "1") rol = "puede_referirte";
+    else if (rol === "puede_referirte") rol = card.busqueda === "recruiting_liderazgo" ? "recruiting_liderazgo" : card.busqueda === "recruiting" ? "recruiting" : "equipo";
+    if (LEADER_ROLES.includes(rol) && !senales.length) {
+      rol = "equipo";
+      confianza = "baja";
+    }
+    out.push({
+      ...f,
+      url,
+      grado,
+      rol,
+      confianza,
+      senales,
+      nombre: oneLine(f.nombre),
+      cargo: oneLine(f.cargo),
+      sede: oneLine(f.sede),
+      trayectoria: oneLine(f.trayectoria),
+      vinculo: oneLine(f.vinculo) || SIN_VINCULO,
+      contactos_en_comun: f.contactos_en_comun.map(oneLine).filter((n) => n.length >= 3 && visto.includes(n.toLowerCase())),
+      angulo: oneLine(f.angulo),
+      nota: fitNote(f.nota, NOTE_MAX),
+      mensaje: f.mensaje.trim(),
+    });
+  }
+  // 1.er grado arriba; después, recomendados en el orden de la IA y alternativos.
+  const order = (c: FichaFinal) => (c.rol === "puede_referirte" ? 0 : c.recomendado ? 1 : 2);
+  const sorted = out.map((c, i) => ({ c, i })).sort((a, b) => order(a.c) - order(b.c) || a.i - b.i).map(({ c }) => c);
+  const contactos = sorted.slice(0, MAX_RECOMENDADOS + MAX_ALTERNATIVOS).map((c, i) => ({ ...c, recomendado: i < MAX_RECOMENDADOS }));
+  return { contexto: fichas.contexto, contactos };
+}
