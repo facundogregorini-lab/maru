@@ -23,6 +23,9 @@ const STATE = {
   profile: true,
   job: { title: "Head of Performance Marketing", company: "OpenAI" },
   cv: { kind: "tailored", title: "CV a medida · Head of Performance Marketing", sub: "Armado en Maru el 3 dic", ext: "PDF", canView: true },
+  match: 82,
+  quota: 4,
+  datos: { ok: false, text: "Falta tu fecha de inicio" },
   steps: [
     { label: "CV a medida", done: true },
     { label: "Postulación sin enviar", done: false },
@@ -84,14 +87,61 @@ const FORM = `<main><h1>Marketing Manager, Tech Partnerships</h1><form>
 const ASHBY = "https://jobs.ashbyhq.com/openai/cf0516c9-5227-4d7c-a8e9-219a4ac52422";
 
 describe("panel de Maru en los portales (launcher.js)", () => {
-  it("con un formulario: panel abierto a la derecha, con el avance y el CV; sólo pide su estado a la extensión", async () => {
+  it("con un formulario: el aviso con el match, «Completar formulario», tus datos, el CV, la carta y quién decide", async () => {
     const win = load(FORM);
     await tick();
     expect(shadow(win)!.querySelector(".panel")).not.toBeNull();
-    expect(text(win)).toContain("Ir al formulario y completar");
-    expect(text(win)).toContain("CV a medida · Head of Performance Marketing");
-    expect(text(win)).toContain("Postulación sin enviar");
+    const t = text(win);
+    expect(t).toContain("Completar formulario");
+    expect(t).toContain("Te quedan 4 usos hoy");
+    expect(shadow(win)!.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Match con tu CV: 82%");
+    expect(t).toContain("Tus datos para formularios");
+    expect(t).toContain("Falta tu fecha de inicio");
+    expect(t).toContain("CV a medida · Head of Performance Marketing");
+    expect(t).toContain("Armado para este aviso el 3 dic");
+    expect(t).toContain("Escribir la carta con Maru");
+    expect(t).toContain("Quién decide");
     expect(win.__sent.map((m) => m.type)).toEqual(["panel-state"]);
+  });
+
+  it("sin match medido no muestra el anillo; en el aviso, el botón lleva al formulario", async () => {
+    const win = load("<main><h1>Head of Performance Marketing</h1><p>About the Team</p></main>", ASHBY, { "panel-state": { ...STATE, match: null, quota: null } });
+    await tick();
+    expect(shadow(win)!.querySelector(".match")).toBeNull();
+    expect(text(win)).toContain("Ir al formulario y completar");
+    expect(text(win)).not.toContain("usos hoy");
+  });
+
+  it("tus datos abre su página, la carta abre Maru con el aviso, y la carta se marca si el formulario la pide", async () => {
+    const win = load(FORM.replace("</form>", '<label for="c">Cover Letter</label><textarea id="c"></textarea></form>'));
+    await tick();
+    expect(text(win)).toContain("Este formulario la pide");
+    click(win, "datos");
+    expect(win.__sent.at(-1)).toEqual({ type: "open-datos", section: "preferencias" });
+    click(win, "carta");
+    expect(win.__sent.at(-1)).toEqual({ type: "open-maru", path: "/carta" });
+  });
+
+  it("abajo, los obligatorios completos del formulario, que se actualizan al escribir", async () => {
+    const win = load(`<main><h1>Head of Growth</h1><form>
+      <label for="n">First Name *</label><input id="n">
+      <label for="e">Email</label><input id="e" type="email" required>
+      <label for="s">Earliest start date</label><input id="s" aria-required="true">
+      <label for="w">Why us?</label><textarea id="w"></textarea>
+      <fieldset><legend>Sponsorship *</legend><label><input type="radio" name="sp" required> Yes</label><label><input type="radio" name="sp"> No</label></fieldset>
+      <input type="file" name="resume"></form></main>`);
+    await tick();
+    expect(text(win)).toContain("0 de 4 obligatorios completos");
+    const doc = win.document;
+    (doc.getElementById("n") as HTMLInputElement).value = "Facundo";
+    doc.getElementById("n")!.dispatchEvent(new win.Event("input", { bubbles: true }));
+    (doc.querySelector('input[name="sp"]') as HTMLInputElement).checked = true;
+    doc.querySelector('input[name="sp"]')!.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await tick(300);
+    expect(text(win)).toContain("2 de 4 obligatorios completos");
+    expect(text(win)).toContain("50%");
+    click(win, "missing");
+    expect(doc.activeElement!.id).toBe("e");
   });
 
   it("también aparece en el aviso (Overview), antes del formulario", async () => {

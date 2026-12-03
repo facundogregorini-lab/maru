@@ -25,6 +25,8 @@ export type SavedPostulacion = {
   /** El CV personalizado listo para imprimir (el mismo HTML que se usa para descargar el PDF). */
   cvHtml?: string;
   padY?: number;
+  /** Match con la vacante (0–100), si se llegó desde una búsqueda: el panel de la extensión lo muestra en el aviso. */
+  match?: number;
   updatedAt: number;
 };
 

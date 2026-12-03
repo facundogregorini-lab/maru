@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Maru · Tus datos para formularios</title>
+    <link rel="icon" href="icons/48.png" />
+    <link rel="stylesheet" href="datos.css" />
+  </head>
+  <body>
+    <header class="top">
+      <img class="avatar" src="icons/128.png" alt="" />
+      <h1>Tus datos para formularios</h1>
+      <span id="saved" class="saved" role="status" aria-live="polite"></span>
+    </header>
+
+    <div class="info">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>
+      <p><b>Lo cargás una vez y Maru lo usa en cada formulario.</b> Se guarda al escribir, en este navegador.</p>
+    </div>
+
+    <div class="layout">
+      <nav aria-label="Secciones">
+        <a href="#cv" data-sec="cv">De tu CV<span id="st-cv"></span></a>
+        <a href="#trabajo" data-sec="trabajo">Autorización de trabajo<span id="st-trabajo"></span></a>
+        <a href="#preferencias" data-sec="preferencias">Preferencias<span id="st-preferencias"></span></a>
+        <a href="#eeo" data-sec="eeo">Igualdad de oportunidades<span id="st-eeo" class="st-muted">Opcional</span></a>
+        <p class="nav-note">«De tu CV» se arma solo con el CV que cargaste en Maru: nombre, email, teléfono, ciudad, LinkedIn, educación y experiencia.</p>
+      </nav>
+
+      <main>
+        <section id="sec-cv" data-section="cv" hidden>
+          <h2>De tu CV</h2>
+          <p class="lead">Maru completa estos datos con tu CV. Para cambiarlos, cargá tu CV de nuevo desde el ícono de Maru.</p>
+          <dl id="cv-data" class="cv-data"></dl>
+          <p id="cv-none" class="lead" hidden>Todavía no cargaste tu CV: tocá el ícono de Maru en la barra de Chrome.</p>
+        </section>
+
+        <section id="sec-trabajo" data-section="trabajo" hidden>
+          <h2>¿En qué países querés trabajar?</h2>
+          <p class="lead">Maru contesta las preguntas de permiso y sponsorship según el país del aviso.</p>
+          <div id="countries" class="chips" role="group" aria-label="Países"></div>
+          <div id="country-cards" class="cards"></div>
+        </section>
+
+        <section id="sec-preferencias" data-section="preferencias" hidden>
+          <h2>Preferencias</h2>
+          <p class="lead">Lo que suelen preguntar y no está en tu CV. Los campos vacíos dicen «Agregar».</p>
+          <div class="grid">
+            <label>Pretensión salarial anual
+              <span class="row"><select id="anual-moneda" aria-label="Moneda de la pretensión anual"></select><input id="anual-monto" placeholder="Agregar" maxlength="120" /></span>
+              <span class="help">Muchos avisos de EE. UU. la piden por año.</span>
+            </label>
+            <label>Pretensión salarial mensual
+              <span class="row"><select id="mensual-moneda" aria-label="Moneda de la pretensión mensual"></select><input id="mensual-monto" placeholder="Agregar" maxlength="120" /></span>
+            </label>
+            <label>¿Cuándo podés empezar?
+              <input id="disponibilidad" list="disponibilidad-list" placeholder="Agregar" maxlength="200" />
+              <datalist id="disponibilidad-list"></datalist>
+            </label>
+            <label>Fecha de inicio exacta
+              <input id="fecha" placeholder="Agregar" maxlength="120" />
+              <span class="help">La piden algunos formularios. Por ejemplo, el primer lunes que podrías empezar.</span>
+            </label>
+            <div class="field">
+              <span class="field-label" id="modalidad-label">Modalidad</span>
+              <div id="modalidad" class="chips" role="group" aria-labelledby="modalidad-label"></div>
+            </div>
+            <label>¿Cómo te enterás de los puestos?
+              <input id="fuente" list="fuente-list" placeholder="Agregar" maxlength="200" />
+              <datalist id="fuente-list"></datalist>
+            </label>
+          </div>
+          <label class="wide">Algo más que Maru tenga en cuenta al responder
+            <span class="help">Maru lo usa en las respuestas abiertas, nunca lo pega tal cual.</span>
+            <textarea id="otros" rows="4" placeholder="Agregar" maxlength="1000"></textarea>
+            <span id="otros-count" class="count">0 / 1000</span>
+          </label>
+        </section>
+
+        <section id="sec-eeo" data-section="eeo" hidden>
+          <h2>Igualdad de oportunidades</h2>
+          <p class="lead">Las piden muchos formularios de Estados Unidos (EEO). Son voluntarias y la empresa no puede usarlas para evaluarte.</p>
+          <div class="switch-row">
+            <span><b>Que Maru complete estas preguntas</b><span id="eeo-hint" class="help"></span></span>
+            <button id="eeo-on" class="switch" role="switch" aria-checked="false" aria-label="Que Maru complete estas preguntas"><span></span></button>
+          </div>
+          <div id="eeo-list" class="eeo"></div>
+          <p class="lock">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5c6066" stroke-width="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+            Estas respuestas quedan sólo en este navegador: no se suben a Maru ni se usan para nada más.
+          </p>
+        </section>
+      </main>
+    </div>
+
+    <script src="datos-lib.js"></script>
+    <script src="datos.js"></script>
+  </body>
+</html>

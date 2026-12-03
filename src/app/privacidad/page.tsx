@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function PrivacidadPage() {
   return (
-    <LegalPage title="Privacidad" updated="26 de noviembre de 2026">
+    <LegalPage title="Privacidad" updated="3 de diciembre de 2026">
       <p>
         Maru está pensada para guardar lo mínimo. Tu perfil, tus búsquedas y tu seguimiento viven en tu navegador y, si ingresás con tu email, también en tu cuenta. Esta página explica qué datos usamos, para qué y dónde quedan.
       </p>
@@ -55,7 +55,12 @@ export default function PrivacidadPage() {
       <ul>
         <li>Guarda tu perfil y tu CV en el almacenamiento de la extensión, en tu computadora.</li>
         <li>Cuando cargás tu CV, el archivo se envía a Maru y a su proveedor de IA para leerlo.</li>
-        <li>Cuando tocás «Completar», envía a Maru y a su proveedor de IA tu perfil, tus datos extra, la dirección y el texto visible de la página y sus campos (también los de formularios de postulación que vienen dentro de la página) para decidir qué va en cada uno. No completa datos demográficos, consentimientos ni aceptaciones legales y nunca envía la postulación: eso lo hacés vos.</li>
+        <li>Cuando tocás «Completar», envía a Maru y a su proveedor de IA tu perfil, tus datos extra, la dirección y el texto visible de la página y sus campos (también los de formularios de postulación que vienen dentro de la página) para decidir qué va en cada uno. No completa consentimientos ni aceptaciones legales y nunca envía la postulación: eso lo hacés vos.</li>
+        <li>
+          «Tus datos para formularios» (permisos de trabajo por país, pretensión, disponibilidad, modalidad) se guardan en la extensión, en tu computadora, y viajan con el pedido de completar. Las preguntas
+          de igualdad de oportunidades (género, origen, raza, veterano, discapacidad, LGBTQ+) vienen apagadas: si las activás, tus respuestas quedan sólo en la extensión y la extensión elige esa opción en el
+          formulario. No se envían a Maru ni a su proveedor de IA.
+        </li>
         <li>Si autorizás los portales de empleo (Greenhouse, Lever, Ashby y otros), en sus formularios aparece el botón «Completar con Maru». No lee ni envía nada hasta que lo tocás, y podés quitar ese permiso desde la extensión.</li>
         <li>
           Si preparaste esa postulación en Maru, la extensión la lee desde el sitio de Maru en este mismo navegador (no desde nuestros servidores) y usa tu CV personalizado, tu motivación y las respuestas

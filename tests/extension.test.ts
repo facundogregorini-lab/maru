@@ -249,15 +249,21 @@ describe.skipIf(!run)("extensión de Chrome", () => {
     expect(await popup.$eval("#name", (n) => n.textContent)).toBe("Ana Pérez");
     expect(await popup.$eval("#cv-file", (n) => n.textContent)).toContain("cv.pdf");
 
-    // Tus datos para formularios: un campo por dato, guardado como «Dato: valor» (lo que lee Maru al completar).
-    await popup.type("#x-salario", "USD 3.000 netos");
-    await popup.waitForFunction(() => document.getElementById("saved")?.textContent === "Guardado");
+    // Tus datos para formularios: en el popup, sólo qué falta; se cargan en su página (datos.html).
+    expect(await popup.$eval("#datos-status", (n) => n.textContent)).toMatch(/^Faltan /);
+    await popup.close();
+    const datosPage = await browser.newPage();
+    await datosPage.goto(`chrome-extension://${extensionId}/datos.html#preferencias`);
+    await datosPage.waitForSelector("#mensual-monto", { visible: true });
+    await datosPage.type("#mensual-monto", "3.000 netos");
+    await datosPage.waitForFunction(() => document.getElementById("saved")?.textContent === "✓ Guardado");
     const stored = await inWorker<Record<string, { [k: string]: string }>>("chrome.storage.local.get(null)");
     expect(stored.profile.nombre).toBe("Ana Pérez");
     expect(stored.cv).toMatchObject({ name: "cv.pdf", mime: "application/pdf" });
     expect(stored.cv.base64.startsWith("JVBERi")).toBe(true);
-    expect(stored.extras).toBe("Pretensión salarial: USD 3.000 netos");
-    await popup.close();
+    // Lo que lee Maru al completar: el mismo texto de siempre, un dato por línea.
+    expect(stored.extras).toBe("Pretensión salarial mensual: USD 3.000 netos");
+    await datosPage.close();
   }, 30_000);
 
   it("completa un formulario común y el iframe de otro origen, sin enviarlo", async () => {

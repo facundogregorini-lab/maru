@@ -2,7 +2,26 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
-## 0.7.2 (03/12/2026)
+## 0.8.0 (03/12/2026)
+
+Propuesta aprobada por el dueño (canvas «Maru en los portales», fila «Propuesta 0.8: lo que tomamos de Jobright»). Incluye todo lo de la 0.7.2, que no llegó a publicarse.
+
+**Panel.**
+- Arriba, el aviso con el match si Maru lo midió (postulación que vino de una búsqueda en Maru). Abajo, «Completar formulario» (en el aviso, «Ir al formulario y completar») con los usos que quedan hoy.
+- Una lista con lo de esta postulación: «Tus datos para formularios» (qué falta), el CV que se adjunta («Ver»; si no es a medida, «Adaptar a este aviso»), «Escribir la carta con Maru» (abre la carta de Maru con el link del aviso; avisa si el formulario la pide) y «Quién decide».
+- Fija abajo, en el formulario: «N de M obligatorios completos», con «Qué falta», que lleva al primero vacío. Se actualiza al escribir.
+
+**Tus datos para formularios, en una página propia** (`datos.html`).
+- De tu CV (lo que ya leyó Maru), autorización de trabajo por país (ciudadanía, permiso, sponsorship, situación y si te mudarías), preferencias (pretensión anual y mensual con moneda, cuándo podés empezar, fecha de inicio, modalidad, cómo te enterás de los puestos y «algo más») e igualdad de oportunidades.
+- Para Maru se guardan en el mismo texto `extras` de siempre (el servidor no cambia). Los datos que ya tenías se pasan solos a la página nueva.
+- Igualdad de oportunidades: apagada de entrada. Si la activás, cada pregunta arranca en «Prefiero no responder» y la extensión elige la opción del formulario con lo que guardaste. Esas respuestas no salen del navegador: el servidor nunca las recibe ni las contesta.
+- En el popup, una tarjeta con qué falta y «Editar».
+
+**Sitio.** La postulación guardada para la extensión suma el match (`match` en `maru:postulaciones:v1`) y `/carta?url=` arranca la carta con ese aviso.
+
+Permisos: no cambian.
+
+## 0.7.2 (03/12/2026, no publicada)
 
 **Panel de Maru en los portales, más grande y en el aviso** (`launcher.js`, reescrito).
 - Reemplaza la pastilla de abajo a la izquierda por un panel a la derecha (400 px). Aparece en la página del aviso (Overview) y en la del formulario (Application) de Greenhouse, Lever, Ashby, Workday y el resto de los portales autorizados. Muestra el puesto, tu avance (CV a medida, postulación, responsables) y el CV que se va a adjuntar.

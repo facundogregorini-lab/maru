@@ -4,7 +4,7 @@
 // y, si el formulario está embebido desde un ATS, ese dominio, con permiso pedido en el momento.
 // Desde la 0.6.0, en los portales con permiso se carga solo launcher.js, el botón «Completar con Maru».
 
-importScripts("jobkey.js", "ats.js");
+importScripts("jobkey.js", "ats.js", "datos-lib.js");
 
 const DEFAULT_SERVER = "https://www.marucoach.com";
 /** Sitios de Maru: sólo desde ahí el puente (bridge.js) puede pasar postulaciones a la extensión. */
@@ -31,7 +31,7 @@ async function installId() {
 }
 
 async function settings() {
-  const data = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "server", "postulaciones"]);
+  const data = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "datos", "server", "postulaciones"]);
   // Sin un CV cargado en la extensión, se usa el que ya leyó Maru en el sitio (lo pasa bridge.js).
   return { ...data, profile: data.profile || data.siteProfile || null, server: (data.server || DEFAULT_SERVER).replace(/\/+$/, "") };
 }
@@ -211,7 +211,7 @@ async function fillTab(tab, panel = false) {
   if (!tab || !tab.id || !/^(https?|file):/.test(tab.url || "")) {
     throw new UserError("Abrí el formulario de postulación en esta pestaña y probá de nuevo.");
   }
-  const { profile, cv, extras, server, postulaciones } = await settings();
+  const { profile, cv, extras, datos, server, postulaciones } = await settings();
   if (!profile) throw new UserError("Primero cargá tu CV: tocá el ícono de Maru en la barra de Chrome.");
 
   const tabId = tab.id;
@@ -296,9 +296,14 @@ async function fillTab(tab, panel = false) {
   }
   await saveQuota(data);
 
+  // Igualdad de oportunidades: no viajan al servidor (que nunca las contesta). Si la persona las activó en «Tus datos
+  // para formularios», la extensión elige la opción del formulario con lo que guardó (o «Prefiero no responder»).
+  const answered = new Set((data.answers || []).map((a) => a.id));
+  const local = self.MARU_DATOS.eeoAnswers(fields, datos).filter((a) => !answered.has(a.id));
+
   // Cada frame recibe sólo sus respuestas.
   const byFrame = new Map();
-  for (const a of data.answers || []) {
+  for (const a of [...(data.answers || []), ...local]) {
     const [frame, id] = [Number(a.id.split(":")[0]), a.id.slice(a.id.indexOf(":") + 1)];
     if (!byFrame.has(frame)) byFrame.set(frame, []);
     byFrame.get(frame).push({ ...a, id });
@@ -680,20 +685,20 @@ function fromLauncher(sender) {
   }
 }
 
-/* ---------- Panel de Maru en los portales (launcher.js, 0.7.2) ---------- */
+/* ---------- Panel de Maru en los portales (launcher.js, 0.7.2; rediseñado en la 0.8.0) ---------- */
 
-const PANEL_MESSAGES = new Set(["panel-state", "preview-tab", "focus-field", "view-cv", "open-maru", "applied-tab"]);
+const PANEL_MESSAGES = new Set(["panel-state", "preview-tab", "focus-field", "view-cv", "open-maru", "open-datos", "applied-tab"]);
 
 const fmtDay = (t) => (t ? new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short" }) : "");
 const extOf = (name) => (String(name || "").match(/\.(\w{2,4})$/) || [, "pdf"])[1].toUpperCase();
 
 /** Las URLs del aviso: la pestaña y, si Maru la armó para el link de otra bolsa, el de la postulación. */
 async function panelContext(tab, page) {
-  const { profile, cv, server, postulaciones, extras } = await settings();
+  const { profile, cv, server, postulaciones, extras, datos } = await settings();
   const url = tab.url || "";
   const exact = findPostulacion(postulaciones, [url]);
   const post = exact || (page ? self.maruMatchByCompany(postulaciones, { urls: [url], title: page.title || "", text: page.text || "" }) : null);
-  return { profile, cv, server, post, extras: extras || "", url };
+  return { profile, cv, server, post, extras: extras || "", datos, url };
 }
 
 /** El CV que se va a adjuntar, como lo muestra el panel. */
@@ -719,8 +724,13 @@ async function panelState(tab, page) {
   const contacts = set ? set.contactos || [] : [];
   const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado").length;
   const post = ctx.post;
+  const { quota } = await chrome.storage.local.get("quota");
+  const datos = ctx.datos || (ctx.extras ? self.MARU_DATOS.fromExtras(ctx.extras) : null);
   return {
     profile: !!ctx.profile,
+    match: post && typeof post.match === "number" ? post.match : null,
+    quota: quota && quota.day === today() && typeof quota.remaining === "number" ? quota.remaining : null,
+    datos: self.MARU_DATOS.status(datos),
     job: { title: (post && post.title) || (page && page.title) || "", company: (post && post.company) || (page && page.company) || "" },
     cv: cvInfo(ctx),
     steps: [
@@ -746,14 +756,20 @@ const PERSONAL = [
  * Vista previa del panel: qué va a completar Maru y de dónde sale, con la lectura del formulario (sin IA ni cupo).
  * De tu CV, respuestas (las que armaste en Maru, o que Maru redacta), tus datos para formularios y lo que te toca a vos.
  */
-function classifyFields(fields, { extras = "", post = null } = {}) {
+function classifyFields(fields, { extras = "", post = null, datos = null } = {}) {
   const cv = [];
   const answers = [];
   const data = [];
   const you = [];
+  const eeo = [];
+  const eeoOn = !!(datos && datos.eeo && datos.eeo.activo);
   const shortLabel = (f) => String(f.etiqueta || "").replace(/\s*[*:]+\s*$/, "").slice(0, 70) || "Campo sin nombre";
   for (const f of fields) {
     const text = `${f.etiqueta || ""} ${f.ayuda || ""}`;
+    if (eeoOn && ["seleccion", "opcion_unica", "multiple"].includes(f.tipo) && self.MARU_DATOS.isEeo(text)) {
+      eeo.push({ f, name: self.MARU_DATOS.isEeo(text).label });
+      continue;
+    }
     if (DEMOGRAPHIC.test(text) || (f.tipo === "casilla" && CONSENT.test(text))) {
       you.push({ f, why: "demografia" });
       continue;
@@ -775,14 +791,15 @@ function classifyFields(fields, { extras = "", post = null } = {}) {
   if (cv.length) groups.push({ title: "De tu CV", count: cv.length, items: names(cv) });
   if (answers.length) groups.push({ title: post && (post.respuestas || []).length ? "Respuestas que armaste en Maru" : "Respuestas que Maru redacta con tu CV", count: answers.length, items: names(answers, 2) });
   if (data.length) groups.push({ title: "Tus datos para formularios", count: data.length, items: names(data) });
+  if (eeo.length) groups.push({ title: "Igualdad de oportunidades (tus respuestas)", count: eeo.length, items: names(eeo) });
   if (you.length) {
     const items = [];
     const missing = you.filter((x) => x.why === "dato");
     if (missing.length) items.push(...names(missing, 2).map((n) => (/^y \d+ más$/.test(n) ? n : `${n} (no está en tus datos)`)));
-    if (you.some((x) => x.why === "demografia")) items.push("Demografía y consentimientos: Maru no los toca");
+    if (you.some((x) => x.why === "demografia")) items.push(eeoOn ? "Consentimientos y demografía sin opción conocida: Maru no los toca" : "Demografía y consentimientos: Maru no los toca (podés activarlos en Tus datos)");
     groups.push({ title: "Te toca a vos", count: you.length, items, you: true });
   }
-  return { groups, total: cv.length + answers.length + data.length };
+  return { groups, total: cv.length + answers.length + data.length + eeo.length };
 }
 
 async function previewTab(tab) {
@@ -801,7 +818,7 @@ async function previewTab(tab) {
     throw new UserError("No encontramos campos vacíos para completar. Si el formulario aparece al tocar «Postularme», abrilo y probá de nuevo.");
   }
   const ats = atsOf(tab.url) || atsOf((scans.find((s) => s.frameId !== 0) || { result: {} }).result.url || "");
-  return { ...classifyFields(fields, { extras: ctx.extras, post: ctx.post }), ats: ats ? ats[0].toUpperCase() + ats.slice(1) : "" };
+  return { ...classifyFields(fields, { extras: ctx.extras, post: ctx.post, datos: ctx.datos }), ats: ats ? ats[0].toUpperCase() + ats.slice(1) : "" };
 }
 
 /** Abre el CV que se adjunta (el a medida que imprime Maru, o el que cargó la persona) en una pestaña de la extensión. */
@@ -848,12 +865,23 @@ async function panelMessage(msg, tab) {
   if (msg.type === "view-cv") return viewCv(tab);
   if (msg.type === "open-maru") {
     const { server } = await settings();
-    const path = msg.path === "/seguimiento" ? "/seguimiento" : "/";
+    let path = "/";
+    if (msg.path === "/seguimiento") path = "/seguimiento";
+    // La carta de presentación para este aviso: la arma Maru en el sitio, con el link de la pestaña.
+    if (msg.path === "/carta") path = `/carta?${new URLSearchParams({ url: (tab.url || "").slice(0, 2000) })}#empezar`;
     await chrome.tabs.create({ url: `${server}${path}`, index: tab.index + 1 });
     return { ok: true };
   }
+  if (msg.type === "open-datos") return openDatos(msg.section, tab);
   if (msg.type === "applied-tab") return markAppliedFromPanel(tab, msg.page && typeof msg.page === "object" ? cleanPage(msg.page) : null);
   return { ok: false };
+}
+
+/** Abre «Tus datos para formularios» (en la sección pedida) al lado de la pestaña. */
+async function openDatos(section, tab) {
+  const sec = ["cv", "trabajo", "preferencias", "eeo"].includes(section) ? section : "";
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`datos.html${sec ? `#${sec}` : ""}`), ...(tab && typeof tab.index === "number" ? { index: tab.index + 1 } : {}) });
+  return { ok: true };
 }
 
 /** Lo que manda el panel sobre la página: sólo texto, con tope de tamaño. */
@@ -877,6 +905,7 @@ function cleanPostulaciones(list) {
     motivacion: str(p.motivacion, 4000),
     respuestas: Array.isArray(p.respuestas) ? p.respuestas.slice(0, 20).map((r) => ({ pregunta: str(r && r.pregunta, 500), respuesta: str(r && r.respuesta, 4000) })) : [],
     ...(typeof p.cvHtml === "string" && p.cvHtml.length < 600000 ? { cvHtml: p.cvHtml, padY: typeof p.padY === "number" ? p.padY : undefined } : {}),
+    ...(typeof p.match === "number" && p.match >= 0 && p.match <= 100 ? { match: Math.round(p.match) } : {}),
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
   }));
 }

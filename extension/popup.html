@@ -78,19 +78,11 @@
         <button id="track" class="link">Guardar en mi seguimiento →</button>
       </div>
       <button id="contacts" class="ghost">Contactos de esta vacante en LinkedIn</button>
-      <!-- Lo que suelen pedir y no está en el CV: campos con nombre (se guardan como líneas «Dato: valor»). -->
-      <div class="datos">
-        <div>
-          <strong>Tus datos para formularios</strong>
-          <p class="muted small">Lo que suelen pedir y no está en tu CV. Se guarda al escribir. <span id="saved"></span></p>
-        </div>
-        <label>Pretensión salarial<input id="x-salario" data-dato="Pretensión salarial" placeholder="Agregar" maxlength="300" /></label>
-        <label>Disponibilidad<input id="x-disponibilidad" data-dato="Disponibilidad" placeholder="Agregar" maxlength="300" /></label>
-        <label>Permiso de trabajo<input id="x-permiso" data-dato="Permiso de trabajo" placeholder="Agregar" maxlength="300" /></label>
-        <label>Modalidad<input id="x-modalidad" data-dato="Modalidad" placeholder="Agregar" maxlength="300" /></label>
-        <label>Fecha de inicio<input id="x-inicio" data-dato="Fecha de inicio" placeholder="Agregar" maxlength="300" /></label>
-        <label id="x-otros-wrap" hidden>Otros datos<textarea id="x-otros" rows="3" maxlength="2000"></textarea></label>
-      </div>
+      <!-- Lo que suelen pedir y no está en el CV: se edita en su propia página (datos.html). -->
+      <button id="datos" class="datos-card">
+        <span class="datos-text"><strong>Tus datos para formularios</strong><span id="datos-status" class="small"></span></span>
+        <span class="datos-go">Editar ›</span>
+      </button>
     </section>
     <p id="status" role="status"></p>
 
@@ -104,6 +96,7 @@
     </details>
 
     <script src="ats.js"></script>
+    <script src="datos-lib.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

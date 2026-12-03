@@ -1,11 +1,11 @@
-// Panel de Maru en los portales de empleo (0.7.2; antes, una pastilla abajo a la izquierda). Se carga solo, pero
+// Panel de Maru en los portales de empleo (0.7.2, rediseñado en la 0.8.0; antes, una pastilla abajo a la izquierda). Se carga solo, pero
 // únicamente en los portales para los que la persona dio permiso (background.js lo registra con
 // chrome.scripting.registerContentScripts; el manifest no suma permisos).
 // Aparece en el aviso (Overview) y en el formulario (Application), a la derecha: se abre solo una vez por aviso y, si
 // la persona lo cierra, queda una pestaña fija en el borde. No lee el formulario ni manda nada hasta un clic: la vista
 // previa se arma con lo que hay en la página, sin gastar un uso.
 (() => {
-  const VERSION = "0.7.2";
+  const VERSION = "0.8.0";
   if (window !== window.top || window.__maruLauncher?.version === VERSION) return;
   if (window.__maruLauncher && typeof window.__maruLauncher.destroy === "function") window.__maruLauncher.destroy();
 
@@ -168,10 +168,34 @@
     .job-sub { margin: 2px 0 0; font-size: 13px; color: #5c6066; }
     .label { margin: 0; font-size: 12px; font-weight: 600; color: #5c6066; text-transform: uppercase; letter-spacing: .05em; }
     ul { margin: 0; padding: 0; list-style: none; }
-    .steps { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
-    .step { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #5c6066; }
-    .step .d { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #b9bec4; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-    .step.ok { color: #000; } .step.ok .d { background: #00f0a0; box-shadow: none; }
+    .jobcard { border-radius: 16px; box-shadow: inset 0 0 0 1px #e2e5e8; padding: 14px; display: flex; gap: 12px; align-items: center; }
+    .jobcard .job-title { font-size: 15px; }
+    .match { flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; }
+    .match span { width: 46px; height: 46px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 15px; font-weight: 700; }
+    .cta .btn { border-radius: 14px 14px 0 0; font-size: 17px; padding: 16px; }
+    .cta .btn:only-child { border-radius: 14px; }
+    .quota { margin: 0; border-radius: 0 0 14px 14px; background: #effbe8; padding: 8px; font-size: 13px; color: #136c39; text-align: center; }
+    .list { border-radius: 16px; box-shadow: inset 0 0 0 1px #e2e5e8; display: flex; flex-direction: column; }
+    .row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-bottom: 1px solid #eef0f2; }
+    .row:last-child { border-bottom: 0; }
+    button.row { cursor: pointer; } button.row:hover { background: #f8f9fa; }
+    .row.stack { flex-direction: column; align-items: stretch; gap: 9px; }
+    .row-top { display: flex; align-items: center; gap: 12px; }
+    .row svg { flex: none; }
+    .row-text { flex: 1; min-width: 0; }
+    .row-title { display: block; font-size: 14px; font-weight: 600; }
+    .row-sub { display: block; font-size: 12px; color: #5c6066; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-sub.warn { color: #7a5100; } .row-sub.ok { color: #136c39; font-weight: 600; }
+    .row-extra { padding-left: 32px; font-size: 12px; }
+    .soft { all: unset; box-sizing: border-box; margin-left: 32px; border-radius: 10px; background: #f2f4f5; padding: 10px; font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+    .soft:hover { background: #e7eaec; }
+    .chev { flex: none; font-size: 16px; }
+    .req { flex: none; border-top: 1px solid #e2e5e8; padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 9px; }
+    .req-line { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+    .req-sep { color: #c9ced3; }
+    .req .link { margin-left: auto; }
+    .bar { height: 8px; border-radius: 99px; background: #e4f7d4; overflow: hidden; }
+    .bar span { display: block; height: 100%; background: #00d795; }
     .cv { border-radius: 16px; background: #effbe8; padding: 14px; display: flex; gap: 12px; align-items: center; }
     .pdf { width: 42px; height: 52px; border-radius: 6px; background: #fff; box-shadow: 0 1px 0 #d6e8cb; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #c2253a; flex: none; }
     .cv-text { min-width: 0; flex: 1; }
@@ -228,7 +252,7 @@
     const avatar = ICON ? `<img class="avatar" src="${esc(ICON)}" alt="">` : `<span class="avatar" aria-hidden="true"></span>`;
     const html = state.open
       ? `<aside class="panel" aria-label="Maru"><div class="head">${avatar}<span class="brand">Maru</span><button class="min" data-a="close" aria-label="Minimizar Maru">›</button></div>
-         <div class="body">${view()}</div><p class="foot">Maru nunca envía nada por vos: revisás y enviás.</p></aside>`
+         <div class="body">${view()}</div>${footer()}</aside>`
       : `<button class="tab" data-a="open" aria-label="Abrir Maru">${avatar}<span class="tab-name">Maru</span><span class="tab-cta">Aplicar</span></button>`;
     root.innerHTML = `<style>${CSS_TEXT}</style><div class="wrap">${html}</div>`;
   }
@@ -248,11 +272,82 @@
       <p class="cv-name" title="${esc(cv.title)}">${esc(cv.title)}</p><p class="cv-sub">${esc(cv.sub)}</p></div>${cv.canView ? `<button class="link" data-a="view-cv">Ver</button>` : ""}</div>`;
   }
 
-  function stepsList() {
-    const s = (state.info && state.info.steps) || [];
-    return `<div><p class="label">Tu avance</p><ul class="steps">${s
-      .map((x) => `<li class="step${x.done ? " ok" : ""}"><span class="d" aria-hidden="true">${x.done ? "✓" : ""}</span><span><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">${x.done ? "Hecho: " : "Pendiente: "}</span>${esc(x.label)}</span></li>`)
-      .join("")}</ul></div>`;
+  const ICONS = {
+    datos: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18"/></svg>',
+    cv: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg>',
+    carta: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+    gente: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.7 2.5 3 5.2"/></svg>',
+  };
+
+  /** El aviso arriba, con el match si Maru lo midió (sólo para avisos que vinieron de una búsqueda en Maru). */
+  function jobCard() {
+    const info = state.info || {};
+    const job = info.job || pageJob();
+    const initial = esc(((job.company || job.title || "M").trim()[0] || "M").toUpperCase());
+    const m = typeof info.match === "number" ? Math.max(0, Math.min(100, Math.round(info.match))) : null;
+    const ring =
+      m === null ? "" : `<div class="match" role="img" aria-label="Match con tu CV: ${m}%" title="Match con tu CV" style="background:conic-gradient(#00d795 0 ${m}%, #e4f7d4 ${m}% 100%)"><span>${m}%</span></div>`;
+    return `<div class="jobcard"><span class="tile" aria-hidden="true">${initial}</span><div style="min-width:0;flex:1"><p class="job-title">${esc(job.title || "Este aviso")}</p>
+      <p class="job-sub">${esc(job.company || "Maru reconoció este aviso")}</p></div>${ring}</div>`;
+  }
+
+  /** ¿El formulario pide carta de presentación? */
+  function asksCoverLetter() {
+    return [...document.querySelectorAll(FIELD)].some((el) => (!host || !host.contains(el)) && /cover letter|carta de presentaci|motivation letter|carta de motivaci/i.test(fieldText(el)));
+  }
+
+  /** Lo que hace falta para esta postulación: tus datos, el CV, la carta y quién decide. */
+  function needsList() {
+    const info = state.info || {};
+    const datos = info.datos || { ok: false, text: "Revisalos antes de completar" };
+    const cv = info.cv;
+    const tailored = cv && cv.kind === "tailored";
+    const cvRow = cv
+      ? `<div class="row stack"><div class="row-top">${ICONS.cv}<span class="row-text"><span class="row-title">CV</span><span class="row-sub" title="${esc(cv.title)}">${esc(cv.title)}</span></span>${cv.canView ? `<button class="link" data-a="view-cv">Ver</button>` : ""}</div>
+        ${tailored ? `<span class="row-extra row-sub ok">✓ ${esc(cv.sub.replace(/^Armado en Maru/, "Armado para este aviso"))}</span>` : cv.tailorUrl ? `<a class="link row-extra" href="${esc(cv.tailorUrl)}" target="_blank" rel="noopener" style="align-self:flex-start">Adaptar a este aviso ↗</a>` : ""}</div>`
+      : "";
+    return `<div class="list">
+      <button class="row" data-a="datos">${ICONS.datos}<span class="row-text"><span class="row-title">Tus datos para formularios</span><span class="row-sub ${datos.ok ? "ok" : "warn"}">${esc(datos.text)}</span></span><span class="chev" aria-hidden="true">›</span></button>
+      ${cvRow}
+      <div class="row stack"><div class="row-top">${ICONS.carta}<span class="row-text"><span class="row-title">Carta de presentación</span><span class="row-sub">${asksCoverLetter() ? "Este formulario la pide" : "Para este aviso, con tu CV"}</span></span></div>
+        <button class="soft" data-a="carta">Escribir la carta con Maru</button></div>
+      <button class="row" data-a="contacts">${ICONS.gente}<span class="row-text"><span class="row-title">Quién decide</span><span class="row-sub">Buscar en LinkedIn a quien lidera y a quien recluta</span></span><span class="chev" aria-hidden="true">›</span></button>
+    </div>`;
+  }
+
+  /** Campos obligatorios del formulario que se ve en la página: cuántos hay y cuántos tienen algo. */
+  function requiredStatus() {
+    const groups = new Map();
+    for (const el of document.querySelectorAll(FIELD)) {
+      if (host && host.contains(el)) continue;
+      if (el.type !== "file" && !isShown(el)) continue;
+      const star = /\*\s*$/.test(clean(((el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || el.closest("label") || {}).textContent || ""));
+      if (!(el.required || el.getAttribute("aria-required") === "true" || star)) continue;
+      const key = (el.type === "radio" || el.type === "checkbox") && el.name ? `g:${el.name}` : el;
+      const filled = el.type === "radio" || el.type === "checkbox" ? el.checked : el.type === "file" ? !!(el.files && el.files.length) : !!clean(el.value);
+      const prev = groups.get(key);
+      groups.set(key, { el: (prev && prev.el) || el, filled: !!(prev && prev.filled) || filled });
+    }
+    const list = [...groups.values()];
+    return { total: list.length, filled: list.filter((g) => g.filled).length, firstEmpty: (list.find((g) => !g.filled) || {}).el || null };
+  }
+
+  let req = { total: 0, filled: 0, firstEmpty: null };
+  function footer() {
+    if (req.total && state.view !== "trabajando") {
+      const pct = Math.round((req.filled / req.total) * 100);
+      return `<div class="req"><div class="req-line"><span><b>${req.filled} de ${req.total}</b> obligatorios completos</span><span class="req-sep" aria-hidden="true">|</span><b>${pct}%</b>
+        ${req.filled < req.total ? `<button class="link" data-a="missing">Qué falta</button>` : ""}</div><div class="bar" role="progressbar" aria-label="Obligatorios completos" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div></div>`;
+    }
+    return `<p class="foot">Maru nunca envía nada por vos: revisás y enviás.</p>`;
+  }
+
+  /** Recalcula los obligatorios; redibuja sólo si cambió algo. */
+  function refreshRequired() {
+    const next = applicationForm() ? requiredStatus() : { total: 0, filled: 0, firstEmpty: null };
+    const changed = next.total !== req.total || next.filled !== req.filled;
+    req = next;
+    if (changed && state.open && host) render();
   }
 
   function view() {
@@ -300,14 +395,14 @@
         ${state.note ? `<p class="note" role="status">${esc(state.note)}</p>` : `<button class="btn neon" data-a="applied">Ya la envié</button><p class="small-center">Pasa a Postuladas en tu seguimiento, con la fecha.</p>`}
         <button class="btn ghost" data-a="contacts">Buscar a quien decide en LinkedIn</button>`;
     }
-    // Aviso: avance, CV y la acción que toca.
-    return `${jobHeader("Maru reconoció este aviso")}${stepsList()}${cvCard("Tu CV para este aviso")}
-      ${info.cv && info.cv.tailorUrl ? `<p class="muted" style="margin-top:-8px">¿Querés uno a medida? <a class="link" href="${esc(info.cv.tailorUrl)}" target="_blank" rel="noopener">Adaptalo en Maru ↗</a></p>` : ""}
+    // Aviso o formulario: el aviso, la acción que toca y lo que hace falta para esta postulación.
+    const form = applicationForm();
+    const quota = typeof info.quota === "number" ? info.quota : null;
+    const quotaText = quota === null ? "" : quota === 0 ? "Usaste los completados gratis de hoy" : quota === 1 ? "Te queda 1 uso hoy" : `Te quedan ${quota} usos hoy`;
+    return `${jobCard()}
+      <div class="cta"><button class="btn neon" data-a="go"${state.busy ? " disabled" : ""}>${form ? "Completar formulario" : "Ir al formulario y completar"}</button>${quotaText ? `<p class="quota">${esc(quotaText)}</p>` : ""}</div>
       ${state.note ? `<p class="note" role="status">${esc(state.note)}</p>` : ""}
-      <button class="btn neon" data-a="go"${state.busy ? " disabled" : ""}>Ir al formulario y completar</button>
-      <button class="btn ghost" data-a="contacts">Buscar a quien decide en LinkedIn</button>
-      <p class="muted">Maru encuentra a quien lidera el equipo y a quien recluta, y te deja cada invitación escrita.</p>
-      <button class="link" data-a="tracker" style="align-self:flex-start">Ver en mi seguimiento ↗</button>`;
+      ${needsList()}`;
   }
 
   /* ---------- Acciones ---------- */
@@ -402,6 +497,15 @@
     } else if (a === "focus") send({ type: "focus-field", id: el.getAttribute("data-id") });
     else if (a === "view-cv") send({ type: "view-cv" });
     else if (a === "tracker") send({ type: "open-maru", path: "/seguimiento" });
+    else if (a === "carta") send({ type: "open-maru", path: "/carta" });
+    else if (a === "datos") send({ type: "open-datos", section: state.info && state.info.datos && /países/.test(state.info.datos.text) ? "trabajo" : "preferencias" });
+    else if (a === "missing") {
+      const target = req.firstEmpty;
+      if (target) {
+        if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "center", behavior: "smooth" });
+        target.focus({ preventScroll: true });
+      }
+    }
     else if (a === "contacts") {
       el.disabled = true;
       const r = await send({ type: "contacts-tab" });
@@ -460,6 +564,7 @@
       loadInfo();
     } else if (!host || !host.isConnected) render();
     if (form && session.get(pendingKey()) === "1" && state.view !== "trabajando") preview();
+    refreshRequired();
     return true;
   }
 
@@ -475,12 +580,29 @@
       check();
     }, 400);
   });
+  let inputTimer = 0;
+  const onInput = (e) => {
+    if (host && e.composedPath && e.composedPath().includes(host)) return;
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(refreshRequired, 250);
+  };
+  document.addEventListener("input", onInput, true);
+  document.addEventListener("change", onInput, true);
+  // Al volver de «Tus datos para formularios», el panel muestra lo que quedó.
+  const onVisible = () => {
+    if (document.visibilityState === "visible" && host && host.isConnected) loadInfo();
+  };
+  document.addEventListener("visibilitychange", onVisible);
   check();
   obs.observe(document.documentElement, { childList: true, subtree: true });
 
   function destroy() {
     obs.disconnect();
     clearTimeout(timer);
+    clearTimeout(inputTimer);
+    document.removeEventListener("input", onInput, true);
+    document.removeEventListener("change", onInput, true);
+    document.removeEventListener("visibilitychange", onVisible);
     if (host) host.remove();
   }
 
@@ -488,6 +610,7 @@
     version: VERSION,
     applicationForm,
     jobPage,
+    requiredStatus,
     check,
     destroy,
     get panel() {

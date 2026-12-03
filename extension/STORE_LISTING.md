@@ -19,10 +19,11 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 > - **Verde** es lo que copiamos de tu CV, tal cual. **Amarillo** es lo que Maru redactó o dedujo: revisalo antes de enviar.
 > - Si preparaste la postulación en Maru, usamos tu CV personalizado para esa vacante y tu motivación, con tus palabras.
 > - Nunca enviamos el formulario: lo revisás y lo enviás vos.
-> - No completamos datos demográficos, consentimientos ni declaraciones juradas.
+> - No completamos consentimientos ni declaraciones juradas. Las preguntas de igualdad de oportunidades (género, origen, veterano, discapacidad) sólo si las activás en «Tus datos para formularios»: tus respuestas quedan en tu navegador y nunca se envían a Maru.
 > - No inventamos datos. Si algo no está en tu CV, lo dejamos vacío.
 > - Cuando enviás, te ofrecemos guardar la postulación en tu seguimiento de Maru.
-> - **En los portales que autorices,** Maru aparece sola en el formulario con «Completar con Maru», sin abrir el menú.
+> - **En los portales que autorices,** Maru aparece sola a la derecha del aviso y del formulario: el match, tus datos, el CV que se adjunta, la carta y cuántos obligatorios te faltan.
+> - **Tus datos para formularios:** permisos de trabajo por país, pretensión, disponibilidad y modalidad, cargados una vez.
 > - **Contactos de la vacante:** Maru busca en tu LinkedIn a tus contactos en la empresa, a quienes lideran el área, al equipo y a quienes reclutan para ese nivel. Te arma una ficha por persona (rol, señales, trayectoria y qué tienen en común con vos) y te deja cada invitación con la nota escrita. La enviás vos.
 >
 > Plan gratis: 4 autocompletados y 3 búsquedas de contactos por día.
@@ -33,7 +34,7 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 |---|---|
 | `activeTab` | Acceso sólo a la pestaña donde la persona abre Maru: clic en el ícono o Alt+Shift+M. Ahí se leen los campos del formulario y se completan. Se pierde al cambiar de página. |
 | `scripting` | Inyectar el script que lee y completa el formulario, y que muestra los avisos de Maru, en esa pestaña y sólo cuando la persona lo pide. Desde la 0.6.0, además, registrar el botón «Completar con Maru» (`launcher.js`) sólo en los portales de empleo para los que la persona ya dio permiso (`registerContentScripts`): el botón no lee ni manda nada hasta que la persona lo toca. |
-| `storage` | Guardar en la computadora el perfil, el CV para adjuntar, los datos extra, el cupo del día y las postulaciones preparadas en Maru. `storage.session` guarda, mientras dura la sesión del navegador, qué pestaña se completó, para ofrecer guardarla en el seguimiento. |
+| `storage` | Guardar en la computadora el perfil, el CV para adjuntar, tus datos para formularios (desde la 0.8.0, también las respuestas opcionales de igualdad de oportunidades, que no salen del navegador), el cupo del día y las postulaciones preparadas en Maru. `storage.session` guarda, mientras dura la sesión del navegador, qué pestaña se completó, para ofrecer guardarla en el seguimiento. |
 | `host_permissions`: `www.marucoach.com`, `marucoach.com` | La API de Maru (completar, leer el CV, imprimir el CV personalizado, seguimiento) y el puente que lee, en el mismo navegador, las postulaciones preparadas en marucoach.com y el último CV que la persona cargó ahí (desde la 0.5.1), para no pedírselo de nuevo en la extensión. |
 | `optional_host_permissions`: 25 ATS (greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com…) | Muchos formularios vienen en un iframe de un ATS dentro de la web de la empresa, y activeTab no alcanza para ese iframe. Si Maru detecta uno, pide permiso para ese dominio en el momento, con el clic de la persona en «Completar». Desde la 0.6.0, la persona también puede tocar «Mostrar Maru en todos los portales» en el popup para darlos juntos: así el botón de Maru aparece en el formulario de esos portales. Nunca se piden al instalar, y «Dejar de mostrarla» los quita. |
 | `optional_host_permissions`: `www.linkedin.com` | Sólo si la persona toca «Contactos de esta vacante en LinkedIn» y acepta el permiso en ese momento. La extensión busca la empresa de la vacante en el LinkedIn de la persona (su sesión, en su navegador) y abre su página para leer su identificador (desde la 0.5.2, para filtrar las búsquedas por «Empresa actual»; queda guardado en el navegador un mes), hace hasta cinco búsquedas de personas y dos de posts del último mes, lee los resultados visibles, abre hasta diez perfiles de la empresa para leer su titular, experiencia, educación y actividad (desde la 0.6.0, con pausas de varios segundos entre páginas) y, cuando la persona toca «Preparar invitación», abre ese perfil, toca «Conectar» y escribe la nota. Nunca envía la invitación ni mensajes: el botón «Enviar» lo aprieta la persona. No hace nada en LinkedIn por su cuenta ni en segundo plano. |
@@ -45,8 +46,8 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 | Tipo de dato | ¿Se recopila? | Detalle |
 |---|---|---|
 | Información de identificación personal | Sí | Nombre, email, teléfono y links del CV, para completar los campos. |
-| Información de salud | No | — |
-| Información financiera y de pago | No | La pretensión salarial sólo se usa si la persona la carga en «datos extra». |
+| Información de salud | No | Desde la 0.8.0, si la persona lo activa, su respuesta a «¿Tenés alguna discapacidad?» queda guardada sólo en el navegador para elegir esa opción en el formulario. No se envía a Maru ni a nadie. |
+| Información financiera y de pago | No | La pretensión salarial sólo se usa si la persona la carga en «Tus datos para formularios». |
 | Información de autenticación | No | La extensión no guarda contraseñas. Usa la sesión de Maru, si existe, para contar el cupo. |
 | Comunicaciones personales | No | — |
 | Ubicación | No | Sólo la ciudad o el país que figuran en el CV. |

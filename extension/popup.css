@@ -78,15 +78,17 @@ button:focus-visible, a:focus-visible, input:focus, textarea:focus { outline: 2p
 .drop:focus-within { outline: 2px solid var(--forest); outline-offset: 2px; }
 details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
 
-/* Tus datos para formularios. */
-.datos { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #eef0f2; padding-top: 16px; }
-.datos strong { font-size: 15px; }
-.datos p { margin-top: 3px; }
-.datos label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #3d4146; }
+/* Tus datos para formularios: una tarjeta que abre su página. */
+.datos-card { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-top: 1px solid #eef0f2; background: #fff; padding: 16px 0 0; text-align: left; color: var(--ink); }
+.datos-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.datos-text strong { font-size: 15px; }
+.datos-text .ok { color: var(--forest); font-weight: 600; }
+.datos-text .warn { color: #7a5100; }
+.datos-go { flex: none; font-size: 13px; font-weight: 600; color: var(--forest); }
+.datos-card:hover .datos-go { text-decoration: underline; }
 input, textarea { width: 100%; border: 1px solid #d5d9dc; border-radius: 10px; padding: 0 12px; height: 42px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
 textarea { height: auto; padding: 10px 12px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: #9aa0a6; }
-#saved { color: var(--forest); font-weight: 600; }
 
 kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: #fff; font-size: 11px; }
 #status { white-space: pre-line; }
