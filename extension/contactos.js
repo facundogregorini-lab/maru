@@ -61,7 +61,13 @@ async function update(patch) {
   await chrome.storage.local.set({ contactSets: all });
   return all[i];
 }
-const updateContact = (url, patch) => update((s) => ({ ...s, contactos: (s.contactos || []).map((c) => (c.url === url ? { ...c, ...patch } : c)) }));
+/** Los responsables quedan en el seguimiento de la cuenta (lo manda background.js; sin sesión no pasa nada). */
+const syncTracker = () => chrome.runtime.sendMessage({ type: "sync-contacts", key }).catch(() => {});
+async function updateContact(url, patch) {
+  const set = await update((s) => ({ ...s, contactos: (s.contactos || []).map((c) => (c.url === url ? { ...c, ...patch } : c)) }));
+  if (patch.estado) syncTracker();
+  return set;
+}
 
 /* ---------- Maru ---------- */
 
@@ -319,6 +325,7 @@ async function search() {
       promptVersion: out.promptVersion || "",
       at: Date.now(),
     });
+    syncTracker();
   } catch (err) {
     if (!(err instanceof UserError)) console.error(err);
     await update({ estado: "error", paso: "", error: err instanceof UserError ? err.message : "Algo salió mal. Probá de nuevo.", actions: (err && err.actions) || [] });

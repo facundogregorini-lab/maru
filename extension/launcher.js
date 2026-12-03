@@ -3,7 +3,7 @@
 // permisos). Cuando la página muestra un formulario de postulación, aparece una pastilla abajo a la izquierda (a la derecha van los avisos de content.js y los chats de los portales):
 // «Completar con Maru» y «Contactos en LinkedIn». No lee ni manda nada hasta que la persona toca un botón.
 (() => {
-  const VERSION = "0.6.0";
+  const VERSION = "0.7.0";
   if (window !== window.top || window.__maruLauncher?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";

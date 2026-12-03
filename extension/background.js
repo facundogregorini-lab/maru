@@ -321,7 +321,19 @@ async function fillTab(tab) {
   await toast(tabId, summary, { actions });
 
   // Queda atento al envío para ofrecer guardarla en el seguimiento (nunca envía nada).
-  await chrome.storage.session.set({ [`track:${tabId}`]: { page, company: post ? post.company : "", ats: atsOf(tab.url) || atsOf(frameUrls[0] || ""), at: Date.now(), asked: false } });
+  await chrome.storage.session.set({
+    [`track:${tabId}`]: {
+      page,
+      company: post ? post.company : "",
+      title: post ? post.title : "",
+      jobUrl: post && /^https?:\/\//.test(post.jobUrl || "") ? post.jobUrl : "",
+      ats: atsOf(tab.url) || atsOf(frameUrls[0] || ""),
+      at: Date.now(),
+      asked: false,
+    },
+  });
+  // El paso «Formulario con la extensión» queda anotado en la tarjeta del seguimiento (sin sesión, no pasa nada).
+  if (total.completados) trackFilled(page, post);
   await run(tabId, () => window.__maru.watch(), [], [0]).catch(() => {});
 
   return { ...total, summary, tailored, company: post ? post.company : "", page, remaining: data.remaining, limit: data.limit };
@@ -391,7 +403,13 @@ async function trackApplication(tabId, page, extra = {}) {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: page.url, title: (page.title || "").slice(0, 300), company: (extra.company || "").slice(0, 200), ats: extra.ats || "" }),
+      body: JSON.stringify({
+        url: page.url,
+        title: (extra.title || page.title || "").slice(0, 300),
+        company: (extra.company || "").slice(0, 200),
+        ats: extra.ats || "",
+        ...(/^https?:\/\//.test(extra.jobUrl || "") ? { jobUrl: extra.jobUrl } : {}),
+      }),
     });
     if (res.ok) {
       if (tabId) await toast(tabId, "Guardada en tu seguimiento como Postulada.");
@@ -410,6 +428,66 @@ async function trackApplication(tabId, page, extra = {}) {
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.session.remove(`track:${tabId}`).catch(() => {});
 });
+
+/* ---------- Seguimiento en la cuenta (0.7.0) ---------- */
+
+/** Manda algo al seguimiento de la cuenta. Sin sesión o sin conexión devuelve false y no molesta a la persona. */
+async function postTracking(path, body) {
+  const { server } = await settings();
+  try {
+    const res = await fetch(`${server}${path}`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** La extensión completó el formulario: suma el paso «Formulario con la extensión» a la tarjeta, sin moverla. */
+function trackFilled(page, post) {
+  return postTracking("/api/tracking/application", {
+    url: page.url,
+    title: String((post && post.title) || page.title || "").slice(0, 300),
+    company: String((post && post.company) || "").slice(0, 200),
+    ...(post && /^https?:\/\//.test(post.jobUrl || "") ? { jobUrl: post.jobUrl } : {}),
+    stage: "completada",
+  });
+}
+
+/** Invitado o conectado en LinkedIn = invitación enviada en el seguimiento. «Respondió» lo marca la persona en Maru. */
+const CONTACT_STATUS = { invitado: "enviada", conectado: "enviada" };
+
+/** Lo que va al seguimiento de un set de contactos: nombre, cargo, rol, link, invitación y estado. Nada más. */
+function contactsPayload(set) {
+  const contacts = (set.contactos || [])
+    .map((c) => ({ c, url: profileUrl(c.url) }))
+    .filter(({ c, url }) => url && c.nombre)
+    .slice(0, 20)
+    .map(({ c, url }) => ({
+      url,
+      name: String(c.nombre).slice(0, 120),
+      role: String(c.cargo || "").slice(0, 200),
+      kind: String(c.rol || c.tipo || "").slice(0, 40),
+      ...(c.nota ? { note: String(c.nota).slice(0, 600) } : {}),
+      status: CONTACT_STATUS[c.estado] || "pendiente",
+    }));
+  const post = set.postulacion || {};
+  return {
+    url: set.page && set.page.url,
+    ...(/^https?:\/\//.test(set.jobUrl || "") ? { jobUrl: set.jobUrl } : {}),
+    title: String(set.puesto || post.puesto || "").slice(0, 300),
+    company: String(set.empresa || post.empresa || "").slice(0, 200),
+    contacts,
+  };
+}
+
+/** Los responsables de esta vacante quedan en la tarjeta del seguimiento (al terminar la búsqueda y al invitar). */
+async function syncContacts(key) {
+  const set = (await contactSets()).find((s) => s.key === key);
+  if (!set || set.estado !== "listo" || !set.page || !(set.contactos || []).length) return false;
+  const body = contactsPayload(set);
+  if (!body.contacts.length) return false;
+  return postTracking("/api/tracking/contacts", body);
+}
 
 /* ---------- Contactos de la vacante en LinkedIn ---------- */
 
@@ -476,6 +554,7 @@ async function startContacts(given) {
       estado: "nuevo",
       page: { url: page.url.slice(0, 2000), title: page.title.slice(0, 500), text: page.text },
       ...(post ? { postulacion: { empresa: String(post.company || "").slice(0, 200), puesto: String(post.title || "").slice(0, 300) } } : {}),
+      ...(post && /^https?:\/\//.test(post.jobUrl || "") ? { jobUrl: post.jobUrl.slice(0, 2000) } : {}),
       contactos: [],
       at: Date.now(),
     };
@@ -490,16 +569,18 @@ async function markInvited(url) {
   const target = profileUrl(url);
   if (!target) return;
   const sets = await contactSets();
-  let changed = false;
+  const changed = new Set();
   for (const set of sets) {
     for (const c of set.contactos || []) {
       if (c.url === target && c.estado !== "invitado") {
         c.estado = "invitado";
-        changed = true;
+        changed.add(set.key);
       }
     }
   }
-  if (changed) await chrome.storage.local.set({ contactSets: sets });
+  if (!changed.size) return;
+  await chrome.storage.local.set({ contactSets: sets });
+  for (const key of changed) await syncContacts(key);
 }
 
 /* ---------- Botón de Maru en los portales (launcher.js, 0.6.0) ---------- */
@@ -591,6 +672,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     markInvited(msg.url || sender.tab.url);
     return;
   }
+  if (msg.type === "sync-contacts" && sender.id === chrome.runtime.id && (sender.url || "").startsWith(chrome.runtime.getURL("contactos.html")) && typeof msg.key === "string") {
+    syncContacts(msg.key).then((ok) => sendResponse({ ok }));
+    return true;
+  }
   if (msg.type === "postulaciones") {
     // Sólo el puente que corre en el sitio de Maru puede escribir esto.
     const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
@@ -636,5 +721,6 @@ chrome.commands.onCommand.addListener((command) => {
 // Para los tests de punta a punta.
 self.fillActiveTab = fillActiveTab;
 self.trackApplication = trackApplication;
+self.contactsPayload = contactsPayload;
 self.contactKey = contactKey;
 self.syncLauncher = syncLauncher;

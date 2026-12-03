@@ -53,7 +53,38 @@ export const CONTACT_STATUSES: readonly { id: ContactStatus; label: string }[] =
   { id: "respondio", label: "Respondió" },
 ];
 
-export const CONTACT_KINDS: Record<string, string> = { hiring_manager: "Hiring manager", recruiter: "Recluta", people: "People" };
+/** Rol de cada responsable, como lo clasifica la extensión (0.6.0+; los tres primeros son de la 0.5.x). */
+export const CONTACT_KINDS: Record<string, string> = {
+  hiring_manager: "Hiring manager",
+  recruiter: "Recluta",
+  people: "People",
+  puede_referirte: "Puede referirte",
+  lider_area: "Líder del área",
+  jefe_directo: "Probable jefe directo",
+  equipo: "Equipo",
+  recruiting: "Recruiting",
+  recruiting_liderazgo: "Recruiting de liderazgo",
+};
+
+export const MAX_CONTACTS = 20;
+const CONTACT_RANK: Record<ContactStatus, number> = { pendiente: 0, enviada: 1, respondio: 2 };
+
+/**
+ * Suma los responsables que trae la extensión a los de la tarjeta, por link de perfil. Los datos (cargo, invitación)
+ * se actualizan; el estado nunca retrocede: si la persona marcó «Respondió», una búsqueda nueva no lo pisa.
+ */
+export function mergeContacts(prev: TrackContact[] | undefined, incoming: TrackContact[]): TrackContact[] {
+  const out = [...(prev ?? [])];
+  for (const c of incoming) {
+    const i = out.findIndex((p) => p.url === c.url);
+    if (i < 0) out.push(c);
+    else {
+      const keep = CONTACT_RANK[out[i].status] >= CONTACT_RANK[c.status];
+      out[i] = { ...out[i], ...c, note: c.note || out[i].note, status: keep ? out[i].status : c.status, at: keep ? out[i].at : c.at };
+    }
+  }
+  return out.slice(0, MAX_CONTACTS);
+}
 
 export const STATUSES: readonly { id: TrackStatus; label: string; one: string }[] = [
   { id: "guardada", label: "Guardadas", one: "Guardada" },
@@ -85,6 +116,10 @@ export type TrackInput = {
   artifact?: ArtifactKind | ArtifactKind[];
   /** Pisa el estado aunque sea "para atrás" (lo elige la persona). */
   force?: boolean;
+  /** Responsables que trae la extensión: se suman a los de la tarjeta (`mergeContacts`). */
+  contacts?: TrackContact[];
+  /** Si no hay tarjeta con ese link, también vale una con el mismo puesto y empresa (la extensión lee LinkedIn y la tarjeta tiene el link del ATS). */
+  matchByName?: boolean;
 };
 
 const fold = (s: string) =>
@@ -144,10 +179,12 @@ function findIndex(items: TrackItem[], input: TrackInput): number {
   const id = trackId(input);
   const url = normalizeUrl(input.jobUrl ?? "");
   const key = `${fold(input.title)}|${fold(input.company)}`;
-  return items.findIndex(
+  const i = items.findIndex(
     // Una tarjeta sin link (agregada a mano) es la misma si coincide puesto y empresa, aunque ahora llegue con link.
     (it) => it.id === id || (url && normalizeUrl(it.jobUrl) === url) || (!it.jobUrl && `${fold(it.title)}|${fold(it.company)}` === key),
   );
+  if (i >= 0 || !input.matchByName || !fold(input.title) || !fold(input.company)) return i;
+  return items.findIndex((it) => `${fold(it.title)}|${fold(it.company)}` === key);
 }
 
 /**
@@ -182,7 +219,7 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     status,
     artifacts,
     notes: prev?.notes ?? "",
-    ...(prev?.contacts?.length ? { contacts: prev.contacts } : {}),
+    ...(prev?.contacts?.length || input.contacts?.length ? { contacts: mergeContacts(prev?.contacts, input.contacts ?? []) } : {}),
     ...(prev?.appliedAt ? { appliedAt: prev.appliedAt } : status === "postulada" && prev?.status !== "postulada" ? { appliedAt: now } : {}),
     createdAt: prev?.createdAt ?? now,
     updatedAt: now,
