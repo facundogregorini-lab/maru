@@ -169,3 +169,34 @@ export function Label({ children, hint, htmlFor }: { children: React.ReactNode; 
     </label>
   );
 }
+
+export function Toggle({ checked, onChange, label, hint, id }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; id: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <div>
+        <label htmlFor={id} className="text-sm font-semibold">{label}</label>
+        {hint && <p className="text-xs text-muted">{hint}</p>}
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 ${checked ? "bg-forest" : "bg-black/20"}`}
+      >
+        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${checked ? "translate-x-6" : "translate-x-1"}`} />
+        <span className="sr-only">{checked ? "Activado" : "Desactivado"}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Zonas horarias del navegador (vacío si no las informa). */
+export function timezones(): string[] {
+  try {
+    return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    return [];
+  }
+}

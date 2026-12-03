@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { requestLogin } from "@/lib/loginRequest";
 import { COUNTRY_OPTIONS, VISA_COUNTRY_OPTIONS } from "@/lib/radar/settings";
@@ -10,7 +11,7 @@ import { trackRadar } from "@/lib/radar/analytics";
 import type { MonitoringRun } from "@/lib/radar/types";
 import { radarApi } from "./api";
 import { SOURCE_STATUS_LABEL, ago, fmtDate } from "./bits";
-import { Drawer, EmptyState, Label, Notice, Skeleton, Tag, btnDark, btnGhost, card, field, useToast } from "./ui";
+import { Drawer, EmptyState, Label, Notice, Skeleton, Tag, Toggle, btnDark, btnGhost, card, field, useToast } from "./ui";
 
 type Status = { enabled: boolean; lastRun: MonitoringRun | null; sources: { expected: number; verified: number; manual: number; errors: number }; nextDueAt: string | null; history: MonitoringRun[] };
 const RUN_LABEL: Record<string, string> = { ...SOURCE_STATUS_LABEL, skipped: "Salteada (sin tiempo)", locked: "Otra revisión en curso" };
@@ -88,7 +89,6 @@ function MonitoringPanel({ enabled }: { enabled: boolean }) {
   );
 }
 
-const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const FREQ_LABEL: Record<Frequency, string> = { diaria: "Diaria", semanal: "Semanal", mensual: "Mensual", pausada: "Pausada" };
 const WEIGHTS: [keyof MatchWeights, string][] = [
   ["experiencia", "Experiencia y competencias"],
@@ -98,36 +98,6 @@ const WEIGHTS: [keyof MatchWeights, string][] = [
   ["interes", "Interés por empresa o sector"],
 ];
 
-function Toggle({ checked, onChange, label, hint, id }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; id: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-3">
-      <div>
-        <label htmlFor={id} className="text-sm font-semibold">{label}</label>
-        {hint && <p className="text-xs text-muted">{hint}</p>}
-      </div>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 ${checked ? "bg-forest" : "bg-black/20"}`}
-      >
-        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${checked ? "translate-x-6" : "translate-x-1"}`} />
-        <span className="sr-only">{checked ? "Activado" : "Desactivado"}</span>
-      </button>
-    </div>
-  );
-}
-
-function timezones(): string[] {
-  try {
-    return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
-  } catch {
-    return [];
-  }
-}
-
 /** Automatización: guarda y lee las preferencias de monitoreo. En esta etapa no ejecuta revisiones ni envía avisos. */
 export default function SettingsView() {
   const { email } = useAuth();
@@ -136,7 +106,6 @@ export default function SettingsView() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const toast = useToast();
-  const zones = useMemo(timezones, []);
 
   useEffect(() => {
     if (!email) return;
@@ -314,48 +283,8 @@ export default function SettingsView() {
 
           <section className={`${card} p-5`} aria-labelledby="ajustes-alertas">
             <h2 id="ajustes-alertas" className="text-lg font-bold">Alertas y resumen semanal</h2>
-            <Toggle id="radar-alertas" checked={s.instantAlerts.enabled} onChange={(enabled) => up({ instantAlerts: { ...s.instantAlerts, enabled } })} label="Alertas inmediatas de P1" hint="Sólo con match alto y sin requisitos que te dejen afuera." />
-            <div className="flex items-center justify-between gap-4 border-t border-line py-3">
-              <label htmlFor="radar-umbral" className="text-sm font-semibold">Match mínimo para alertar</label>
-              <select id="radar-umbral" value={s.instantAlerts.threshold} onChange={(e) => up({ instantAlerts: { ...s.instantAlerts, threshold: Number(e.target.value) } })} className={`${field.replace("w-full ", "")} w-28 shrink-0`}>
-                {[80, 85, 90, 95].map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-            <div className="border-t border-line">
-              <Toggle id="radar-digest" checked={s.digest.enabled} onChange={(enabled) => up({ digest: { ...s.digest, enabled } })} label="Resumen semanal" hint="Las mejores 5 oportunidades, cambios, errores y cobertura." />
-            </div>
-            <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-3">
-              <div>
-                <Label htmlFor="radar-dia">Día</Label>
-                <select id="radar-dia" value={s.digest.day} onChange={(e) => up({ digest: { ...s.digest, day: Number(e.target.value) } })} className={field}>
-                  {DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="radar-hora">Hora</Label>
-                <input id="radar-hora" type="time" value={s.digest.time} onChange={(e) => up({ digest: { ...s.digest, time: e.target.value } })} className={field} />
-              </div>
-              <div>
-                <Label htmlFor="radar-tz">Zona horaria</Label>
-                {zones.length ? (
-                  <select id="radar-tz" value={s.timezone} onChange={(e) => up({ timezone: e.target.value })} className={field}>
-                    {!zones.includes(s.timezone) && <option value={s.timezone}>{s.timezone}</option>}
-                    {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
-                  </select>
-                ) : (
-                  <input id="radar-tz" value={s.timezone} onChange={(e) => up({ timezone: e.target.value })} className={field} placeholder="America/Argentina/Buenos_Aires" />
-                )}
-              </div>
-            </div>
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="text-sm font-semibold">Canales</p>
-              <p className="mt-1 text-sm">En Maru <Tag tone="ok">Siempre</Tag></p>
-              <label className="mt-2 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={s.channels.email} onChange={(e) => up({ channels: { ...s.channels, email: e.target.checked } })} className="h-4 w-4 accent-ink" />
-                Quiero recibir las alertas y el resumen también por email
-              </label>
-              <p className="mt-1 text-xs text-muted">Se mandan a {email}. Cada email trae un link para darte de baja. Nada de WhatsApp.</p>
-            </div>
+            <p className="mt-1 text-sm text-muted">Las alertas de tus empresas y de Match se configuran juntas en Alertas: de qué prioridades te avisamos, desde qué match, el resumen semanal y el email.</p>
+            <Link href="/alertas" className={`${btnDark} mt-3`}>Ir a Alertas</Link>
           </section>
         </div>
 

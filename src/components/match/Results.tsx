@@ -221,6 +221,9 @@ export default function Results({
         <button type="button" onClick={() => setShowAlerts((x) => !x)} aria-expanded={showAlerts} className={`rounded-full border px-4 py-2 text-sm transition ${showAlerts ? "border-brand bg-brand-soft text-brand-dark" : "border-line bg-paper hover:border-brand"}`}>
           🔔 Alertas por mail
         </button>
+        <a href="/alertas" className="rounded-full border border-line bg-paper px-4 py-2 text-sm transition hover:border-brand hover:text-brand">
+          Todas mis alertas
+        </a>
         <button type="button" onClick={() => setAdding(true)} className="rounded-full border border-line bg-paper px-4 py-2 text-sm transition hover:border-brand hover:text-brand">
           + Agregar una búsqueda
         </button>

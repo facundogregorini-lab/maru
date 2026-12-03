@@ -20,14 +20,15 @@ const MAX_ATTEMPTS = 3;
 export const alertKey = (uid: string, jobId: string) => `${uid}|${jobId}|alert`;
 export const digestKey = (uid: string, week: string) => `${uid}|digest|${week}`;
 
-/** Alerta inmediata: empresa P1, match ≥ umbral, elegible, que encaja, al día y no descartada. */
+/** Alerta inmediata: empresa de una prioridad elegida (P1 si no eligió), match ≥ umbral, elegible, que encaja, al día y no descartada. */
 export function alertCandidates(jobs: DetectedJob[], settings: RadarSettings): DetectedJob[] {
   if (!settings.enabled || !settings.instantAlerts.enabled) return [];
+  const priorities = new Set<string>(settings.instantAlerts.priorities?.length ? settings.instantAlerts.priorities : ["P1"]);
   return jobs.filter((j) => {
     const m = j.match;
     // «Elegible con visa» entra igual que el resto: con el umbral y sin exclusión dura (ciudadanía, ITAR o «no tramita visa»).
     const hardVisa = m?.visa?.status === "excluded" || m?.visa?.status === "us_person";
-    return j.priority === "P1" && !!m && m.score !== null && m.score >= settings.instantAlerts.threshold && m.eligibility === "eligible" && !m.rejected && !m.stale && !hardVisa && m.disposition !== "dismissed";
+    return !!j.priority && priorities.has(j.priority) && !!m && m.score !== null && m.score >= settings.instantAlerts.threshold && m.eligibility === "eligible" && !m.rejected && !m.stale && !hardVisa && m.disposition !== "dismissed";
   });
 }
 
