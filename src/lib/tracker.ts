@@ -29,6 +29,8 @@ export type TrackItem = {
   appliedAt?: number;
   /** Responsables de la búsqueda que encontró la extensión en el LinkedIn de la persona, con lo que hizo con cada uno. */
   contacts?: TrackContact[];
+  /** Pasos que la persona marcó como hechos a mano (los hizo fuera de Maru y no quedaron registrados). */
+  marked?: ManualStep[];
   createdAt: number;
   updatedAt: number;
 };
@@ -220,6 +222,7 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     artifacts,
     notes: prev?.notes ?? "",
     ...(prev?.contacts?.length || input.contacts?.length ? { contacts: mergeContacts(prev?.contacts, input.contacts ?? []) } : {}),
+    ...(prev?.marked?.length ? { marked: prev.marked } : {}),
     ...(prev?.appliedAt ? { appliedAt: prev.appliedAt } : status === "postulada" && prev?.status !== "postulada" ? { appliedAt: now } : {}),
     createdAt: prev?.createdAt ?? now,
     updatedAt: now,
@@ -284,7 +287,12 @@ export const hasArtifact = (it: TrackItem, kind: ArtifactKind) => it.artifacts.s
 export const contactedCount = (it: TrackItem) => (it.contacts ?? []).filter((c) => c.status !== "pendiente").length;
 
 export type StepState = "hecho" | "pendiente" | "alerta";
-export type TrackStep = { id: "cv" | "enviada" | "responsables"; label: string; state: StepState };
+export type ManualStep = "cv" | "responsables";
+/** toggle: si la persona puede marcarlo con un clic («hacer») o desmarcar lo que marcó a mano («deshacer»). */
+export type TrackStep = { id: "cv" | "enviada" | "responsables"; label: string; state: StepState; toggle?: "hacer" | "deshacer" };
+
+const isMarked = (it: TrackItem, step: ManualStep) => !!it.marked?.includes(step);
+const cvDone = (it: TrackItem) => hasArtifact(it, "cv") || isMarked(it, "cv");
 export type NextAction =
   | { kind: "tool"; to: "postulacion" | "carta" | "entrevista"; label: string }
   | { kind: "aplicar"; label: string }
@@ -299,13 +307,20 @@ export function trackSteps(it: TrackItem): TrackStep[] {
   const n = contactedCount(it);
   const total = it.contacts?.length ?? 0;
   const late = it.status === "entrevista" || it.status === "oferta" || it.status === "descartada";
+  const manual = (step: ManualStep, real: boolean): TrackStep["toggle"] => (real ? undefined : isMarked(it, step) ? "deshacer" : "hacer");
   const steps: TrackStep[] = [
-    { id: "cv", label: "CV a medida", state: hasArtifact(it, "cv") ? "hecho" : "pendiente" },
-    { id: "enviada", label: it.appliedAt && sent ? `Enviada el ${fmtShort(it.appliedAt)}` : "Postulación enviada", state: sent ? "hecho" : "pendiente" },
+    { id: "cv", label: "CV a medida", state: cvDone(it) ? "hecho" : "pendiente", toggle: manual("cv", hasArtifact(it, "cv")) },
+    {
+      id: "enviada",
+      label: it.appliedAt && sent ? `Enviada el ${fmtShort(it.appliedAt)}` : "Postulación enviada",
+      state: sent ? "hecho" : "pendiente",
+      toggle: it.status === "guardada" ? "hacer" : it.status === "postulada" ? "deshacer" : undefined,
+    },
     {
       id: "responsables",
-      label: n > 0 ? `Responsables contactados: ${n} de ${total}` : "Responsables sin contactar",
-      state: n > 0 ? "hecho" : it.status === "postulada" ? "alerta" : "pendiente",
+      label: n > 0 ? `Responsables contactados: ${n} de ${total}` : isMarked(it, "responsables") ? "Responsables contactados" : "Responsables sin contactar",
+      state: n > 0 || isMarked(it, "responsables") ? "hecho" : it.status === "postulada" ? "alerta" : "pendiente",
+      toggle: manual("responsables", n > 0),
     },
   ];
   return late ? steps.filter((s) => s.state === "hecho") : steps;
@@ -315,14 +330,32 @@ const fmtShort = (t: number) => new Date(t).toLocaleDateString("es-AR", { day: "
 
 /** La única acción que propone la tarjeta: la que toca según el estado y lo que ya se hizo. */
 export function nextAction(it: TrackItem): NextAction | null {
-  if (it.status === "guardada") return hasArtifact(it, "cv") ? { kind: "aplicar", label: "Ya me postulé" } : { kind: "tool", to: "postulacion", label: "Adaptar mi CV" };
+  if (it.status === "guardada") return cvDone(it) ? { kind: "aplicar", label: "Ya me postulé" } : { kind: "tool", to: "postulacion", label: "Adaptar mi CV" };
   if (it.status === "postulada") {
-    if (contactedCount(it) === 0) return { kind: "contactar", label: "Contactar responsables" };
+    if (contactedCount(it) === 0 && !isMarked(it, "responsables")) return { kind: "contactar", label: "Contactar responsables" };
     if (!hasArtifact(it, "carta")) return { kind: "tool", to: "carta", label: "Escribir mi carta" };
     return null;
   }
   if (it.status === "entrevista") return { kind: "tool", to: "entrevista", label: "Practicar la entrevista" };
   return null;
+}
+
+/** Un clic en un paso: lo marca como hecho (o desmarca lo que se marcó a mano). «Enviada» usa «Ya me postulé». */
+export function toggleStep(id: string, step: TrackStep["id"]): void {
+  if (step === "enviada") {
+    const it = read().find((x) => x.id === id);
+    if (it?.status === "guardada") markApplied(id);
+    else if (it?.status === "postulada") unmarkApplied(id);
+    return;
+  }
+  patch(id, (it) => {
+    const on = isMarked(it, step);
+    const marked = on ? (it.marked ?? []).filter((x) => x !== step) : [...(it.marked ?? []), step];
+    const { marked: _drop, ...rest } = it;
+    void _drop;
+    return marked.length ? { ...rest, marked } : rest;
+  });
+  capture("seguimiento_paso_manual", { paso: step });
 }
 
 export function setNotes(id: string, notes: string): void {
