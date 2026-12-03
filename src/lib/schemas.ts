@@ -74,6 +74,18 @@ export const QuestionSchema = z.object({
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
+/** Pregunta de la postulación: dice qué brechas cubre y qué parte del match puede mejorar (src/lib/fitProgress.ts). */
+export const AnalysisQuestionSchema = QuestionSchema.extend({
+  brechas: z.array(z.number()).describe("Índices (desde 0) de las brechas de la lista que esta respuesta ayudaría a cubrir; vacío si ninguna"),
+  parte: z
+    .enum(["requisitos", "preferencias"])
+    .describe("preferencias: ubicación, relocación, modalidad, salario o disponibilidad. requisitos: experiencia, herramientas, logros, permisos de trabajo"),
+  opciones_que_no_suman: z
+    .array(z.string())
+    .describe("Las respuestas rápidas que significan que la persona no cumple (ej. 'Necesito sponsor', 'No me mudaría'), copiadas tal cual; vacío si ninguna"),
+});
+export type AnalysisQuestion = z.infer<typeof AnalysisQuestionSchema>;
+
 export const AnalysisSchema = z.object({
   puesto: z.string(),
   empresa: z.string(),
@@ -87,7 +99,7 @@ export const AnalysisSchema = z.object({
   fortalezas_detectadas: z.array(z.string()).describe("Por qué esta persona encaja, basado en su CV y su feedback"),
   brechas: z.array(z.string()).describe("Requisitos que el CV no evidencia todavía"),
   preguntas: z
-    .array(QuestionSchema)
+    .array(AnalysisQuestionSchema)
     .describe("Entre 3 y 5 preguntas para cubrir brechas y conseguir logros concretos. No preguntes datos que ya están en el CV."),
   campos_formulario: z.array(FormFieldSchema),
   template_recomendado: z.enum(TEMPLATE_IDS),

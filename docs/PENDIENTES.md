@@ -8,7 +8,8 @@ Pedido del dueño (03/12/2026), con la propuesta visual en el lienzo «Maru · P
 2. **Preguntas vinculadas a brechas.** `AnalysisSchema`: cada brecha con tipo (requisito del aviso / evidencia) y cada pregunta con las brechas y la parte del match que cubre. En la lista de brechas, «Pregunta 3 ↓» y «✓ Cubierta». Los puntos que suma cada respuesta los reparte el código con lo que falta en requisitos y preferencias, no la IA. Responder que no (sponsor, no se muda) se declara y no suma.
 3. **Re-evaluación real.** Al generar con respuestas, volver a puntuar requisitos y preferencias con el evaluador de `rerank.ts` (un aviso) para que el número final sea medido. Sin match previo (link pegado, extensión): decidir si se corre el evaluador o no se muestra el anillo; revisar topes de `docs/IMPORTACIONES.md`.
 
-- **Hecho (03/12/2026): PR 1** (esta rama). Tests: `tests/handoff-match.test.ts`.
+- **Hecho (03/12/2026): PR 1** (PR #281, en producción). Tests: `tests/handoff-match.test.ts`.
+- **Hecho (03/12/2026): PR 2** (esta rama). `AnalysisQuestionSchema` en `src/lib/schemas.ts` (`brechas`, `parte`, `opciones_que_no_suman`) y una línea más en `ANALYZE_SYSTEM`. La cuenta está en `src/lib/fitProgress.ts`: lo que falta en requisitos y preferencias se multiplica por la parte de las brechas que las preguntas cubren y se reparte entre las preguntas de cada parte; tope 99. En `Questions.tsx`: «Pregunta N ↓» abre la sección y lleva a la pregunta, «✓ Cubierta», «Declarada», chip «+N en requisitos» y «No suma». `MatchFit.tsx` muestra el match actual, lo sumado en neón y hasta dónde puede llegar. Las sesiones guardadas antes de este cambio no traen los vínculos: se ven como antes, sin puntos. Tests: `tests/fit-progress.test.ts`.
 
 ## Seguimiento con pasos, «Ya me postulé» y responsables (plan en curso, desde 03/12/2026)
 
