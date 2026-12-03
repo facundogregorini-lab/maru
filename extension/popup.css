@@ -1,98 +1,109 @@
+/* Popup de Maru (0.7.2): blanco, negro y verde neón, como el sitio y el panel de los portales. */
 :root {
-  --cream: #ffffff;
-  --paper: #ffffff;
-  --line: #e5e7eb;
-  --ink: #0a0a0a;
-  --muted: #5f6672;
-  --clay: #0a0a0a; /* botones principales: negro, como la web */
-  --clay-dark: #000000;
-  --sage: #1c8c4c;
+  --line: #e2e5e8;
+  --ink: #000000;
+  --muted: #5c6066;
+  --neon: #00f0a0;
+  --neon-deep: #00d795;
+  --forest: #136c39;
   --mint: #effbe8;
+  --surface: #f5f6f7;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  width: 360px;
-  padding: 16px;
-  background: var(--cream);
+  width: 380px;
+  padding: 20px;
+  background: #fff;
   color: var(--ink);
-  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
-header { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+header { display: flex; gap: 12px; align-items: center; }
 header div:last-child { display: flex; flex-direction: column; }
-.logo { width: 36px; height: 36px; border-radius: 50%; background: #00f0a0; padding: 4px; image-rendering: pixelated; }
-.brand { font-size: 20px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; }
+.logo { width: 44px; height: 44px; border-radius: 50%; background: var(--neon); box-shadow: 0 0 0 3px var(--neon); image-rendering: pixelated; }
+.brand { font-size: 26px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; }
 h1 { font-size: 17px; margin: 0 0 4px; }
-p { margin: 0 0 12px; }
+p { margin: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .center { text-align: center; }
-section { display: flex; flex-direction: column; gap: 10px; }
-.drop {
-  display: block; border: 1.5px dashed var(--line); border-radius: 12px; padding: 16px; background: var(--paper);
-  text-align: center; cursor: pointer; color: var(--muted);
-}
-.drop:hover { border-color: var(--clay); }
-/* Oculto a la vista pero no al teclado: el label se puede elegir con Tab y Enter. */
-.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
-.drop { position: relative; }
-.drop:focus-within { outline: 2px solid var(--clay); outline-offset: 2px; }
-textarea, input[type="url"] {
-  width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--paper);
-  color: var(--ink); font: inherit; resize: vertical;
-}
-textarea:focus, input:focus { outline: 2px solid var(--clay); outline-offset: 0; }
-details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
+section { display: flex; flex-direction: column; gap: 12px; }
 button { font: inherit; cursor: pointer; }
-.primary {
-  border: 0; border-radius: 999px; background: var(--clay); color: #fff; padding: 10px 16px; font-weight: 600;
-}
-.primary:hover { background: var(--clay-dark); }
+button:focus-visible, a:focus-visible, input:focus, textarea:focus { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+/* Activar en los portales: tarjeta negra, lo primero del popup. */
+.activate { border-radius: 18px; background: #000; color: #fff; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.eyebrow { font-size: 12px; font-weight: 700; color: var(--neon); text-transform: uppercase; letter-spacing: 0.06em; }
+.activate-title { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.activate-text { font-size: 14px; line-height: 1.5; color: #d7dadd; }
+.portals-on { display: flex; gap: 10px; align-items: center; border-radius: 12px; background: var(--mint); padding: 10px 12px; font-size: 13px; font-weight: 600; }
+.portals-on span:nth-child(2) { flex: 1; }
+.check { width: 20px; height: 20px; border-radius: 50%; background: var(--neon); display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+
+/* Versión nueva: una línea. */
+.update { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; border-radius: 12px; background: #fff7e0; padding: 10px 12px; font-size: 13px; }
+.update span { color: #3d4146; }
+.update a { color: var(--forest); font-weight: 700; }
+
+/* Botones. */
+.neon { border: 0; border-radius: 14px; background: var(--neon); color: #000; padding: 15px 16px; font-size: 16px; font-weight: 700; width: 100%; }
+.neon:hover { background: var(--neon-deep); }
+.neon:disabled { opacity: 0.6; cursor: default; }
+.ghost { border: 1.5px solid #000; border-radius: 14px; background: #fff; color: #000; padding: 12px 16px; font-size: 15px; font-weight: 600; width: 100%; }
+.ghost:hover { background: var(--surface); }
+.ghost:disabled { opacity: 0.6; cursor: default; }
+.primary { border: 0; border-radius: 999px; background: #000; color: #fff; padding: 10px 16px; font-weight: 600; }
 .primary:disabled { opacity: 0.5; cursor: default; }
-.big { padding: 13px 16px; font-size: 15px; }
-.link { border: 0; background: none; color: var(--clay); padding: 0; text-decoration: underline; }
-.card {
-  display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
-  background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
-}
-.card div { display: flex; flex-direction: column; min-width: 0; }
-.extras { display: flex; flex-direction: column; gap: 6px; }
-kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: var(--paper); font-size: 11px; }
-#status { margin: 12px 0 0; white-space: pre-line; }
+.link { border: 0; background: none; color: var(--forest); padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.hint { margin-top: -6px; }
+
+/* Tu CV. */
+.card { border-radius: 16px; background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.card-head strong { font-size: 15px; }
+.card-head .link { font-size: 13px; flex: none; }
+.file { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 12px; padding: 10px; }
+.pdf { width: 30px; height: 38px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; font-size: 9px; font-weight: 700; color: #c2253a; flex: none; }
+.file-text { min-width: 0; display: flex; flex-direction: column; }
+.file-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Carga del CV. */
+.drop { display: block; position: relative; border: 1.5px dashed var(--line); border-radius: 12px; padding: 16px; text-align: center; cursor: pointer; color: var(--muted); }
+.drop:hover { border-color: #000; }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.drop:focus-within { outline: 2px solid var(--forest); outline-offset: 2px; }
+details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
+
+/* Tus datos para formularios. */
+.datos { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #eef0f2; padding-top: 16px; }
+.datos strong { font-size: 15px; }
+.datos p { margin-top: 3px; }
+.datos label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #3d4146; }
+input, textarea { width: 100%; border: 1px solid #d5d9dc; border-radius: 10px; padding: 0 12px; height: 42px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; }
+textarea { height: auto; padding: 10px 12px; resize: vertical; }
+input::placeholder, textarea::placeholder { color: #9aa0a6; }
+#saved { color: var(--forest); font-weight: 600; }
+
+kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; background: #fff; font-size: 11px; }
+#status { white-space: pre-line; }
 #status:empty { display: none; }
-#status.error { color: #8f3519; }
-.advanced { margin-top: 14px; font-size: 12px; }
+#status.error { color: #9b1c2e; }
+.advanced { font-size: 12px; }
 .advanced label { display: flex; flex-direction: column; gap: 4px; }
 
-/* Botón grande verde y tablero de completitud, como el plugin de jobright. */
-.autofill {
-  border: 0; border-radius: 10px; background: #1c8c4c; color: #fff; padding: 14px 16px; font-size: 16px; font-weight: 700;
-}
-.autofill:hover { background: #136c39; }
-.autofill:disabled { opacity: 0.6; cursor: default; }
-.card { background: #f5f6f7; border: 0; }
+/* Completitud del último autocompletado. */
 .dashboard { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .dashboard .row { display: flex; justify-content: space-between; }
 .bar { height: 6px; border-radius: 999px; background: #e4f7d4; overflow: hidden; }
-.bar span { display: block; height: 100%; width: 0; background: #1c8c4c; transition: width 0.5s ease; }
+.bar span { display: block; height: 100%; width: 0; background: var(--neon-deep); transition: width 0.5s ease; }
 .dashboard ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dashboard li { display: flex; align-items: center; gap: 8px; }
 .dashboard li span:nth-child(2) { flex: 1; }
-.dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; }
-.dot.ok { background: #1c8c4c; }
-.dot.warn { background: #d49a1c; }
-.dot.todo { background: #c5cad1; }
-
-/* Aviso de versión nueva. */
-.update { display: flex; flex-direction: column; gap: 4px; border-radius: 10px; background: #fff4d6; padding: 10px 12px; }
-.update a { color: #136c39; font-weight: 700; }
-
-/* Contactos de la vacante en LinkedIn. */
-.contacts { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
-.secondary { border: 1.5px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); padding: 11px 14px; font-weight: 700; }
-.secondary:hover { background: #f5f6f7; }
-.secondary:disabled { opacity: 0.6; cursor: default; }
-.contacts p { margin: 0; }
-.portals { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; }
-.portals p { margin: 0; }
+.dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #000; }
+.dot.ok { background: var(--neon); }
+.dot.warn { background: #fceeba; color: #7a5100; }
+.dot.todo { background: #e2e5e8; }

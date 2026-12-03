@@ -1,4 +1,5 @@
-// Popup: cargar el CV una vez (Maru lo lee con /api/profile), datos extra y botón para completar.
+// Popup: activar Maru en los portales, cargar el CV una vez (Maru lo lee con /api/profile), tus datos para formularios
+// y botón para completar.
 
 const DEFAULT_SERVER = "https://www.marucoach.com";
 const MAX_FILE_BYTES = 3 * 1024 * 1024; // igual que la web: Vercel acepta hasta 4,5 MB por request
@@ -37,13 +38,13 @@ async function checkUpdate() {
     const { latest, minimum, downloadUrl } = await res.json();
     if (!latest || compareVersions(current, latest) >= 0) return;
     const blocked = minimum && compareVersions(current, minimum) < 0;
-    $("update-title").textContent = blocked ? "Actualizá Maru para seguir autocompletando" : "Hay una versión nueva de Maru";
+    $("update-title").textContent = blocked ? `Actualizá Maru (${latest}) para seguir completando.` : `Versión nueva (${latest}).`;
     if (fromStore) {
       // Desde la Store, Chrome la actualiza sola: no hay zip que bajar.
-      $("update-text").textContent = `Tenés la ${current} y ya está la ${latest}. Chrome la actualiza sola en unas horas; tu CV queda guardado.`;
+      $("update-text").textContent = "Chrome la instala sola en unas horas.";
       $("update-link").hidden = true;
     } else {
-      $("update-text").textContent = `Tenés la ${current} y ya está la ${latest}. Bajala, descomprimila y reemplazá la carpeta en chrome://extensions: tu CV queda guardado.`;
+      $("update-text").textContent = "Bajala, descomprimila y reemplazá la carpeta en chrome://extensions: tu CV queda guardado.";
       $("update-link").href = downloadUrl;
     }
     $("update").hidden = false;
@@ -82,10 +83,52 @@ async function render() {
   if (!profile) return;
   $("name").textContent = profile.nombre || "Tu perfil";
   $("headline").textContent = profile.titulo || "";
-  $("cv-file").textContent = fromSite
-    ? "Tomado de tu CV en Maru. Si preparaste la postulación en Maru, se adjunta ese CV personalizado."
-    : cv ? `CV para adjuntar: ${cv.name}` : "Sin archivo para adjuntar (cargaste texto)";
-  $("extras").value = extras || "";
+  // El CV que se adjunta en esta pestaña: el a medida si Maru lo armó para este aviso, si no el que cargaste.
+  const fallback = fromSite
+    ? { title: "Tu CV de Maru", sub: "Si armás el CV a medida para el aviso en Maru, se adjunta ese", ext: "CV" }
+    : cv
+      ? { title: `Tu CV · ${cv.name}`, sub: "El que cargaste en Maru", ext: (cv.name.match(/\.(\w{2,4})$/) || [, "pdf"])[1].toUpperCase() }
+      : { title: "Sin archivo para adjuntar", sub: "Cargaste tu experiencia como texto", ext: "CV" };
+  showCv(fallback);
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  if (tab && tab.id && /^https?:/.test(tab.url || "")) {
+    const forTab = await chrome.runtime.sendMessage({ type: "cv-for-tab", tabId: tab.id }).catch(() => null);
+    if (forTab && forTab.kind === "tailored") showCv({ title: forTab.title, sub: `Para este aviso · ${forTab.sub.replace(/^Armado/, "armado")}`, ext: "PDF" });
+  }
+  fillDatos(extras || "");
+}
+
+function showCv({ title, sub, ext }) {
+  $("cv-file").textContent = title;
+  $("cv-file").title = title;
+  $("cv-sub").textContent = sub;
+  $("cv-ext").textContent = ext;
+}
+
+/* ---------- Tus datos para formularios ---------- */
+
+// Se guardan como antes, en un texto con una línea «Dato: valor» por dato (lo lee Maru al completar). Las líneas que
+// no son de estos campos (de versiones anteriores, cuando era un cuadro libre) quedan en «Otros datos».
+const DATOS = [...document.querySelectorAll("[data-dato]")];
+const datoKey = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+function fillDatos(text) {
+  const rest = [];
+  for (const input of DATOS) input.value = "";
+  for (const line of String(text).split("\n")) {
+    const m = line.match(/^\s*([^:]{2,40}):\s*(.*)$/);
+    const input = m && DATOS.find((i) => datoKey(i.dataset.dato) === datoKey(m[1]));
+    if (input && !input.value) input.value = m[2].trim();
+    else if (line.trim()) rest.push(line);
+  }
+  $("x-otros").value = rest.join("\n");
+  $("x-otros-wrap").hidden = !rest.length;
+}
+
+function datosText() {
+  const lines = DATOS.filter((i) => i.value.trim()).map((i) => `${i.dataset.dato}: ${i.value.trim()}`);
+  const rest = $("x-otros").value.trim();
+  return [...lines, ...(rest ? [rest] : [])].join("\n").slice(0, 4000);
 }
 
 function toBase64(file) {
@@ -154,13 +197,16 @@ $("change").addEventListener("click", async () => {
 });
 
 let saveTimer = 0;
-$("extras").addEventListener("input", () => {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    await chrome.storage.local.set({ extras: $("extras").value });
-    $("saved").textContent = "Guardado";
-  }, 400);
-});
+for (const input of [...DATOS, $("x-otros")]) {
+  input.addEventListener("input", () => {
+    clearTimeout(saveTimer);
+    $("saved").textContent = "";
+    saveTimer = setTimeout(async () => {
+      await chrome.storage.local.set({ extras: datosText() });
+      $("saved").textContent = "Guardado";
+    }, 400);
+  });
+}
 
 $("server").addEventListener("change", async () => {
   const value = $("server").value.trim();
@@ -256,19 +302,15 @@ async function renderPortals() {
   const granted = self.MARU_ATS.launcherMatches(origins).length;
   const total = self.MARU_ATS.ATS_DOMAINS.length;
   const all = granted === total;
-  $("portals-text").textContent = all
-    ? "Maru aparece sola en los formularios de los portales de empleo (Greenhouse, Lever, Ashby y otros). Tocá «Completar con Maru» abajo a la izquierda."
-    : granted
-      ? `Maru aparece sola en ${granted === 1 ? "1 portal" : `${granted} portales`} que ya autorizaste. Podés sumar el resto para no tener que abrir este menú.`
-      : "Maru puede aparecer sola en los formularios de Greenhouse, Lever, Ashby y otros portales, sin abrir este menú.";
-  $("portals-on").hidden = all;
-  $("portals-off").hidden = !granted;
-  $("portals").hidden = false;
+  // Mientras falte algún portal, la tarjeta para activarlos va primero; con todos, una línea que lo confirma.
+  $("activate").hidden = all;
+  $("portals-text").textContent = `Activa en ${granted === 1 ? "1 portal" : `${granted} portales`}`;
+  $("portals").hidden = !all;
 }
 
 $("portals-on").addEventListener("click", async () => {
   const granted = await chrome.permissions.request({ origins: self.MARU_ATS.atsPatterns() }).catch(() => false);
-  if (granted) status("Listo: Maru va a aparecer en los portales de empleo. Si tenías un aviso abierto, recargá la página.");
+  if (granted) status("Listo: Maru aparece en cada aviso de los portales de empleo. Si tenías uno abierto, recargá la página.");
   renderPortals();
 });
 

@@ -249,13 +249,14 @@ describe.skipIf(!run)("extensión de Chrome", () => {
     expect(await popup.$eval("#name", (n) => n.textContent)).toBe("Ana Pérez");
     expect(await popup.$eval("#cv-file", (n) => n.textContent)).toContain("cv.pdf");
 
-    await popup.type("#extras", "Pretensión salarial: USD 3.000 netos");
+    // Tus datos para formularios: un campo por dato, guardado como «Dato: valor» (lo que lee Maru al completar).
+    await popup.type("#x-salario", "USD 3.000 netos");
     await popup.waitForFunction(() => document.getElementById("saved")?.textContent === "Guardado");
     const stored = await inWorker<Record<string, { [k: string]: string }>>("chrome.storage.local.get(null)");
     expect(stored.profile.nombre).toBe("Ana Pérez");
     expect(stored.cv).toMatchObject({ name: "cv.pdf", mime: "application/pdf" });
     expect(stored.cv.base64.startsWith("JVBERi")).toBe(true);
-    expect(stored.extras).toContain("USD 3.000");
+    expect(stored.extras).toBe("Pretensión salarial: USD 3.000 netos");
     await popup.close();
   }, 30_000);
 

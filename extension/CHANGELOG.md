@@ -2,6 +2,23 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.7.2 (03/12/2026)
+
+**Panel de Maru en los portales, más grande y en el aviso** (`launcher.js`, reescrito).
+- Reemplaza la pastilla de abajo a la izquierda por un panel a la derecha (400 px). Aparece en la página del aviso (Overview) y en la del formulario (Application) de Greenhouse, Lever, Ashby, Workday y el resto de los portales autorizados. Muestra el puesto, tu avance (CV a medida, postulación, responsables) y el CV que se va a adjuntar.
+- Se minimiza a una pestaña fija en el borde («Maru» · «Aplicar»). Abajo de 900 px de ancho arranca minimizado.
+- «Ir al formulario y completar» lleva al formulario (en Ashby y Lever, a su pestaña de postulación) y muestra antes una vista previa: el CV que se adjunta y qué se va a completar, agrupado («De tu CV», respuestas, «Tus datos para formularios», «Te toca a vos»). La vista previa no usa IA ni gasta usos.
+- El resultado muestra un anillo de completitud y la lista de campos para revisar o que faltan, cada uno con «Ir ↓», que lleva al campo. En el formulario, cada pregunta queda marcada «Maru», «Revisá» o «Falta».
+- «Ya la envié» la guarda en tu seguimiento como Postulada, con la fecha. «Ver» abre el CV que se adjunta.
+- Sin límite de tiempo para detectar el formulario (antes, 2 minutos).
+
+**Popup.**
+- «Activar en todos los portales» pasa a una tarjeta negra arriba de todo. Con los portales activos queda una línea con «Desactivar».
+- La tarjeta del CV muestra el archivo (con puntos suspensivos si el nombre es largo) y, si para el aviso abierto hay un CV a medida, cuál es y cuándo se armó.
+- «Tus datos para formularios» son campos con nombre (pretensión salarial, disponibilidad, permiso de trabajo, modalidad, fecha de inicio). Se guardan en el mismo formato de texto que antes.
+
+Datos: lo nuevo queda en el navegador (`appliedJobs` en `chrome.storage.local`, el CV para «Ver» en `chrome.storage.session`). «Ya la envié» usa el mismo `/api/tracking/application` de la 0.7.0. El manifest suma `icons/128.png` como recurso accesible desde los portales (para el avatar del panel); no pide permisos nuevos.
+
 ## 0.7.1 (03/12/2026)
 
 - «Contactar responsables» en el Seguimiento de Maru abre directo la página de contactos de esa vacante si la extensión ya los buscó (por el link del aviso de LinkedIn o del ATS, o por empresa y puesto). Sólo abre búsquedas terminadas o en curso: nunca arranca una nueva ni gasta un uso.

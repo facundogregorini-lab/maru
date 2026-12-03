@@ -10,17 +10,23 @@
       <img class="logo" src="icons/48.png" alt="" />
       <div>
         <strong class="brand">Maru</strong>
-        <span class="muted small">Autocompletá postulaciones con tu CV</span>
+        <span class="muted small">Completá postulaciones con tu CV</span>
       </div>
     </header>
 
+    <!-- Maru en los portales: mientras falte, es lo primero (sin esto el panel no aparece solo). -->
+    <div id="activate" class="activate" hidden>
+      <p class="eyebrow">Paso clave · 10 segundos</p>
+      <p class="activate-title">Activá Maru en los portales de empleo</p>
+      <p id="activate-text" class="activate-text">Aparece sola en cada aviso de Greenhouse, Lever, Ashby, Workday y 20 portales más, con tu CV listo. Chrome te pide permiso una sola vez.</p>
+      <button id="portals-on" class="neon">Activar en todos los portales</button>
+    </div>
     <!-- Versión nueva disponible (o vieja que ya no autocompleta). -->
     <div id="update" class="update" role="alert" hidden>
-      <strong id="update-title">Hay una versión nueva de Maru</strong>
-      <span id="update-text" class="small"></span>
-      <a id="update-link" target="_blank" rel="noopener">Bajar la nueva versión</a>
+      <strong id="update-title">Versión nueva</strong>
+      <span id="update-text"></span>
+      <a id="update-link" target="_blank" rel="noopener">Bajarla</a>
     </div>
-
     <!-- Sin perfil: cargar el CV una vez -->
     <section id="setup" hidden>
       <h1>Cargá tu CV una vez</h1>
@@ -35,22 +41,32 @@
       </details>
       <button id="read" class="primary" disabled>Leer mi CV</button>
     </section>
-
     <!-- Con perfil: completar -->
     <section id="ready" hidden>
-      <div class="card">
-        <div>
-          <strong id="name"></strong>
-          <span id="headline" class="muted"></span>
-          <span id="cv-file" class="muted small"></span>
-        </div>
-        <button id="change" class="link">Cambiar CV</button>
+      <div id="portals" class="portals-on" hidden>
+        <span class="check" aria-hidden="true">✓</span>
+        <span id="portals-text">Activa en los portales</span>
+        <button id="portals-off" class="link small">Desactivar</button>
       </div>
-      <button id="fill" class="autofill">Completar esta postulación</button>
+      <div class="card">
+        <div class="card-head">
+          <strong id="name"></strong>
+          <button id="change" class="link">Cambiar CV</button>
+        </div>
+        <span id="headline" class="muted small"></span>
+        <div class="file">
+          <span id="cv-ext" class="pdf" aria-hidden="true">PDF</span>
+          <div class="file-text">
+            <span id="cv-file" class="file-name"></span>
+            <span id="cv-sub" class="muted small"></span>
+          </div>
+        </div>
+      </div>
+      <button id="fill" class="neon">Completar esta postulación</button>
+      <p class="muted small center hint">También con <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></p>
       <p id="quota" class="muted small center" hidden></p>
       <p id="ats-note" class="muted small center" hidden></p>
-      <p class="muted small center">También con <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>. Maru nunca envía el formulario: lo revisás y lo enviás vos.</p>
-      <!-- Como el "Application Dashboard" del plugin de jobright: completitud y campos. -->
+      <!-- Completitud del último autocompletado desde este menú. -->
       <div id="dashboard" class="dashboard" hidden>
         <div class="row"><strong>Completitud</strong><strong id="pct">0%</strong></div>
         <div class="bar"><span id="bar"></span></div>
@@ -61,24 +77,21 @@
         </ul>
         <button id="track" class="link">Guardar en mi seguimiento →</button>
       </div>
-      <!-- Contactos de la vacante en LinkedIn: se abren en una página de Maru. -->
-      <div class="contacts">
-        <button id="contacts" class="secondary">Contactos de esta vacante en LinkedIn</button>
-        <p class="muted small center">Maru encuentra a tus contactos en la empresa, a quienes lideran el área y a quienes reclutan, y te deja una ficha y la invitación con nota lista para que la envíes.</p>
+      <button id="contacts" class="ghost">Contactos de esta vacante en LinkedIn</button>
+      <!-- Lo que suelen pedir y no está en el CV: campos con nombre (se guardan como líneas «Dato: valor»). -->
+      <div class="datos">
+        <div>
+          <strong>Tus datos para formularios</strong>
+          <p class="muted small">Lo que suelen pedir y no está en tu CV. Se guarda al escribir. <span id="saved"></span></p>
+        </div>
+        <label>Pretensión salarial<input id="x-salario" data-dato="Pretensión salarial" placeholder="Agregar" maxlength="300" /></label>
+        <label>Disponibilidad<input id="x-disponibilidad" data-dato="Disponibilidad" placeholder="Agregar" maxlength="300" /></label>
+        <label>Permiso de trabajo<input id="x-permiso" data-dato="Permiso de trabajo" placeholder="Agregar" maxlength="300" /></label>
+        <label>Modalidad<input id="x-modalidad" data-dato="Modalidad" placeholder="Agregar" maxlength="300" /></label>
+        <label>Fecha de inicio<input id="x-inicio" data-dato="Fecha de inicio" placeholder="Agregar" maxlength="300" /></label>
+        <label id="x-otros-wrap" hidden>Otros datos<textarea id="x-otros" rows="3" maxlength="2000"></textarea></label>
       </div>
-      <!-- Botón de Maru en los portales de empleo (launcher.js). -->
-      <div id="portals" class="portals" hidden>
-        <p id="portals-text" class="muted small"></p>
-        <button id="portals-on" class="link">Mostrar Maru en todos los portales</button>
-        <button id="portals-off" class="link" hidden>Dejar de mostrarla en los portales</button>
-      </div>
-      <label class="extras">
-        <strong>Datos que suelen pedir y no están en tu CV</strong>
-        <textarea id="extras" rows="5" maxlength="4000" placeholder="Pretensión salarial: USD 3.000 netos por mes&#10;Disponibilidad: inmediata&#10;Permiso de trabajo: ciudadana argentina; necesito sponsorship para EE. UU.&#10;Modalidad: remoto o híbrido en CABA&#10;Cómo me enteré: LinkedIn"></textarea>
-        <span id="saved" class="muted small"></span>
-      </label>
     </section>
-
     <p id="status" role="status"></p>
 
     <!-- Sólo en modo desarrollo (instalada desde el zip): en la Store no se muestra. -->
