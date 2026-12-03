@@ -82,3 +82,29 @@ export function takeHandoff(to: HandoffTarget = "postulacion", maxAgeMs = 60 * 6
   remove(HANDOFF_KEY);
   return Date.now() - h.at < maxAgeMs ? h : null;
 }
+
+/*
+ * El afinado con IA vale 24 horas por perfil y preferencias (el servidor no vuelve a llamar a la IA en ese lapso).
+ * El navegador recuerda cuándo terminó para pedir directo el orden afinado, sin mostrar antes el orden por reglas.
+ */
+const REFINED_KEY = "maru:match:afinado:v1";
+const REFINED_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function searchHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export function refinedRecently(hash: string): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REFINED_KEY) || "null") as { hash?: string; at?: string } | null;
+    return !!raw && raw.hash === hash && !!raw.at && Date.now() - Date.parse(raw.at) < REFINED_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+export function rememberRefined(hash: string, at: string) {
+  try { localStorage.setItem(REFINED_KEY, JSON.stringify({ hash, at })); } catch { /* sin almacenamiento: se vuelve a pedir por reglas primero */ }
+}

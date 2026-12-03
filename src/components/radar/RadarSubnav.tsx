@@ -7,6 +7,7 @@ import { trackRadar } from "@/lib/radar/analytics";
 
 export const RADAR_TABS = [
   { href: "/radar/empresas", label: "Mis empresas" },
+  { href: "/radar/match", label: "Match" },
   { href: "/radar/oportunidades", label: "Oportunidades" },
   { href: "/radar/descubrimiento", label: "Descubrimiento" },
   { href: "/radar/automatizacion", label: "Automatización" },

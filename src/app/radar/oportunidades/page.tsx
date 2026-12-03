@@ -1,5 +1,5 @@
-import OpportunitiesView from "@/components/radar/OpportunitiesView";
+import OpportunitiesByOrigin from "@/components/radar/OpportunitiesByOrigin";
 
 export default function RadarOportunidadesPage() {
-  return <OpportunitiesView />;
+  return <OpportunitiesByOrigin />;
 }

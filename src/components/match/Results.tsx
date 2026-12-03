@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExternalJob } from "@/lib/match/api-schemas";
-import { handoffToPostulacion, matchForHandoff } from "@/lib/match/clientStore";
+import { handoffToPostulacion, matchForHandoff, refinedRecently, rememberRefined, searchHash } from "@/lib/match/clientStore";
 import { itemProps, track } from "@/lib/match/events";
 import ScoreRing, { matchLevel } from "@/components/ScoreRing";
 import { FAMILY_LABEL, SENIORITY_LABEL, WORKPLACE_OPTIONS } from "@/lib/match/labels";
@@ -15,6 +15,7 @@ import MaruWorking, { WorkingDots } from "../maru/MaruWorking";
 import { MaruHead } from "../maru/PixelMaru";
 import { ErrorBanner, inputClass, post } from "../ui";
 import AlertsPanel from "./AlertsPanel";
+import { useRadarPriority } from "../radar/useRadarPriorities";
 import { MultiChips } from "./fields";
 import CompanyName from "@/components/busquedas/CompanyName";
 import { displayCompany } from "@/lib/match/labels";
@@ -37,32 +38,6 @@ function trackItem(item: RankedItem, extra: Partial<TrackInput> = {}) {
   const main = item.sources.find((s) => s.kind === "ats") ?? item.sources[0];
   const url = main?.applyUrl || main?.url || "";
   upsertTracked({ id: item.id, title: item.title, company: item.company, jobUrl: url.startsWith("maru:") ? "" : url, ...extra });
-}
-
-/*
- * El afinado con IA vale 24 horas por perfil y preferencias (el servidor no vuelve a llamar a la IA en ese lapso).
- * El navegador recuerda cuándo terminó para pedir directo el orden afinado, sin mostrar antes el orden por reglas.
- */
-const REFINED_KEY = "maru:match:afinado:v1";
-const REFINED_TTL_MS = 24 * 60 * 60 * 1000;
-
-function searchHash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-
-function refinedRecently(hash: string): boolean {
-  try {
-    const raw = JSON.parse(localStorage.getItem(REFINED_KEY) || "null") as { hash?: string; at?: string } | null;
-    return !!raw && raw.hash === hash && !!raw.at && Date.now() - Date.parse(raw.at) < REFINED_TTL_MS;
-  } catch {
-    return false;
-  }
-}
-
-function rememberRefined(hash: string, at: string) {
-  try { localStorage.setItem(REFINED_KEY, JSON.stringify({ hash, at })); } catch { /* sin almacenamiento: se vuelve a pedir por reglas primero */ }
 }
 
 const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -345,6 +320,7 @@ function JobCard({
   const [err, setErr] = useState("");
   const main = item.sources.find((s) => s.kind === "ats") ?? item.sources[0];
   const required = item.sources.filter((s) => s.required);
+  const radar = useRadarPriority(item.company);
   const level = matchLevel(item.score);
 
   async function prepare() {
@@ -379,6 +355,11 @@ function JobCard({
             <p className="flex flex-wrap gap-1.5 text-[11px] font-medium">
               {item.seniority && <span className="rounded-md bg-neon/10 px-1.5 py-1">{SENIORITY_LABEL[item.seniority]}</span>}
               <span className="rounded-md bg-[rgba(20,200,240,0.1)] px-1.5 py-1">{FAMILY_LABEL[item.family]}</span>
+              {radar !== undefined && (
+                <a href="/radar/oportunidades" className="rounded-md bg-neon px-1.5 py-1 font-semibold text-ink" title="Seguís esta empresa en tu Radar laboral.">
+                  En tu Radar{radar ? ` · ${radar}` : ""}
+                </a>
+              )}
               {item.hidden && <span className="rounded-md bg-brand-soft px-1.5 py-1 text-brand-dark" title="La leímos del sitio de empleos de la empresa, no de un portal.">Directo de la empresa</span>}
               {item.external && <span className="rounded-md bg-sage-soft px-1.5 py-1 text-sage">Agregada por vos · privada</span>}
               {item.status === "cerrada" && <span className="rounded-md bg-danger-soft px-1.5 py-1 text-danger-dark">Ya no figura en la fuente</span>}
