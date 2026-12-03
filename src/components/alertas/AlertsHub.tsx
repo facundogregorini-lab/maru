@@ -8,11 +8,12 @@ import MatchAlertsPanel from "@/components/match/AlertsPanel";
 import RadarAlertsPanel from "@/components/radar/AlertsPanel";
 import RadarAlertSettings from "@/components/radar/RadarAlertSettings";
 import { useMatchRanking } from "@/components/radar/useMatchRanking";
-import { useRadarPriority } from "@/components/radar/useRadarPriorities";
+import { useRadarPriority, useRadarPriorityLookup } from "@/components/radar/useRadarPriorities";
 import { useRadarVisible } from "@/components/radar/useRadarVisible";
 import { requestLogin } from "@/lib/loginRequest";
 import type { RankedItem } from "@/lib/match/ranking";
 import { newSince } from "@/lib/alertsHub";
+import { fromMatch } from "@/lib/unifiedScore";
 
 const SEEN_KEY = "maru:alertas:visto:v1";
 const MIN_SCORE = 80;
@@ -52,7 +53,12 @@ export default function AlertsHub() {
     }
   }, []);
 
-  const fresh = useMemo(() => (ranked && since !== undefined ? newSince(ranked, since, MIN_SCORE) : null), [ranked, since]);
+  const prioOf = useRadarPriorityLookup();
+  // Con el puntaje único (unifiedScore.ts), el mismo número que en Match y en el Radar.
+  const fresh = useMemo(
+    () => (ranked && prioOf && since !== undefined ? newSince(ranked.map((i) => ({ ...i, score: fromMatch(i, prioOf(i.company)).score })), since, MIN_SCORE) : null),
+    [ranked, prioOf, since],
+  );
   const hasMatch = !!state?.profile && !!state.prefs;
 
   if (email === null)
