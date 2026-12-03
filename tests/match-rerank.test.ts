@@ -83,6 +83,39 @@ describe("re-evaluación con IA", () => {
     expect(again.eligible.map((x) => [x.id, x.score])).toEqual(first.eligible.map((x) => [x.id, x.score]));
   });
 
+  it("una corrida completa vale 24 horas: lo nuevo del inventario espera al día siguiente", async () => {
+    const evaluate = vi.fn(async (_s: string, _c: string, ids: string[]) => ids.map((id) => fakeEval(id, titleOf(id))));
+    const t0 = Date.parse("2026-12-03T12:00:00Z");
+    const first = await rerank({ result: stage1(), profile: leader.profile, prefs: leader.prefs, opportunities: oppMap, postings: postingMap, evaluate, now: t0 });
+    expect(first.ia.refreshedAt).toBe(t0);
+    const calls = evaluate.mock.calls.length;
+    // La sincronización cambió un aviso de las primeras: con la corrida de hoy no se vuelve a pagar.
+    const changedId = first.eligible[0].id;
+    const synced = new Map(oppMap);
+    synced.set(changedId, { ...oppMap.get(changedId)!, contentHash: "otro-contenido" });
+    resetRerankCache(); // otro servidor: sólo queda la base
+    const later = await rerank({ result: stage1(), profile: leader.profile, prefs: leader.prefs, opportunities: synced, postings: postingMap, evaluate, now: t0 + 6 * 3600_000 });
+    expect(evaluate.mock.calls.length).toBe(calls);
+    expect(later.ia).toMatchObject({ skipped: 1, refreshedAt: t0 });
+    // Al día siguiente se evalúa sólo lo que cambió.
+    const next = await rerank({ result: stage1(), profile: leader.profile, prefs: leader.prefs, opportunities: synced, postings: postingMap, evaluate, now: t0 + 25 * 3600_000 });
+    expect(evaluate.mock.calls.length).toBe(calls + 1);
+    expect(evaluate.mock.calls.at(-1)![2]).toEqual([changedId]);
+    expect(next.ia).toMatchObject({ skipped: 0, refreshedAt: t0 + 25 * 3600_000 });
+  });
+
+  it("si la corrida falló, la próxima visita la reintenta", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t0 = Date.parse("2026-12-03T12:00:00Z");
+    const args = { profile: leader.profile, prefs: leader.prefs, opportunities: oppMap, postings: postingMap };
+    const failed = await rerank({ result: stage1(), ...args, evaluate: async () => { throw new Error("timeout"); }, now: t0 });
+    expect(failed.ia.refreshedAt).toBeNull();
+    const evaluate = vi.fn(async (_s: string, _c: string, ids: string[]) => ids.map((id) => fakeEval(id, titleOf(id))));
+    const retry = await rerank({ result: stage1(), ...args, evaluate, now: t0 + 60_000 });
+    expect(evaluate).toHaveBeenCalled();
+    expect(retry.ia).toMatchObject({ failed: 0, skipped: 0, refreshedAt: t0 + 60_000 });
+  });
+
   it("cambiar lo que busca vuelve a evaluar", async () => {
     const evaluate = vi.fn(async (_s: string, _c: string, ids: string[]) => ids.map((id) => fakeEval(id, titleOf(id))));
     const base = { opportunities: oppMap, postings: postingMap, evaluate };

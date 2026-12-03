@@ -1,5 +1,12 @@
 # Estado y próximos pasos de Maru
 
+## Match: el afinado con IA vale un día (03/12/2026)
+
+Pedido del dueño: que cuando el proceso de Match termina quede guardado al menos un día, porque cada visita volvía a cargar todo y gastaba muchos tokens.
+
+- **Causa:** ya había caché por aviso (7 días, `maru:match:ia:*`), pero la clave incluye el contenido del aviso. El inventario se sincroniza varias veces por día, así que cada visita encontraba avisos nuevos o cambiados entre las 200 primeras y los mandaba a la IA (con Opus en cuentas con plan, caro). Además la web siempre pedía primero el orden por reglas y después el afinado.
+- **Hecho (PR de esta rama):** cuando una corrida termina sin errores, queda marcada 24 horas por modelo, perfil y preferencias (`maru:match:ia:corrida:*`, sólo la fecha, en `src/lib/match/rerank.ts`). En ese lapso no se llama a la IA: se usa lo ya evaluado y lo nuevo queda con el orden por reglas, después de lo evaluado. Excepción: las búsquedas que agrega la persona se evalúan siempre. Cambiar el CV o lo que busca corre de nuevo; si la corrida falló en parte, la próxima visita reintenta. La web recuerda el afinado del día (`maru:match:afinado:v1`) y pide directo el orden afinado, y muestra «Orden afinado con IA el … Se vuelve a afinar una vez por día». Tests en `tests/match-rerank.test.ts`.
+
 ## Extensión 0.5.2: contactos que trabajan hoy en la empresa (plan en curso, desde 02/12/2026)
 
 Problema que encontró el dueño con la 0.5.0 publicada: en una vacante de Anthropic («Marketing Manager, Tech Partnerships»), «Contactos de esta vacante» terminó en «En los resultados de LinkedIn no apareció nadie que hoy trabaje en Anthropic». Ese mensaje sale de `extension/contactos.js` cuando sí hubo tarjetas pero `/api/contactos/elegir` no eligió a nadie: la IA las descartó porque el texto no mostraba que la persona trabaje hoy ahí (regla de `CONTACTOS_SYSTEM`).
