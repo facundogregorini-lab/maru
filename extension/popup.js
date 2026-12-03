@@ -70,8 +70,8 @@ function renderQuota(quota) {
 }
 
 async function render() {
-  const stored = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "server", "quota"]);
-  const { cv, extras, server, quota } = stored;
+  const stored = await chrome.storage.local.get(["profile", "siteProfile", "cv", "extras", "datos", "server", "quota"]);
+  const { cv, server, quota } = stored;
   // Sin CV propio de la extensión, el que ya leyó Maru en el sitio (Postulación personalizada, Match…).
   const fromSite = !stored.profile && !!stored.siteProfile;
   const profile = stored.profile || stored.siteProfile;
@@ -90,12 +90,12 @@ async function render() {
       ? { title: `Tu CV · ${cv.name}`, sub: "El que cargaste en Maru", ext: (cv.name.match(/\.(\w{2,4})$/) || [, "pdf"])[1].toUpperCase() }
       : { title: "Sin archivo para adjuntar", sub: "Cargaste tu experiencia como texto", ext: "CV" };
   showCv(fallback);
+  renderDatos(stored);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   if (tab && tab.id && /^https?:/.test(tab.url || "")) {
     const forTab = await chrome.runtime.sendMessage({ type: "cv-for-tab", tabId: tab.id }).catch(() => null);
     if (forTab && forTab.kind === "tailored") showCv({ title: forTab.title, sub: `Para este aviso · ${forTab.sub.replace(/^Armado/, "armado")}`, ext: "PDF" });
   }
-  fillDatos(extras || "");
 }
 
 function showCv({ title, sub, ext }) {
@@ -107,29 +107,19 @@ function showCv({ title, sub, ext }) {
 
 /* ---------- Tus datos para formularios ---------- */
 
-// Se guardan como antes, en un texto con una línea «Dato: valor» por dato (lo lee Maru al completar). Las líneas que
-// no son de estos campos (de versiones anteriores, cuando era un cuadro libre) quedan en «Otros datos».
-const DATOS = [...document.querySelectorAll("[data-dato]")];
-const datoKey = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-
-function fillDatos(text) {
-  const rest = [];
-  for (const input of DATOS) input.value = "";
-  for (const line of String(text).split("\n")) {
-    const m = line.match(/^\s*([^:]{2,40}):\s*(.*)$/);
-    const input = m && DATOS.find((i) => datoKey(i.dataset.dato) === datoKey(m[1]));
-    if (input && !input.value) input.value = m[2].trim();
-    else if (line.trim()) rest.push(line);
-  }
-  $("x-otros").value = rest.join("\n");
-  $("x-otros-wrap").hidden = !rest.length;
+// Se editan en datos.html (países y permisos, preferencias, igualdad de oportunidades). Acá, sólo qué falta.
+function renderDatos(stored) {
+  const D = self.MARU_DATOS;
+  const datos = stored.datos ? D.normalizeDatos(stored.datos) : D.fromExtras(stored.extras || "");
+  const st = D.status(datos);
+  $("datos-status").textContent = st.text;
+  $("datos-status").className = `small ${st.ok ? "ok" : "warn"}`;
 }
 
-function datosText() {
-  const lines = DATOS.filter((i) => i.value.trim()).map((i) => `${i.dataset.dato}: ${i.value.trim()}`);
-  const rest = $("x-otros").value.trim();
-  return [...lines, ...(rest ? [rest] : [])].join("\n").slice(0, 4000);
-}
+$("datos").addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("datos.html") });
+  window.close();
+});
 
 function toBase64(file) {
   return new Promise((resolve, reject) => {
@@ -195,18 +185,6 @@ $("change").addEventListener("click", async () => {
   await render();
   canRead();
 });
-
-let saveTimer = 0;
-for (const input of [...DATOS, $("x-otros")]) {
-  input.addEventListener("input", () => {
-    clearTimeout(saveTimer);
-    $("saved").textContent = "";
-    saveTimer = setTimeout(async () => {
-      await chrome.storage.local.set({ extras: datosText() });
-      $("saved").textContent = "Guardado";
-    }, 400);
-  });
-}
 
 $("server").addEventListener("change", async () => {
   const value = $("server").value.trim();

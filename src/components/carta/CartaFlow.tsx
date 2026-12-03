@@ -100,6 +100,14 @@ export default function CartaFlow() {
       setShowJobText(!!h.jobText);
       return;
     }
+    // Desde el panel de la extensión: /carta?url=<aviso> llega con el link de la vacante cargado.
+    const fromUrl = new URLSearchParams(window.location.search).get("url")?.trim() ?? "";
+    if (/^https?:\/\//i.test(fromUrl)) {
+      remove(SESSION_KEY);
+      setModo("busqueda");
+      setJobUrl(fromUrl.slice(0, 2000));
+      return;
+    }
     const s = load<Session>(SESSION_KEY);
     if (!s?.doc || !s.carta) return;
     setModo(s.modo);

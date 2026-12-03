@@ -158,12 +158,14 @@ export default function Flow() {
         nombre: profile.nombre,
         motivacion: feedback.trim(),
         respuestas: generation.recomendaciones_formulario.map((r) => ({ pregunta: r.campo, respuesta: r.respuesta_sugerida })),
+        // El match medido con las respuestas si está; si no, el de la búsqueda.
+        ...(typeof (medido?.match.score ?? match?.score) === "number" ? { match: medido?.match.score ?? match?.score } : {}),
         // Un CV muy pesado (por ejemplo, con foto grande) no entra en el almacenamiento del navegador: va sin él.
         ...(html.length < 600_000 ? { cvHtml: html, padY } : {}),
       });
     }, 800);
     return () => window.clearTimeout(t);
-  }, [doc, generation, analysis, profile, jobUrl, feedback]);
+  }, [doc, generation, analysis, profile, jobUrl, feedback, match, medido]);
 
   useEffect(() => {
     topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });

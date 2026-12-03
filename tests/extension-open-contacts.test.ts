@@ -73,7 +73,7 @@ describe("vista previa del panel: qué completa Maru y de dónde sale (sin IA ni
     expect(by["Tus datos para formularios"].items).toEqual(["Pretensión salarial"]);
     expect(by["Te toca a vos"].count).toBe(3);
     expect(by["Te toca a vos"].items).toContain("Fecha de inicio (no está en tus datos)");
-    expect(by["Te toca a vos"].items).toContain("Demografía y consentimientos: Maru no los toca");
+    expect(by["Te toca a vos"].items).toContain("Demografía y consentimientos: Maru no los toca (podés activarlos en Tus datos)");
     expect(out.total).toBe(6);
   });
 
@@ -82,5 +82,13 @@ describe("vista previa del panel: qué completa Maru y de dónde sale (sin IA ni
     expect(out.groups.map((g) => g.title)).toContain("Respuestas que Maru redacta con tu CV");
     expect(out.groups.find((g) => g.title === "Te toca a vos")!.items).toContain("Pretensión salarial (no está en tus datos)");
     expect(out.total).toBe(5);
+  });
+
+  it("con igualdad de oportunidades activada, esas preguntas pasan a tus respuestas (el consentimiento sigue siendo tuyo)", () => {
+    const out = classify(fields, { extras: "", datos: { eeo: { activo: true, genero: "hombre" } } });
+    const by = Object.fromEntries(out.groups.map((g) => [g.title, g]));
+    expect(by["Igualdad de oportunidades (tus respuestas)"].items).toEqual(["Género"]);
+    expect(by["Te toca a vos"].items).toContain("Consentimientos y demografía sin opción conocida: Maru no los toca");
+    expect(out.total).toBe(6);
   });
 });
