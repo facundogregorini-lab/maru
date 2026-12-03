@@ -116,4 +116,64 @@ describe("seguimiento desde la extensión", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ status: "postulada", company: "Tucán" });
   });
+  it("al completar suma el paso «Formulario» sin moverla, y reconoce la tarjeta por puesto y empresa", async () => {
+    const db = await import("@/lib/db");
+    db.resetMemoryDb();
+    const { SESSION_COOKIE, createSessionToken } = await import("@/lib/auth");
+    const { POST } = await import("@/app/api/tracking/application/route");
+    const { readDocs, writeDoc } = await import("@/lib/sync/server");
+    const now = Date.now();
+    await writeDoc("ana@example.com", "tracker", [{ id: "t1", title: "Product Manager", company: "Tucán", jobUrl: "https://tucan.com/careers/pm", status: "guardada", artifacts: [{ kind: "cv", at: now }], notes: "", createdAt: now, updatedAt: now }], 0);
+    const res = await POST(
+      new Request("https://maru.test/api/tracking/application", {
+        method: "POST",
+        headers: { cookie: `${SESSION_COOKIE}=${createSessionToken("ana@example.com")}` },
+        body: JSON.stringify({ url: "https://jobs.lever.co/tucan/123/apply", title: "Product Manager", company: "Tucán", stage: "completada" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const items = (await readDocs("ana@example.com")).tracker?.data as { status: string; artifacts: { kind: string }[] }[];
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("guardada");
+    expect(items[0].artifacts.map((a) => a.kind)).toEqual(["cv", "extension"]);
+  });
 });
+
+describe("responsables desde la extensión", () => {
+  const body = (contacts: unknown[]) =>
+    JSON.stringify({ url: "https://www.linkedin.com/jobs/view/42", jobUrl: "https://tucan.com/careers/pm", title: "Product Manager", company: "Tucán", contacts });
+  const ana = { url: "https://ar.linkedin.com/in/ana-p/", name: "Ana P.", role: "Head of Product", kind: "jefe_directo", note: "Hola Ana", status: "pendiente" };
+
+  it("exige sesión y sólo acepta perfiles de LinkedIn", async () => {
+    const { POST } = await import("@/app/api/tracking/contacts/route");
+    expect((await POST(new Request("https://maru.test/api/tracking/contacts", { method: "POST", body: body([ana]) }))).status).toBe(401);
+    const { SESSION_COOKIE, createSessionToken } = await import("@/lib/auth");
+    const bad = await POST(
+      new Request("https://maru.test/api/tracking/contacts", { method: "POST", headers: { cookie: `${SESSION_COOKIE}=${createSessionToken("ana@example.com")}` }, body: body([{ ...ana, url: "https://evil.example/in/x" }]) }),
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  it("los suma a la tarjeta y una búsqueda nueva no pisa lo que marcó la persona", async () => {
+    const db = await import("@/lib/db");
+    db.resetMemoryDb();
+    const { SESSION_COOKIE, createSessionToken } = await import("@/lib/auth");
+    const { POST } = await import("@/app/api/tracking/contacts/route");
+    const { readDocs, writeDoc } = await import("@/lib/sync/server");
+    const cookie = `${SESSION_COOKIE}=${createSessionToken("ana@example.com")}`;
+    const send = (contacts: unknown[]) => POST(new Request("https://maru.test/api/tracking/contacts", { method: "POST", headers: { cookie }, body: body(contacts) }));
+    expect((await send([ana])).status).toBe(200);
+    const read = async () => (await readDocs("ana@example.com")).tracker?.data as { contacts: { url: string; status: string; note?: string }[]; status: string }[];
+    let items = await read();
+    expect(items).toHaveLength(1);
+    expect(items[0].contacts[0]).toMatchObject({ url: "https://www.linkedin.com/in/ana-p/", status: "pendiente", note: "Hola Ana" });
+    // La persona marca «Respondió» en Maru; la extensión vuelve a mandar (con «invitado») y no lo baja.
+    const stored = (await readDocs("ana@example.com")).tracker!;
+    const marked = items.map((it) => ({ ...it, contacts: it.contacts.map((c) => ({ ...c, status: "respondio" })) }));
+    await writeDoc("ana@example.com", "tracker", marked, stored.updatedAt);
+    expect((await send([{ ...ana, status: "enviada" }, { ...ana, url: "https://www.linkedin.com/in/lu/", name: "Lu" }])).status).toBe(200);
+    items = await read();
+    expect(items[0].contacts.map((c) => c.status)).toEqual(["respondio", "pendiente"]);
+  });
+});
+

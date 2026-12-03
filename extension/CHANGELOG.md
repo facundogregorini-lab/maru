@@ -2,7 +2,15 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
-## 0.6.0 (03/12/2026)
+## 0.7.0 (03/12/2026)
+
+Incluye todo lo de la 0.6.0 (no llegó a publicarse) y suma la sincronización con el Seguimiento de Maru:
+- Al completar un formulario, la tarjeta de esa postulación suma el paso «Formulario con la extensión» (`/api/tracking/application` con `stage: "completada"`). No la mueve de estado.
+- «Guardar en mi seguimiento» al enviar reconoce la tarjeta de la postulación que armaste en Maru (por el link del aviso o por puesto y empresa) y le suma el mismo paso.
+- Los responsables que encuentra «Contactos de la vacante» quedan en la tarjeta (nombre, cargo, rol, link del perfil, la invitación y si ya la enviaste), al terminar la búsqueda y cada vez que invitás a alguien (`/api/tracking/contacts`). Así se ven en Maru desde cualquier navegador.
+- Todo pasa sólo con sesión en Maru; sin sesión la extensión funciona igual que antes. No se pide ningún permiso nuevo.
+
+## 0.6.0 (03/12/2026, no publicada)
 
 **Maru aparece sola en los portales.**
 - En los portales de empleo autorizados (Greenhouse, Lever, Ashby y el resto de `ats.js`), cuando hay un formulario de postulación aparece una pastilla abajo a la izquierda con «Completar con Maru» y «Contactos en LinkedIn» (`launcher.js`). No lee ni manda nada hasta el clic, y se puede cerrar por página.
