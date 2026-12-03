@@ -1,5 +1,15 @@
 # Estado y próximos pasos de Maru
 
+## Postulación: match de partida y «Cerrá las brechas» (plan en curso, desde 03/12/2026)
+
+Pedido del dueño (03/12/2026), con la propuesta visual en el lienzo «Maru · Postulación: brechas y encaje (propuesta)». Las preguntas dejan de ser «opcionales» y pasan a «Recomendado»; arriba a la derecha se ve el match que Maru ya calculó en la búsqueda, y las respuestas lo suben desde ahí. Honestidad: rol y nivel no cambian respondiendo (candado); sólo requisitos y preferencias. El número es «compatibilidad estimada», nunca probabilidad de que llamen, y no se promete un 90 si rol o nivel no dan.
+
+1. **Match a la postulación + sección nueva.** El handoff del ranking lleva `match` (score y desglose rol/nivel/requisitos/preferencias, `matchForHandoff` en `src/lib/match/clientStore.ts`); `Flow.tsx` lo guarda en la sesión sólo si se analizó la misma búsqueda; `MatchFit.tsx` lo muestra en el resumen. «Cerrá las brechas · Recomendado» con progreso «X de N respondidas» siempre visible y las preguntas plegadas detrás de una flecha (pedido del dueño: que no arranquen desplegadas).
+2. **Preguntas vinculadas a brechas.** `AnalysisSchema`: cada brecha con tipo (requisito del aviso / evidencia) y cada pregunta con las brechas y la parte del match que cubre. En la lista de brechas, «Pregunta 3 ↓» y «✓ Cubierta». Los puntos que suma cada respuesta los reparte el código con lo que falta en requisitos y preferencias, no la IA. Responder que no (sponsor, no se muda) se declara y no suma.
+3. **Re-evaluación real.** Al generar con respuestas, volver a puntuar requisitos y preferencias con el evaluador de `rerank.ts` (un aviso) para que el número final sea medido. Sin match previo (link pegado, extensión): decidir si se corre el evaluador o no se muestra el anillo; revisar topes de `docs/IMPORTACIONES.md`.
+
+- **Hecho (03/12/2026): PR 1** (esta rama). Tests: `tests/handoff-match.test.ts`.
+
 ## Seguimiento con pasos, «Ya me postulé» y responsables (plan en curso, desde 03/12/2026)
 
 Pedido del dueño (03/12/2026), con la propuesta visual aprobada (lienzo «Maru · Seguimiento más amigable»). Tres PRs:

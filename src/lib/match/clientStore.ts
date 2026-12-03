@@ -2,6 +2,7 @@ import { forgetProfile } from "../profileStore";
 import { POSTULACIONES_EVENT, POSTULACIONES_KEY } from "../postulaciones";
 import { load, remove, save } from "../storage";
 import type { ExternalJob } from "./api-schemas";
+import type { ScoreBreakdown } from "./ranking";
 import type { Interactions, MatchPrefs, MatchProfile } from "./types";
 
 /**
@@ -45,7 +46,18 @@ export function forgetEverything(): void {
 }
 
 export type HandoffTarget = "postulacion" | "carta" | "entrevista" | "video";
-export type Handoff = { id?: string; jobUrl: string; jobText: string; title: string; company: string; at: number; to?: HandoffTarget };
+/** Match que Maru calculó para la búsqueda: la postulación lo muestra como punto de partida. */
+export type MatchPart = { puntos: number; max: number };
+export type HandoffMatch = { score: number; parts: { rol: MatchPart; seniority: MatchPart; requisitos: MatchPart; preferencias: MatchPart } };
+export type Handoff = { id?: string; jobUrl: string; jobText: string; title: string; company: string; at: number; to?: HandoffTarget; match?: HandoffMatch };
+
+/** Arma el match para pasarlo a la postulación; sin desglose (búsquedas viejas o externas) no se pasa. */
+export function matchForHandoff(item: { score: number; breakdown?: ScoreBreakdown }): HandoffMatch | undefined {
+  const b = item.breakdown;
+  if (!b || !Number.isFinite(item.score)) return undefined;
+  const part = (x: { puntos: number; max: number }): MatchPart => ({ puntos: Math.max(0, Math.min(x.max, Math.round(x.puntos))), max: x.max });
+  return { score: Math.round(item.score), parts: { rol: part(b.rol), seniority: part(b.seniority), requisitos: part(b.requisitos), preferencias: part(b.preferencias) } };
+}
 
 /** Deja una búsqueda lista para otra herramienta (postulación, carta, entrevista o video). */
 export function handoffJob(to: HandoffTarget, h: Omit<Handoff, "at" | "to">): void {
