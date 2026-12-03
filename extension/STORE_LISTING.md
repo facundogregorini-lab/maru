@@ -22,7 +22,8 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 > - No completamos datos demográficos, consentimientos ni declaraciones juradas.
 > - No inventamos datos. Si algo no está en tu CV, lo dejamos vacío.
 > - Cuando enviás, te ofrecemos guardar la postulación en tu seguimiento de Maru.
-> - **Contactos de la vacante:** Maru busca en tu LinkedIn a quien lidera el equipo y a quienes reclutan, y te deja cada invitación con la nota escrita. La enviás vos.
+> - **En los portales que autorices,** Maru aparece sola en el formulario con «Completar con Maru», sin abrir el menú.
+> - **Contactos de la vacante:** Maru busca en tu LinkedIn a tus contactos en la empresa, a quienes lideran el área, al equipo y a quienes reclutan para ese nivel. Te arma una ficha por persona (rol, señales, trayectoria y qué tienen en común con vos) y te deja cada invitación con la nota escrita. La enviás vos.
 >
 > Plan gratis: 4 autocompletados y 3 búsquedas de contactos por día.
 
@@ -31,11 +32,11 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 | Permiso | Para qué |
 |---|---|
 | `activeTab` | Acceso sólo a la pestaña donde la persona abre Maru: clic en el ícono o Alt+Shift+M. Ahí se leen los campos del formulario y se completan. Se pierde al cambiar de página. |
-| `scripting` | Inyectar el script que lee y completa el formulario, y que muestra los avisos de Maru, en esa pestaña y sólo cuando la persona lo pide. |
+| `scripting` | Inyectar el script que lee y completa el formulario, y que muestra los avisos de Maru, en esa pestaña y sólo cuando la persona lo pide. Desde la 0.6.0, además, registrar el botón «Completar con Maru» (`launcher.js`) sólo en los portales de empleo para los que la persona ya dio permiso (`registerContentScripts`): el botón no lee ni manda nada hasta que la persona lo toca. |
 | `storage` | Guardar en la computadora el perfil, el CV para adjuntar, los datos extra, el cupo del día y las postulaciones preparadas en Maru. `storage.session` guarda, mientras dura la sesión del navegador, qué pestaña se completó, para ofrecer guardarla en el seguimiento. |
 | `host_permissions`: `www.marucoach.com`, `marucoach.com` | La API de Maru (completar, leer el CV, imprimir el CV personalizado, seguimiento) y el puente que lee, en el mismo navegador, las postulaciones preparadas en marucoach.com y el último CV que la persona cargó ahí (desde la 0.5.1), para no pedírselo de nuevo en la extensión. |
-| `optional_host_permissions`: 25 ATS (greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com…) | Muchos formularios vienen en un iframe de un ATS dentro de la web de la empresa, y activeTab no alcanza para ese iframe. Si Maru detecta uno, pide permiso para ese dominio en el momento, con el clic de la persona en «Completar». Nunca se piden todos juntos ni al instalar. |
-| `optional_host_permissions`: `www.linkedin.com` | Sólo si la persona toca «Contactos de esta vacante en LinkedIn» y acepta el permiso en ese momento. La extensión busca la empresa de la vacante en el LinkedIn de la persona (su sesión, en su navegador) y abre su página para leer su identificador (desde la 0.5.2, para filtrar las búsquedas por «Empresa actual»; queda guardado en el navegador un mes), hace hasta tres búsquedas de personas (hasta seis si alguna filtrada no trae resultados y se repite por palabras), lee los resultados visibles y, cuando la persona toca «Preparar invitación», abre ese perfil, toca «Conectar» y escribe la nota. Nunca envía la invitación ni mensajes: el botón «Enviar» lo aprieta la persona. No hace nada en LinkedIn por su cuenta ni en segundo plano. |
+| `optional_host_permissions`: 25 ATS (greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com…) | Muchos formularios vienen en un iframe de un ATS dentro de la web de la empresa, y activeTab no alcanza para ese iframe. Si Maru detecta uno, pide permiso para ese dominio en el momento, con el clic de la persona en «Completar». Desde la 0.6.0, la persona también puede tocar «Mostrar Maru en todos los portales» en el popup para darlos juntos: así el botón de Maru aparece en el formulario de esos portales. Nunca se piden al instalar, y «Dejar de mostrarla» los quita. |
+| `optional_host_permissions`: `www.linkedin.com` | Sólo si la persona toca «Contactos de esta vacante en LinkedIn» y acepta el permiso en ese momento. La extensión busca la empresa de la vacante en el LinkedIn de la persona (su sesión, en su navegador) y abre su página para leer su identificador (desde la 0.5.2, para filtrar las búsquedas por «Empresa actual»; queda guardado en el navegador un mes), hace hasta cinco búsquedas de personas y dos de posts del último mes, lee los resultados visibles, abre hasta diez perfiles de la empresa para leer su titular, experiencia, educación y actividad (desde la 0.6.0, con pausas de varios segundos entre páginas) y, cuando la persona toca «Preparar invitación», abre ese perfil, toca «Conectar» y escribe la nota. Nunca envía la invitación ni mensajes: el botón «Enviar» lo aprieta la persona. No hace nada en LinkedIn por su cuenta ni en segundo plano. |
 
 **¿Usa código remoto?** No. Todo el código va en el paquete: no hay `eval`, `new Function` ni scripts externos, y un test lo controla. Maru sólo devuelve datos (qué valor va en cada campo).
 
@@ -51,7 +52,7 @@ Material para publicar Maru Coach en la Chrome Web Store. El paquete se arma con
 | Ubicación | No | Sólo la ciudad o el país que figuran en el CV. |
 | Historial web | No | Sólo la dirección de la página que se completa, cuando la persona lo pide. |
 | Actividad del usuario | No | No registra clics ni teclas. Después de completar, mira la página sólo para detectar si la postulación se envió. |
-| Contenido del sitio web | Sí | El texto visible y los campos del formulario que se completa, para decidir qué va en cada uno. Con «Contactos de esta vacante», el texto de la vacante y el nombre, cargo y link de perfil de los resultados de búsqueda de LinkedIn. |
+| Contenido del sitio web | Sí | El texto visible y los campos del formulario que se completa, para decidir qué va en cada uno. Con «Contactos de esta vacante», el texto de la vacante, el nombre, cargo y link de perfil de los resultados de búsqueda de LinkedIn, el texto público de hasta diez perfiles de esa empresa y de posts recientes sobre la vacante. |
 
 Certificaciones:
 

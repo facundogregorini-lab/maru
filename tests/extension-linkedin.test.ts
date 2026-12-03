@@ -9,7 +9,9 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/linkedin/${na
 type Card = { url: string; texto: string };
 type Api = {
   profileUrl(u: string): string;
-  readSearch(ms?: number): Promise<{ login: boolean; cards: Card[]; timeout: boolean }>;
+  readSearch(ms?: number): Promise<{ login: boolean; cards: Card[]; timeout: boolean; limit?: boolean }>;
+  readProfile(ms?: number): Promise<{ login: boolean; texto: string; creador?: boolean; timeout?: boolean }>;
+  readPosts(ms?: number): Promise<{ login: boolean; posts: { autor: string; autorUrl: string; texto: string; antiguedad: string }[]; timeout: boolean }>;
   readCompanySearch(empresa: string, ms?: number): Promise<{ login: boolean; url: string | null; timeout?: boolean }>;
   readCompanyId(ms?: number): Promise<{ login: boolean; id: string | null; timeout?: boolean }>;
   companyKey(name: string): string;
@@ -126,6 +128,39 @@ describe("búsqueda filtrada por empresa actual (0.5.2)", () => {
     expect(api.companyKey("Rebill.com")).toBe(api.companyKey("Rebill"));
     expect(api.companyKey("Monday.com")).toBe("monday");
     expect(api.companyKey("Rebill")).not.toBe(api.companyKey("Rebill Labs"));
+  });
+});
+
+describe("perfiles y posts (0.6.0)", () => {
+  it("lee el perfil completo: titular, contactos en común, acerca de, experiencia, educación y actividad", async () => {
+    const { api, win } = load(fixture("profile-full.html"), "https://www.linkedin.com/in/heidi-ejemplo/");
+    win.scrollBy = () => {};
+    win.scrollTo = () => {};
+    const { texto, creador, login } = await api.readProfile(1000);
+    expect(login).toBe(false);
+    expect(texto).toContain("Head of Global Partner Marketing at Anthropic");
+    expect(texto).toContain("Ana Ruiz, Leo Paz y 1 contacto más en común");
+    expect(texto).toContain("## Acerca de\nLidero partner marketing global.");
+    expect(texto).toContain("Salesforce · 2018 - 2024");
+    expect(texto).toContain("## Educación\nUC Berkeley");
+    expect(texto).toContain("My team is hiring");
+    expect(texto).not.toContain("Co-marketing\n");
+    // Modo creador: «Seguir» es el botón principal y «Conectar» está dentro de «Más».
+    expect(creador).toBe(true);
+    expect(texto.length).toBeLessThanOrEqual(6000);
+  });
+  it("lee los posts de una búsqueda de contenido con autor y antigüedad", async () => {
+    const { api } = load(fixture("posts.html"), "https://www.linkedin.com/search/results/content/?keywords=x");
+    const { posts, timeout } = await api.readPosts(1000);
+    expect(timeout).toBe(false);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).toMatchObject({ autor: "Brandon Ejemplo", autorUrl: "https://www.linkedin.com/in/brandon-ejemplo/", antiguedad: "3 d" });
+    expect(posts[0].texto).toContain("We're hiring a Head of Performance Marketing");
+    expect(posts[1].antiguedad).toBe("1 sem");
+  });
+  it("avisa cuando LinkedIn frena las búsquedas", async () => {
+    const { api } = load("<main><h2>Alcanzaste el límite de uso comercial de búsquedas</h2></main>", "https://www.linkedin.com/search/results/people/?keywords=x");
+    expect(await api.readSearch(3000)).toMatchObject({ cards: [], limit: true, timeout: false });
   });
 });
 
