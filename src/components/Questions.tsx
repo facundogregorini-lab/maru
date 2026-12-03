@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { HandoffMatch } from "@/lib/match/clientStore";
+import { fitProgress, type FitQuestion } from "@/lib/fitProgress";
 import type { GapQuestion, Question } from "@/lib/schemas";
 import { capture } from "@/lib/tracking/posthog";
 import MatchFit from "./MatchFit";
@@ -52,7 +53,8 @@ export default function Questions({
   gaps: GapQuestion[];
   gapAnswers: Answers;
   setGapAnswers: SetAnswers;
-  preguntas: Question[];
+  /** En la postulación traen las brechas que cubren y la parte del match que mejoran. */
+  preguntas: (Question & Partial<Omit<FitQuestion, "id">>)[];
   questionsHint?: string;
   answers: Answers;
   setAnswers: SetAnswers;
@@ -70,6 +72,20 @@ export default function Questions({
   const [advancedOpen, setAdvancedOpen] = useState(openAdvanced || answered);
   const total = gaps.length + preguntas.length;
   const done = [...gaps.map((g) => gapAnswers[g.id]), ...preguntas.map((q) => answers[q.id])].filter((a) => a?.trim()).length;
+  const fit = fitProgress(match, gapsList, preguntas, answers);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  // «Pregunta 3 ↓»: abre la sección y baja hasta la pregunta cuando ya está en pantalla.
+  useEffect(() => {
+    if (!scrollTo || !advancedOpen) return;
+    document.getElementById(`pregunta-${scrollTo}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById(`respuesta-${scrollTo}`)?.focus({ preventScroll: true });
+    setScrollTo(null);
+  }, [scrollTo, advancedOpen]);
+  function goToQuestion(id: string) {
+    if (!advancedOpen) capture("personalizacion_abierta", { herramienta });
+    setAdvancedOpen(true);
+    setScrollTo(id);
+  }
   function toggleAdvanced() {
     // Sólo cuenta la apertura de la persona (no la automática cuando ya había respuestas).
     if (!advancedOpen) capture("personalizacion_abierta", { herramienta });
@@ -86,7 +102,7 @@ export default function Questions({
             <h1 className="mt-2 font-display text-3xl tracking-tight sm:text-4xl">{title}</h1>
             <p className="mt-3 max-w-3xl leading-relaxed text-muted">{summary}</p>
           </div>
-          {match && <MatchFit match={match} />}
+          {match && <MatchFit match={match} progress={fit.match} />}
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           <div className="rounded-2xl bg-paper p-5">
@@ -104,12 +120,30 @@ export default function Questions({
             <h3 className="text-sm font-semibold text-brand-dark">{gapsTitle}</h3>
             <ul className="mt-2 space-y-1.5 text-sm leading-relaxed">
               {gapsList.length ? (
-                gapsList.map((b, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span className="text-brand">○</span>
-                    {b}
-                  </li>
-                ))
+                gapsList.map((b, i) => {
+                  const g = fit.brechas[i];
+                  return (
+                    <li key={i} className="flex items-start justify-between gap-3">
+                      <span className={`flex gap-2 ${g.estado === "cubierta" ? "text-muted" : ""}`}>
+                        <span aria-hidden className={g.estado === "cubierta" ? "font-bold text-forest" : g.estado === "declarada" ? "font-bold text-[#8a5300]" : "text-brand"}>
+                          {g.estado === "cubierta" ? "✓" : g.estado === "declarada" ? "!" : "○"}
+                        </span>
+                        {b}
+                      </span>
+                      {g.estado === "pendiente" && g.preguntaId && (
+                        <button
+                          type="button"
+                          onClick={() => goToQuestion(g.preguntaId!)}
+                          className="shrink-0 rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-dark transition hover:bg-brand-light"
+                        >
+                          Pregunta {g.pregunta} ↓
+                        </button>
+                      )}
+                      {g.estado === "cubierta" && <span className="shrink-0 rounded-full bg-forest px-2.5 py-0.5 text-xs font-semibold text-paper">Cubierta</span>}
+                      {g.estado === "declarada" && <span className="shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold">Declarada</span>}
+                    </li>
+                  );
+                })
               ) : (
                 <li className="text-muted">{emptyGaps}</li>
               )}
@@ -190,12 +224,29 @@ export default function Questions({
               <h3 className="font-display text-xl tracking-tight">Para destacar</h3>
               <p className="mt-1 max-w-3xl text-sm text-muted">{questionsHint}</p>
               <div className="mt-5 space-y-4">
-                {preguntas.map((q, idx) => (
-                  <div key={q.id} className="rounded-3xl border border-line bg-paper/70 p-5 sm:p-6">
-                    <p className="font-medium">
-                      <span className="mr-2 font-display text-brand">{idx + 1}.</span>
-                      {q.pregunta}
-                    </p>
+                {preguntas.map((q, idx) => {
+                  const f = fit.preguntas[q.id];
+                  return (
+                  <div
+                    key={q.id}
+                    id={`pregunta-${q.id}`}
+                    className={`scroll-mt-24 rounded-3xl border bg-paper/70 p-5 sm:p-6 ${f.estado === "suma" ? "border-brand-light" : "border-line"}`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <label htmlFor={`respuesta-${q.id}`} className="font-medium">
+                        <span className="mr-2 font-display text-brand">{f.estado === "suma" ? "✓" : `${idx + 1}.`}</span>
+                        {q.pregunta}
+                      </label>
+                      {fit.match && f.puntos > 0 && (
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            f.estado === "suma" ? "bg-forest text-paper" : f.estado === "declarada" ? "bg-surface text-muted" : "bg-brand-soft text-brand-dark"
+                          }`}
+                        >
+                          {f.estado === "declarada" ? "No suma" : `+${f.puntos} en ${f.parte}`}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 text-xs text-muted">{q.por_que}</p>
                     {q.opciones_sugeridas.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -213,12 +264,16 @@ export default function Questions({
                         ))}
                       </div>
                     )}
-                    <input value={answers[q.id] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} placeholder="Tu respuesta…" className={input} />
+                    <input id={`respuesta-${q.id}`} value={answers[q.id] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} placeholder="Tu respuesta…" className={input} />
+                    {f.estado === "declarada" && (
+                      <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-sm text-ink/80">Lo dejamos dicho tal cual en tu postulación. No suma al match.</p>
+                    )}
                     <div className="mt-2">
                       <VoiceButton compact onText={(t) => setAnswers((a) => ({ ...a, [q.id]: a[q.id] ? `${a[q.id].trimEnd()} ${t}` : t }))} />
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
             <div className="flex justify-center">

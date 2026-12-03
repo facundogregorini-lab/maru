@@ -13,7 +13,7 @@ export const analysis: Analysis = {
   puesto: "Analista de datos", empresa: "Empresa de prueba", resumen_vacante: "El puesto busca experiencia con SQL y Power BI para preparar reportes de ventas.",
   pais_empresa: "AR", idioma_vacante: "es", requisitos_clave: ["SQL", "Power BI"], palabras_clave_ats: ["SQL", "Power BI"],
   fortalezas_detectadas: ["Experiencia con reportes SQL"], brechas: ["Falta detallar el alcance de los reportes"],
-  preguntas: [{ id: "q1", pregunta: "¿Quiénes usaban tus reportes?", por_que: "Permite mostrar el alcance de tu trabajo.", opciones_sugeridas: [] }],
+  preguntas: [{ id: "q1", pregunta: "¿Quiénes usaban tus reportes?", por_que: "Permite mostrar el alcance de tu trabajo.", opciones_sugeridas: [], brechas: [], parte: "requisitos", opciones_que_no_suman: [] }],
   campos_formulario: [], template_recomendado: "moderno", razon_template: "Diseño simple para un rol de datos.",
 };
 export const sampleCv = () => buildCvDoc(profile, generation, context);
