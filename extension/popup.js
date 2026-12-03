@@ -245,6 +245,40 @@ function dashboard({ completados = 0, revisar = 0, pendientes = 0 }) {
   $("dashboard").hidden = false;
 }
 
+/* ---------- Maru en los portales (0.6.0) ---------- */
+
+/**
+ * Con permiso para los portales de empleo, Maru muestra «Completar con Maru» en cada formulario de esos sitios, sin
+ * abrir el popup. El permiso se pide con este clic; los portales que ya se habían autorizado al completar cuentan.
+ */
+async function renderPortals() {
+  const { origins } = await chrome.permissions.getAll();
+  const granted = self.MARU_ATS.launcherMatches(origins).length;
+  const total = self.MARU_ATS.ATS_DOMAINS.length;
+  const all = granted === total;
+  $("portals-text").textContent = all
+    ? "Maru aparece sola en los formularios de los portales de empleo (Greenhouse, Lever, Ashby y otros). Tocá «Completar con Maru» abajo a la izquierda."
+    : granted
+      ? `Maru aparece sola en ${granted === 1 ? "1 portal" : `${granted} portales`} que ya autorizaste. Podés sumar el resto para no tener que abrir este menú.`
+      : "Maru puede aparecer sola en los formularios de Greenhouse, Lever, Ashby y otros portales, sin abrir este menú.";
+  $("portals-on").hidden = all;
+  $("portals-off").hidden = !granted;
+  $("portals").hidden = false;
+}
+
+$("portals-on").addEventListener("click", async () => {
+  const granted = await chrome.permissions.request({ origins: self.MARU_ATS.atsPatterns() }).catch(() => false);
+  if (granted) status("Listo: Maru va a aparecer en los portales de empleo. Si tenías un aviso abierto, recargá la página.");
+  renderPortals();
+});
+
+$("portals-off").addEventListener("click", async () => {
+  await chrome.permissions.remove({ origins: self.MARU_ATS.atsPatterns() }).catch(() => false);
+  status("Maru ya no aparece sola en los portales. Podés seguir completando desde este menú.");
+  renderPortals();
+});
+
 render();
 checkUpdate();
 checkAts();
+renderPortals();

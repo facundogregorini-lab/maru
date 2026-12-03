@@ -2,6 +2,7 @@
 // le pide a Maru qué poner en cada uno y los completa. Nunca envía el formulario.
 // Permisos: sólo la pestaña donde la persona abre Maru (activeTab, con el clic en el ícono o Alt+Shift+M)
 // y, si el formulario está embebido desde un ATS, ese dominio, con permiso pedido en el momento.
+// Desde la 0.6.0, en los portales con permiso se carga solo launcher.js, el botón «Completar con Maru».
 
 importScripts("jobkey.js", "ats.js");
 
@@ -344,8 +345,8 @@ function summarize({ completados, revisar, pendientes }) {
 /** Pestañas que se están completando: un segundo pedido mientras corre el primero mezclaría los campos. */
 const running = new Set();
 
-async function fillActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+async function fillActiveTab(given) {
+  const [tab] = given ? [given] : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (tab && tab.id && running.has(tab.id)) return { error: "Ya estoy completando este formulario: esperá unos segundos." };
   if (tab && tab.id) {
     running.add(tab.id);
@@ -457,8 +458,8 @@ function readJobPage() {
   return { url: location.href, title: document.title, text: String((el && el.innerText) || "").slice(0, 20000) };
 }
 
-async function startContacts() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+async function startContacts(given) {
+  const [tab] = given ? [given] : await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || !tab.id || !/^https?:/.test(tab.url || "")) throw new UserError("Abrí el aviso de la vacante en esta pestaña y probá de nuevo.");
   const key = contactKey(tab.url) || tab.url;
   const sets = await contactSets();
@@ -501,6 +502,42 @@ async function markInvited(url) {
   if (changed) await chrome.storage.local.set({ contactSets: sets });
 }
 
+/* ---------- Botón de Maru en los portales (launcher.js, 0.6.0) ---------- */
+
+// En los portales con permiso, launcher.js se carga solo y muestra «Completar con Maru». Se registra al vuelo con
+// los permisos que la persona ya dio: el manifest no pide sitios nuevos, así que actualizar no desactiva la extensión.
+const LAUNCHER_ID = "maru-launcher";
+
+async function syncLauncher() {
+  const { origins } = await chrome.permissions.getAll();
+  const matches = self.MARU_ATS.launcherMatches(origins);
+  const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [LAUNCHER_ID] }).catch(() => []);
+  if (!matches.length) {
+    if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [LAUNCHER_ID] });
+    return [];
+  }
+  const script = { id: LAUNCHER_ID, matches, js: ["launcher.js"], runAt: "document_idle", allFrames: false, persistAcrossSessions: true };
+  if (existing.length) await chrome.scripting.updateContentScripts([script]);
+  else await chrome.scripting.registerContentScripts([script]);
+  return matches;
+}
+
+const syncLauncherQuietly = () => syncLauncher().catch((err) => console.error("launcher", err));
+chrome.runtime.onInstalled.addListener(syncLauncherQuietly);
+chrome.runtime.onStartup.addListener(syncLauncherQuietly);
+chrome.permissions.onAdded.addListener(syncLauncherQuietly);
+chrome.permissions.onRemoved.addListener(syncLauncherQuietly);
+
+/** El mensaje viene del botón de Maru, en la página principal de un portal con permiso. */
+function fromLauncher(sender) {
+  if (sender.id !== chrome.runtime.id || !sender.tab || !sender.tab.id || sender.frameId !== 0) return false;
+  try {
+    return !!self.MARU_ATS.atsDomain(new URL(sender.tab.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /* ---------- Puente con el sitio de Maru ---------- */
 
 /** Limpia lo que llega del sitio de Maru antes de guardarlo: sólo campos conocidos y con tope de tamaño. */
@@ -524,6 +561,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "fill") {
     fillActiveTab().then(sendResponse);
+    return true;
+  }
+  if ((msg.type === "fill-tab" || msg.type === "contacts-tab") && fromLauncher(sender)) {
+    const work =
+      msg.type === "fill-tab"
+        ? fillActiveTab(sender.tab)
+        : (async () => {
+            // El permiso para LinkedIn sólo se puede pedir con un clic en el popup.
+            if (!(await chrome.permissions.contains({ origins: [LINKEDIN] }))) {
+              throw new UserError("Para buscar contactos, tocá el ícono de Maru y después «Contactos de esta vacante en LinkedIn»: Chrome te va a pedir permiso para LinkedIn una sola vez.");
+            }
+            return startContacts(sender.tab);
+          })();
+    work.then(sendResponse, (err) => {
+      if (!(err instanceof UserError)) console.error(err);
+      sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
+    });
     return true;
   }
   if (msg.type === "contacts" && sender.id === chrome.runtime.id && !sender.tab) {
@@ -583,3 +637,4 @@ chrome.commands.onCommand.addListener((command) => {
 self.fillActiveTab = fillActiveTab;
 self.trackApplication = trackApplication;
 self.contactKey = contactKey;
+self.syncLauncher = syncLauncher;

@@ -94,3 +94,5 @@ kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; backgro
 .secondary:hover { background: #f5f6f7; }
 .secondary:disabled { opacity: 0.6; cursor: default; }
 .contacts p { margin: 0; }
+.portals { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; }
+.portals p { margin: 0; }

@@ -1,5 +1,15 @@
 # Estado y próximos pasos de Maru
 
+## Extensión 0.6.0: Maru aparece sola en los portales y contactos con método (plan en curso, desde 03/12/2026)
+
+Pedido del dueño (03/12/2026), en tres PRs que se mergean a medida que se avanza:
+
+1. **Botón de Maru en los portales (opción B).** Sin sumar permisos al manifest (si una actualización suma permisos, Chrome desactiva la extensión hasta que la persona los acepte): cuando la persona da permiso para un portal (ya se pide al completar un formulario embebido), la extensión registra `launcher.js` para ese dominio con `chrome.scripting.registerContentScripts`. Desde ahí, en cada aviso de ese portal aparece una pastilla «Completar con Maru» (y «Contactos en LinkedIn»). En el popup, «Mostrar Maru en todos los portales» pide de una vez los permisos de la lista de `extension/ats.js`.
+2. **Contactos: método de búsqueda nuevo (servidor).** Lectura completa de la vacante (nivel, equipo, sedes, partners, fecha), contactos de 1.er grado primero, búsqueda de liderazgo, de equipo y de recruiting según el nivel, señales públicas (posts), validación de empresa actual, sin RR. HH. que no recluta, fichas por persona (rol, confianza, señales, trayectoria, vínculo con el CV) y mensajes que dicen que ya aplicó y ofrecen algo concreto. Rutas nuevas, para no romper la 0.5.2 publicada.
+3. **Contactos: extensión.** Lee los perfiles de los finalistas y la búsqueda de posts, pantalla con contexto, 5 recomendados y hasta 8 alternativos, «Copiar todo» y JSON. Versión 0.6.0.
+
+Casos de aceptación (los pidió el dueño; se corren con la extensión y su sesión de LinkedIn): Anthropic, Marketing Manager, Tech Partnerships (greenhouse 5444778008) y OpenAI, Head of Performance Marketing (ashby cf0516c9-…).
+
 ## Extensión 0.5.2: contactos que trabajan hoy en la empresa (plan en curso, desde 02/12/2026)
 
 Problema que encontró el dueño con la 0.5.0 publicada: en una vacante de Anthropic («Marketing Manager, Tech Partnerships»), «Contactos de esta vacante» terminó en «En los resultados de LinkedIn no apareció nadie que hoy trabaje en Anthropic». Ese mensaje sale de `extension/contactos.js` cuando sí hubo tarjetas pero `/api/contactos/elegir` no eligió a nadie: la IA las descartó porque el texto no mostraba que la persona trabaje hoy ahí (regla de `CONTACTOS_SYSTEM`).
