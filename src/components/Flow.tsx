@@ -14,6 +14,7 @@ import CopyButton from "./CopyButton";
 import CvEditor from "./cv/CvEditor";
 import CvSourceField, { useCvInput } from "./CvSourceField";
 import Questions from "./Questions";
+import ScoreRing from "./ScoreRing";
 import { ProductHero, ProductMore, ToolHeading } from "./product/ProductLanding";
 import { entryHeading, useInAppEntry } from "./product/useInAppEntry";
 import { ErrorBanner, Loading, PrimaryButton, StepCard, post } from "./ui";
@@ -58,7 +59,11 @@ type Session = {
   doc: CvDoc | null;
   /** Match de la búsqueda de origen, si se llegó desde "Preparar mi postulación". */
   match?: HandoffMatch | null;
+  /** Match vuelto a medir con las respuestas, al armar la postulación. */
+  medido?: Medido | null;
 };
+
+type Medido = { match: HandoffMatch; resumen: string };
 
 export default function Flow() {
   // Desde otra pantalla de Maru (con la búsqueda cargada o a #empezar) se va directo al formulario.
@@ -80,6 +85,7 @@ export default function Flow() {
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [doc, setDocState] = useState<CvDoc | null>(null);
   const [match, setMatch] = useState<HandoffMatch | null>(null);
+  const [medido, setMedido] = useState<Medido | null>(null);
 
   const jobTextRef = useRef<HTMLTextAreaElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -129,13 +135,14 @@ export default function Flow() {
     setGeneration(s.generation);
     setDocState(s.doc);
     setMatch(taken?.match ?? s.match ?? null);
+    setMedido(s.medido ?? null);
     setStage(s.doc && s.generation ? "resultado" : "preguntas");
   }, []);
 
   useEffect(() => {
     if (!analysis || !profile) return;
-    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match } satisfies Session);
-  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match]);
+    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido } satisfies Session);
+  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido]);
 
   // La postulación terminada queda en este navegador por vacante: la extensión de Chrome la usa al completar
   // ese formulario (CV personalizado, motivación y respuestas). Se actualiza al editar el CV.
@@ -189,6 +196,7 @@ export default function Flow() {
         !!origin &&
         ((!!origin.jobUrl && normalizeUrl(origin.jobUrl) === normalizeUrl(jobUrl)) || (!!origin.jobText.trim() && origin.jobText.trim() === jobText.trim()));
       setMatch(sameJob ? (origin.match ?? null) : null);
+      setMedido(null);
       setAnswers({});
       setGapAnswers({});
       setGeneration(null);
@@ -226,6 +234,13 @@ export default function Flow() {
       setGeneration(g);
       setDocState(next);
       setStage("resultado");
+      // Con match de la búsqueda y alguna respuesta, se vuelve a medir (no frena el resultado; si falla, queda la estimación).
+      setMedido(null);
+      if (match && analysis.preguntas.some((q) => answers[q.id]?.trim())) {
+        post<Medido>("/api/postulacion/match", { match, profile: completed, analysis, answers })
+          .then((r) => setMedido({ match: r.match, resumen: r.resumen }))
+          .catch(() => {});
+      }
       // La postulación queda en el seguimiento, con el CV y las respuestas que armó.
       const origin = originRef.current?.jobUrl === jobUrl.trim() ? originRef.current : null;
       upsertTracked({
@@ -253,6 +268,7 @@ export default function Flow() {
     setError("");
     originRef.current = null;
     setMatch(null);
+    setMedido(null);
     setStage("inicio");
     setAnalysis(null);
     setProfile(null);
@@ -359,7 +375,7 @@ export default function Flow() {
       )}
 
       {stage === "resultado" && doc && generation && analysis && (
-        <Results doc={doc} setDoc={setDoc} generation={generation} analysis={analysis} jobUrl={jobUrl.trim()} onRestart={restart} onBack={() => setStage("preguntas")} />
+        <Results doc={doc} setDoc={setDoc} generation={generation} analysis={analysis} jobUrl={jobUrl.trim()} match={match} medido={medido} onRestart={restart} onBack={() => setStage("preguntas")} />
       )}
     </div>
   );
@@ -367,12 +383,32 @@ export default function Flow() {
 
 /* ---------- piezas ---------- */
 
+/** El match vuelto a medir con las respuestas, al lado del que tenía en la búsqueda. */
+function MatchMedido({ inicial, medido }: { inicial: number; medido: Medido }) {
+  const diff = medido.match.score - inicial;
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-4 rounded-3xl bg-sand p-5">
+      <ScoreRing value={medido.match.score} size="md" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          Match con tu postulación: {medido.match.score}
+          {diff > 0 && <span className="ml-2 text-sm text-brand-dark">+{diff} desde tu búsqueda ({inicial})</span>}
+        </p>
+        {medido.resumen && <p className="mt-1 text-sm leading-relaxed text-muted">{medido.resumen}</p>}
+        <p className="mt-1 text-xs text-muted">Medido de nuevo con tus respuestas. No es la probabilidad de que te llamen.</p>
+      </div>
+    </div>
+  );
+}
+
 function Results({
   doc,
   setDoc,
   generation,
   analysis,
   jobUrl,
+  match,
+  medido,
   onRestart,
   onBack,
 }: {
@@ -381,6 +417,8 @@ function Results({
   generation: Generation;
   analysis: Analysis;
   jobUrl: string;
+  match: HandoffMatch | null;
+  medido: Medido | null;
   onRestart: () => void;
   onBack: () => void;
 }) {
@@ -392,6 +430,8 @@ function Results({
       <h1 className="mt-1 font-display text-3xl tracking-tight sm:text-4xl">
         {analysis.puesto} <span className="text-muted">· {analysis.empresa}</span>
       </h1>
+
+      {match && medido && <MatchMedido inicial={match.score} medido={medido} />}
 
       <NextSteps jobUrl={jobUrl.trim()} title={analysis.puesto} company={analysis.empresa} />
 

@@ -107,6 +107,14 @@ export const AnalysisSchema = z.object({
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 
+/** Re-evaluación del match con las respuestas: sólo requisitos y preferencias (rol y nivel quedan como estaban). */
+export const RematchSchema = z.object({
+  requisitos: z.number().describe("De 0 al máximo indicado: requisitos centrales del puesto que ahora muestran el CV y las respuestas"),
+  preferencias: z.number().describe("De 0 al máximo indicado: salario, modalidad, ubicación e industria, sumando lo que dicen las respuestas"),
+  resumen: z.string().describe("Una frase: qué cambió con las respuestas (qué brechas quedaron cubiertas y cuáles no)"),
+});
+export type Rematch = z.infer<typeof RematchSchema>;
+
 /* ---------- Generación (sólo redacción; los hechos se copian del perfil por código) ---------- */
 
 export const GenerationSchema = z.object({
