@@ -43,16 +43,15 @@
         <div class="tip">
           <strong>Cómo usarlo</strong>
           <p>
-            Tocá «Preparar invitación»: Maru abre el perfil, toca «Conectar» y deja la nota escrita. Revisala y tocá «Enviar» vos: Maru nunca envía nada por su cuenta.
+            Tocá «Preparar invitación»: Maru abre el perfil, toca «Conectar» y deja la nota escrita. Revisala y tocá «Enviar» vos: Maru nunca envía nada por su cuenta. A tus contactos, mandales directamente el mensaje.
           </p>
           <p>
             En cuentas gratis, LinkedIn deja agregar nota a 5 invitaciones por mes. Usalas con quienes deciden y, al resto, mandales la invitación sin nota y el mensaje cuando acepten.
           </p>
         </div>
-        <h2>Recomendados</h2>
-        <ol id="list" class="list"></ol>
-        <button id="alt-toggle" class="ghost alt-toggle" hidden></button>
-        <ol id="alt-list" class="list" hidden></ol>
+        <!-- 0.8.1: tres pestañas. Referidos internos tiene cuatro grupos, en orden de prioridad. -->
+        <div id="tabs" class="tabs" role="tablist" aria-label="Contactos"></div>
+        <div id="panel" class="panel" role="tabpanel"></div>
         <p id="stats" class="muted small" hidden></p>
         <p id="quota" class="muted small" hidden></p>
         <button id="again" class="link">Buscar de nuevo (usa una búsqueda de tu cupo)</button>
@@ -87,16 +86,17 @@
         <p class="trayectoria"><strong>Trayectoria:</strong> <span></span></p>
         <p class="vinculo"><strong>Vínculo con vos:</strong> <span></span></p>
         <p class="angulo"><strong>Ángulo:</strong> <span></span></p>
+        <p class="camino small" hidden></p>
         <p class="oficial small" hidden>Pidió que la contacten por la vía oficial: el mensaje es breve y sin pedir llamada.</p>
-        <label class="note">
+        <label class="note" data-invite>
           <span class="row between"><strong>Nota de la invitación</strong><span class="count muted small"></span></span>
           <textarea rows="3" maxlength="300"></textarea>
         </label>
         <div class="row">
           <button class="primary prepare">Preparar invitación en LinkedIn</button>
-          <button class="ghost copy-note">Copiar nota</button>
+          <button class="ghost copy-note" data-invite>Copiar nota</button>
         </div>
-        <details>
+        <details class="msg">
           <summary>Mensaje para cuando acepte</summary>
           <textarea class="message" rows="6"></textarea>
           <div class="row between">
