@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExternalJob } from "@/lib/match/api-schemas";
-import { handoffToPostulacion } from "@/lib/match/clientStore";
+import { handoffToPostulacion, matchForHandoff } from "@/lib/match/clientStore";
 import { itemProps, track } from "@/lib/match/events";
 import ScoreRing, { matchLevel } from "@/components/ScoreRing";
 import { FAMILY_LABEL, SENIORITY_LABEL, WORKPLACE_OPTIONS } from "@/lib/match/labels";
@@ -360,7 +360,7 @@ function JobCard({
         jobUrl = d.url || jobUrl;
         jobText = d.text ?? "";
       }
-      handoffToPostulacion({ id: item.id, jobUrl: jobUrl.startsWith("maru:") ? "" : jobUrl, jobText, title: item.title, company: item.company });
+      handoffToPostulacion({ id: item.id, jobUrl: jobUrl.startsWith("maru:") ? "" : jobUrl, jobText, title: item.title, company: item.company, match: matchForHandoff(item) });
       trackItem(item, { jobUrl: jobUrl.startsWith("maru:") ? "" : jobUrl, jobText });
       track("match_preparar_postulacion", { ...itemProps(item), posicion: position, fuente: main?.kind ?? "" });
       router.push("/postulacion#empezar");

@@ -4,7 +4,7 @@ import { jobInputIssue } from "@/lib/inputValidation";
 import { useEffect, useRef, useState } from "react";
 import { buildCvDoc } from "@/lib/cv";
 import { applyGapAnswers, findGaps } from "@/lib/gaps";
-import { takeHandoff, type Handoff } from "@/lib/match/clientStore";
+import { takeHandoff, type Handoff, type HandoffMatch } from "@/lib/match/clientStore";
 import { saveProfile } from "@/lib/profileStore";
 import { contextFromAnalysis, type Analysis, type CvDoc, type GapQuestion, type Generation, type Profile } from "@/lib/schemas";
 import { load, remove, save } from "@/lib/storage";
@@ -56,6 +56,8 @@ type Session = {
   gapAnswers: Record<string, string>;
   generation: Generation | null;
   doc: CvDoc | null;
+  /** Match de la búsqueda de origen, si se llegó desde "Preparar mi postulación". */
+  match?: HandoffMatch | null;
 };
 
 export default function Flow() {
@@ -77,6 +79,7 @@ export default function Flow() {
   const [gapAnswers, setGapAnswers] = useState<Record<string, string>>({});
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [doc, setDocState] = useState<CvDoc | null>(null);
+  const [match, setMatch] = useState<HandoffMatch | null>(null);
 
   const jobTextRef = useRef<HTMLTextAreaElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -125,13 +128,14 @@ export default function Flow() {
     setGapAnswers(s.gapAnswers);
     setGeneration(s.generation);
     setDocState(s.doc);
+    setMatch(taken?.match ?? s.match ?? null);
     setStage(s.doc && s.generation ? "resultado" : "preguntas");
   }, []);
 
   useEffect(() => {
     if (!analysis || !profile) return;
-    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc } satisfies Session);
-  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc]);
+    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match } satisfies Session);
+  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match]);
 
   // La postulación terminada queda en este navegador por vacante: la extensión de Chrome la usa al completar
   // ese formulario (CV personalizado, motivación y respuestas). Se actualiza al editar el CV.
@@ -179,6 +183,12 @@ export default function Flow() {
       setProfile(p.profile);
       setGaps(p.gaps);
       setAnalysis(a.analysis);
+      // El match sólo vale si se analizó la misma búsqueda que llegó desde el ranking.
+      const origin = originRef.current;
+      const sameJob =
+        !!origin &&
+        ((!!origin.jobUrl && normalizeUrl(origin.jobUrl) === normalizeUrl(jobUrl)) || (!!origin.jobText.trim() && origin.jobText.trim() === jobText.trim()));
+      setMatch(sameJob ? (origin.match ?? null) : null);
       setAnswers({});
       setGapAnswers({});
       setGeneration(null);
@@ -242,6 +252,7 @@ export default function Flow() {
     setGaps([]);
     setError("");
     originRef.current = null;
+    setMatch(null);
     setStage("inicio");
     setAnalysis(null);
     setProfile(null);
@@ -331,7 +342,8 @@ export default function Flow() {
           strengths={analysis.fortalezas_detectadas}
           gapsList={analysis.brechas}
           preguntas={analysis.preguntas}
-          questionsHint="Te recomendamos responder para adaptar mejor tu CV a esta vacante. Es opcional; con una línea por respuesta alcanza."
+          questionsHint="Con una línea por respuesta alcanza. No agregamos nada que no digas."
+          match={match}
           nextLabel="Armar mi postulación"
           herramienta="postulacion"
           openAdvanced={!!doc}
