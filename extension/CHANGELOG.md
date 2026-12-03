@@ -2,6 +2,12 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.7.1 (03/12/2026)
+
+- «Contactar responsables» en el Seguimiento de Maru abre directo la página de contactos de esa vacante si la extensión ya los buscó (por el link del aviso de LinkedIn o del ATS, o por empresa y puesto). Sólo abre búsquedas terminadas o en curso: nunca arranca una nueva ni gasta un uso.
+- El puente (`bridge.js`) marca el sitio de Maru con la versión de la extensión, para que el Seguimiento sepa si está instalada. Lo que pasa del sitio a la extensión es el link, la empresa y el puesto de la tarjeta; no se manda nada a ningún servidor.
+- No pide permisos nuevos.
+
 ## 0.7.0 (03/12/2026)
 
 Incluye todo lo de la 0.6.0 (no llegó a publicarse) y suma la sincronización con el Seguimiento de Maru:

@@ -107,6 +107,17 @@ describe("pasos y próxima acción", () => {
     const steps = trackSteps(after);
     expect(steps.find((s) => s.id === "enviada")?.state).toBe("hecho");
     expect(steps.find((s) => s.id === "responsables")?.state).toBe("alerta");
+    expect(steps.map((s) => s.label)).toEqual([expect.stringMatching(/CV a medida/), expect.stringMatching(/^Enviada el /), "Responsables sin contactar"]);
+  });
+
+  it("guardada: CV, postulación y responsables, sin el formulario de la extensión", async () => {
+    const { trackSteps } = await import("@/lib/tracker");
+    const it1 = upsertTracked({ ...job, artifact: ["cv", "extension"] })!;
+    expect(trackSteps(it1).map((s) => [s.id, s.label, s.state])).toEqual([
+      ["cv", "CV a medida", "hecho"],
+      ["enviada", "Postulación enviada", "pendiente"],
+      ["responsables", "Responsables sin contactar", "pendiente"],
+    ]);
   });
 
   it("sin CV propone adaptarlo; «Ya me postulé» no hace retroceder una entrevista", async () => {
@@ -126,7 +137,7 @@ describe("pasos y próxima acción", () => {
     window.localStorage.setItem("maru:tracker:v1", JSON.stringify([withContacts]));
     setContactStatus(base.id, "https://www.linkedin.com/in/ana/", "enviada");
     const now = findTracked(job)!;
-    expect(trackSteps(now).find((s) => s.id === "responsables")).toMatchObject({ state: "hecho", label: "Responsables: 1 de 1" });
+    expect(trackSteps(now).find((s) => s.id === "responsables")).toMatchObject({ state: "hecho", label: "Responsables contactados: 1 de 1" });
     expect(nextAction(now)).toMatchObject({ kind: "tool", to: "carta" });
     // Una herramienta que vuelve a tocar la tarjeta no pierde los responsables ni la fecha.
     const again = upsertTracked({ ...job, artifact: "carta" })!;

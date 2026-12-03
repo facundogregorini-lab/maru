@@ -284,13 +284,16 @@ export const hasArtifact = (it: TrackItem, kind: ArtifactKind) => it.artifacts.s
 export const contactedCount = (it: TrackItem) => (it.contacts ?? []).filter((c) => c.status !== "pendiente").length;
 
 export type StepState = "hecho" | "pendiente" | "alerta";
-export type TrackStep = { id: "cv" | "formulario" | "enviada" | "responsables"; label: string; state: StepState };
+export type TrackStep = { id: "cv" | "enviada" | "responsables"; label: string; state: StepState };
 export type NextAction =
   | { kind: "tool"; to: "postulacion" | "carta" | "entrevista"; label: string }
   | { kind: "aplicar"; label: string }
   | { kind: "contactar"; label: string };
 
-/** Los pasos de una postulación, como se muestran en la tarjeta. Desde Entrevista sólo los que ya pasaron. */
+/**
+ * Los pasos de una postulación, como se muestran en la tarjeta: CV a medida, postulación enviada y responsables.
+ * (Completar el formulario con la extensión no es un paso: es una ayuda para enviarla.) Desde Entrevista sólo los que ya pasaron.
+ */
 export function trackSteps(it: TrackItem): TrackStep[] {
   const sent = it.status !== "guardada";
   const n = contactedCount(it);
@@ -298,11 +301,10 @@ export function trackSteps(it: TrackItem): TrackStep[] {
   const late = it.status === "entrevista" || it.status === "oferta" || it.status === "descartada";
   const steps: TrackStep[] = [
     { id: "cv", label: "CV a medida", state: hasArtifact(it, "cv") ? "hecho" : "pendiente" },
-    { id: "formulario", label: "Formulario con la extensión", state: hasArtifact(it, "extension") ? "hecho" : "pendiente" },
     { id: "enviada", label: it.appliedAt && sent ? `Enviada el ${fmtShort(it.appliedAt)}` : "Postulación enviada", state: sent ? "hecho" : "pendiente" },
     {
       id: "responsables",
-      label: n > 0 ? `Responsables: ${n} de ${total}` : sent ? "Responsables sin contactar" : "Responsables",
+      label: n > 0 ? `Responsables contactados: ${n} de ${total}` : "Responsables sin contactar",
       state: n > 0 ? "hecho" : it.status === "postulada" ? "alerta" : "pendiente",
     },
   ];
