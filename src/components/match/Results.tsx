@@ -19,7 +19,7 @@ import { MultiChips } from "./fields";
 import CompanyName from "@/components/busquedas/CompanyName";
 import { displayCompany } from "@/lib/match/labels";
 
-type RankingResponse = RankOutput & { ia?: { disponible: boolean; aplicada: boolean }; inventory: { generatedAt: string | null; open: number } };
+type RankingResponse = RankOutput & { ia?: { disponible: boolean; aplicada: boolean; actualizada?: string | null }; inventory: { generatedAt: string | null; open: number } };
 type Tab = "elegibles" | "pendientes" | "guardadas";
 const PAGE = 40;
 
@@ -38,6 +38,34 @@ function trackItem(item: RankedItem, extra: Partial<TrackInput> = {}) {
   const url = main?.applyUrl || main?.url || "";
   upsertTracked({ id: item.id, title: item.title, company: item.company, jobUrl: url.startsWith("maru:") ? "" : url, ...extra });
 }
+
+/*
+ * El afinado con IA vale 24 horas por perfil y preferencias (el servidor no vuelve a llamar a la IA en ese lapso).
+ * El navegador recuerda cuándo terminó para pedir directo el orden afinado, sin mostrar antes el orden por reglas.
+ */
+const REFINED_KEY = "maru:match:afinado:v1";
+const REFINED_TTL_MS = 24 * 60 * 60 * 1000;
+
+function searchHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+function refinedRecently(hash: string): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REFINED_KEY) || "null") as { hash?: string; at?: string } | null;
+    return !!raw && raw.hash === hash && !!raw.at && Date.now() - Date.parse(raw.at) < REFINED_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+function rememberRefined(hash: string, at: string) {
+  try { localStorage.setItem(REFINED_KEY, JSON.stringify({ hash, at })); } catch { /* sin almacenamiento: se vuelve a pedir por reglas primero */ }
+}
+
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" }) : "");
 
@@ -75,12 +103,15 @@ export default function Results({
   const refinedKey = useRef("");
 
   // Primero el orden por reglas (segundos) y después el afinado con IA, que puede tardar casi un minuto.
-  // Si sólo cambió guardar, descartar o "Ver más", se pide directo con IA: usa lo que ya evaluó.
+  // Si sólo cambió guardar, descartar o "Ver más", o hay un afinado de hoy, se pide directo con IA: usa lo que ya evaluó.
   const load = useCallback(async () => {
     const n = ++seq.current;
     const key = JSON.stringify({ profile, prefs, filters, external });
     const body = { profile, prefs, interactions, filters, external, limit };
-    const quick = refinedKey.current !== key;
+    const search = searchHash(JSON.stringify({ profile, prefs }));
+    // Con un afinado de las últimas 24 horas para este perfil, el pedido con IA sólo lee lo guardado: va directo.
+    const isNew = refinedKey.current !== key;
+    const quick = isNew && !refinedRecently(search);
     setLoading(true);
     setRefining(false);
     setError("");
@@ -89,8 +120,12 @@ export default function Results({
       if (n !== seq.current) return;
       setData(res);
       setLoading(false);
-      if (!quick) return;
-      track("match_ranking_visto", { resultados: res.counts.eligible, pendientes: res.counts.pending, filtros: Object.keys(filters).length });
+      if (isNew) track("match_ranking_visto", { resultados: res.counts.eligible, pendientes: res.counts.pending, filtros: Object.keys(filters).length });
+      if (!quick) {
+        refinedKey.current = key;
+        if (res.ia?.actualizada) rememberRefined(search, res.ia.actualizada);
+        return;
+      }
       if (!res.ia?.disponible) return;
       setRefining(true);
       try {
@@ -98,6 +133,7 @@ export default function Results({
         if (n !== seq.current) return;
         setData(refined);
         refinedKey.current = key;
+        if (refined.ia?.actualizada) rememberRefined(search, refined.ia.actualizada);
       } catch {
         // Sin el afinado queda el orden por reglas, que ya se ve.
       } finally {
@@ -225,6 +261,11 @@ export default function Results({
               </strong>{" "}
               <span className="text-muted">Puede tardar hasta un minuto. Mientras tanto podés mirar las búsquedas; el orden y los porcentajes aparecen cuando termina.</span>
             </span>
+          </p>
+        )}
+        {!refining && data?.ia?.actualizada && tab !== "guardadas" && (
+          <p className="mb-4 text-xs leading-relaxed text-muted">
+            Orden afinado con IA el {fmtDateTime(data.ia.actualizada)}. Se vuelve a afinar una vez por día, o antes si cambiás tu perfil o lo que buscás.
           </p>
         )}
         {data && !data.inventory.generatedAt && tab !== "guardadas" && !external.length && <EmptyInventory />}

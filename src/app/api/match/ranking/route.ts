@@ -13,7 +13,8 @@ export const runtime = "nodejs";
  * Ranking personalizado. El perfil, las preferencias y las búsquedas propias llegan en el pedido,
  * se usan para ordenar y no se registran en logs.
  * Las mejores de la etapa por reglas se re-evalúan con IA (rerank.ts); esa evaluación se guarda
- * cifrada 7 días en la base (y una hora en memoria) para no repetir llamadas hasta que cambie el perfil o lo que busca.
+ * cifrada 7 días en la base (y una hora en memoria) para no repetir llamadas hasta que cambie el perfil o lo que busca,
+ * y una corrida completa vale 24 horas: en ese lapso los avisos nuevos del inventario no se mandan a la IA.
  */
 export const POST = (req: Request) => withAccountModel(req, () => handlePost(req));
 
@@ -62,14 +63,15 @@ async function handlePost(req: Request) {
     });
     // Segunda etapa: la IA re-evalúa las mejores que pasaron los filtros. Sin clave o con error, quedan las reglas.
     // Un solo ranking para todos: las búsquedas leídas directo del sitio de la empresa van en el mismo orden, con o sin plan.
-    const result = ai
-      ? pageOf(await rerank({ result: ranked, profile, prefs, opportunities: new Map(opportunities.map((o) => [o.id, o])), postings: allPostings }), limit ?? 40)
-      : ranked;
+    const reranked = ai ? await rerank({ result: ranked, profile, prefs, opportunities: new Map(opportunities.map((o) => [o.id, o])), postings: allPostings }) : null;
+    const result = reranked ? pageOf(reranked, limit ?? 40) : ranked;
+    const refreshedAt = reranked?.ia.refreshedAt ?? null;
 
     return Response.json(
       {
         ...result,
-        ia: { disponible: available, aplicada: ai },
+        // `actualizada`: cuándo corrió el afinado completo; hasta 24 horas después se reusa sin volver a llamar a la IA.
+        ia: { disponible: available, aplicada: ai, actualizada: refreshedAt ? new Date(refreshedAt).toISOString() : null },
         inventory: {
           generatedAt: inv.generatedAt,
           open: inv.opportunities.filter((o) => o.status === "abierta").length,
