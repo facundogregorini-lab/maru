@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   // Radar laboral: el mismo flag del servidor, copiado al build para que la navegación ni lo consulte si está apagado.
   env: { NEXT_PUBLIC_RADAR_ENABLED: process.env.RADAR_ENABLED?.trim().toLowerCase() === "true" ? "true" : "" },
   // Se cargan desde node_modules en runtime (no se empaquetan con webpack).
+  // Volver a una página ya vista (Búsquedas con los mismos filtros, una pestaña del Radar) no la pide de nuevo
+  // durante 5 minutos: queda lo último que se vio (pedido del dueño, 03/12/2026).
+  experimental: { staleTimes: { dynamic: 300, static: 300 } },
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core", "mammoth"],
   outputFileTracingIncludes: {
     // Inventario compartido de vacantes (lo genera la sincronización programada).

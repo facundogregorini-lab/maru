@@ -9,7 +9,7 @@ import { fold } from "@/lib/radar/identity";
 import type { ImportRun, SectorPrefs, TargetView } from "@/lib/radar/types";
 import { PrioritySelect, SourceTag, ago, lastSuccess, openJobsLabel } from "./bits";
 import { trackRadar } from "@/lib/radar/analytics";
-import { radarApi } from "./api";
+import { radarApi, radarCached } from "./api";
 import AddCompanyDrawer from "./AddCompanyDrawer";
 import CompanyDrawer from "./CompanyDrawer";
 import ExploreCompanies from "./ExploreCompanies";
@@ -37,7 +37,7 @@ export default function CompaniesView() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await radarApi<ListResponse>("/api/radar/empresas"));
+      setData(await radarCached<ListResponse>("/api/radar/empresas"));
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "No pudimos cargar tus empresas.");

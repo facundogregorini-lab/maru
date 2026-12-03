@@ -6,13 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import ScoreRing from "@/components/ScoreRing";
 import { handoffToPostulacion, loadMatch, matchForHandoff, refinedRecently, searchHash } from "@/lib/match/clientStore";
 import type { RankOutput, RankedItem } from "@/lib/match/ranking";
+import { readLast, writeLast } from "@/lib/lastView";
 import { trackRadar } from "@/lib/radar/analytics";
 import { MATCH_DEFAULT_PRIORITY, followedKeys, isFollowed, radarScore } from "@/lib/radar/fromMatch";
 import { DEFAULT_WEIGHTS } from "@/lib/radar/settings";
 import type { TargetView } from "@/lib/radar/types";
 import { upsertTracked } from "@/lib/tracker";
 import { post } from "../ui";
-import { radarApi } from "./api";
+import { radarApi, radarCached } from "./api";
 import { EmptyState, Monogram, Notice, PriorityPill, Skeleton, btnDark, btnGhost, btnNeon, card } from "./ui";
 
 const LIMIT = 120;
@@ -38,10 +39,14 @@ export default function MatchView() {
     if (!state?.profile || !state.prefs) return;
     const body = { profile: state.profile, prefs: state.prefs, interactions: state.interactions, filters: {}, external: state.external, limit: LIMIT };
     const refined = refinedRecently(searchHash(JSON.stringify({ profile: state.profile, prefs: state.prefs })));
-    post<RankOutput>("/api/match/ranking", refined ? body : { ...body, ia: false })
-      .then((r) => setRanked(r.eligible))
+    // Con los mismos criterios que la última vez, queda lo que se vio (lastView.ts).
+    const key = JSON.stringify({ body, refined });
+    const last = readLast<RankedItem[]>("match:radar", key, 6 * 60 * 60_000);
+    const ranking = last ? Promise.resolve(last) : post<RankOutput>("/api/match/ranking", refined ? body : { ...body, ia: false }).then((r) => (writeLast("match:radar", key, r.eligible), r.eligible));
+    ranking
+      .then((r) => setRanked(r))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "No pudimos traer las búsquedas de Match."));
-    radarApi<{ items: TargetView[] }>("/api/radar/empresas")
+    radarCached<{ items: TargetView[] }>("/api/radar/empresas")
       .then((r) => setTargets(r.items))
       .catch(() => setTargets([]));
     radarApi<{ settings: { weights?: { interes?: number } } }>("/api/radar/ajustes")
