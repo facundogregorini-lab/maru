@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CompanyTile from "@/components/busquedas/CompanyTile";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
+import { EXTENSION_STORE_URL } from "@/lib/extensionVersion";
+import { extensionVersionHere, openContactsInExtension } from "@/lib/extensionBridge";
 import {
   ARTIFACT_LABELS,
   CONTACT_KINDS,
@@ -202,11 +204,25 @@ function Card({ it }: { it: TrackItem }) {
   // Lo que no es un paso (carta, práctica, video) sigue como etiqueta.
   const extras = it.artifacts.filter((a) => EXTRA_KINDS.includes(a.kind));
 
+  const [opening, setOpening] = useState(false);
+  const [openedInExtension, setOpenedInExtension] = useState(false);
+  /**
+   * Si la extensión ya buscó los responsables de esta vacante, abre su página de contactos (ahí están las fichas y las
+   * invitaciones). Si no, se abre en la tarjeta: la lista que quedó en la cuenta o la guía para buscarlos.
+   */
+  async function showContacts() {
+    setOpening(true);
+    const opened = await openContactsInExtension({ jobUrl: it.jobUrl, title: it.title, company: it.company });
+    setOpening(false);
+    setOpenedInExtension(opened);
+    if (!opened) setContactsOpen(true);
+  }
+
   function act() {
     if (!action) return;
     if (action.kind === "tool") void go(action.to);
     else if (action.kind === "aplicar") markApplied(it.id);
-    else setContactsOpen(true);
+    else void showContacts();
   }
 
   return (
@@ -279,10 +295,16 @@ function Card({ it }: { it: TrackItem }) {
         <button
           type="button"
           onClick={act}
-          className={`press mt-2 block w-full rounded-lg py-2 text-center text-xs font-semibold ${action.kind === "tool" && action.to === "carta" ? "bg-ink text-white hover:bg-black" : "bg-neon"}`}
+          disabled={opening}
+          className={`press mt-2 block w-full rounded-lg py-2 text-center text-xs font-semibold disabled:opacity-60 ${action.kind === "tool" && action.to === "carta" ? "bg-ink text-white hover:bg-black" : "bg-neon"}`}
         >
-          {action.label}
+          {opening ? "Abriendo…" : action.label}
         </button>
+      )}
+      {openedInExtension && !contactsOpen && (
+        <p role="status" className="mt-1.5 text-center text-[11px] text-ink/60">
+          Se abrieron en la extensión, en la pestaña de al lado.
+        </p>
       )}
       {contactsOpen && <Contacts it={it} onClose={() => setContactsOpen(false)} />}
 
@@ -298,7 +320,7 @@ function Card({ it }: { it: TrackItem }) {
           </button>
         )}
         {!contactsOpen && it.status !== "guardada" && action?.kind !== "contactar" && (
-          <button type="button" onClick={() => setContactsOpen(true)} className="font-medium hover:underline">
+          <button type="button" onClick={() => void showContacts()} className="font-medium hover:underline">
             Responsables{it.contacts?.length ? ` (${contactedCount(it)}/${it.contacts.length})` : ""}
           </button>
         )}
@@ -352,28 +374,13 @@ function Contacts({ it, onClose }: { it: TrackItem; onClose: () => void }) {
   return (
     <section aria-label="Responsables de la búsqueda" className="mt-2 rounded-lg bg-[#f5f6f7] p-2.5 text-xs">
       <div className="flex items-center justify-between">
-        <h4 className="font-semibold">Responsables de la búsqueda</h4>
+        <h4 className="font-semibold">{contacts.length ? "Responsables de la búsqueda" : "Encontrá a quien decide"}</h4>
         <button type="button" onClick={onClose} className="min-h-8 px-1 text-[11px] text-ink/60 hover:text-ink">
           Cerrar
         </button>
       </div>
       {contacts.length === 0 ? (
-        <div className="mt-1 space-y-2 leading-relaxed text-ink/75">
-          <p>La extensión busca en tu LinkedIn a quien lidera el equipo, a quien recluta y a People, y te prepara cada invitación. Vos decidís a quién mandarla.</p>
-          <p>
-            Abrí el aviso, tocá el ícono de Maru en Chrome y elegí <strong>«Contactos de esta vacante»</strong>. Lo que encuentre aparece acá.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            {it.jobUrl && (
-              <a href={it.jobUrl} target="_blank" rel="noopener noreferrer nofollow" className="press rounded-full bg-ink px-3 py-1.5 font-semibold text-white hover:bg-black">
-                Abrir el aviso ↗
-              </a>
-            )}
-            <Link href="/extension" className="font-semibold underline underline-offset-2">
-              ¿No tenés la extensión?
-            </Link>
-          </div>
-        </div>
+        <ContactsGuide jobUrl={it.jobUrl} />
       ) : (
         <ul className="mt-2 space-y-2">
           {contacts.map((c) => (
@@ -414,6 +421,60 @@ function Contacts({ it, onClose }: { it: TrackItem; onClose: () => void }) {
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * La extensión todavía no buscó responsables para esta vacante: cómo hacerlo, en tres pasos cortos.
+ * Si la extensión no está en este navegador, el primer paso es agregarla.
+ */
+function ContactsGuide({ jobUrl }: { jobUrl: string }) {
+  const [hasExtension, setHasExtension] = useState(true);
+  useEffect(() => setHasExtension(!!extensionVersionHere()), []);
+  const steps: { title: string; detail: string; cta?: React.ReactNode }[] = [
+    ...(hasExtension
+      ? []
+      : [
+          {
+            title: "Agregá la extensión de Maru",
+            detail: "Es gratis. Si ya la tenés, actualizala desde la Chrome Web Store.",
+            cta: (
+              <a href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer" className="press inline-block rounded-full bg-ink px-3 py-1.5 font-semibold text-white hover:bg-black">
+                Agregar a Chrome ↗
+              </a>
+            ),
+          },
+        ]),
+    {
+      title: "Abrí el aviso",
+      detail: "En el mismo Chrome donde tenés LinkedIn abierto.",
+      cta: jobUrl ? (
+        <a href={jobUrl} target="_blank" rel="noopener noreferrer nofollow" className={`press inline-block rounded-full px-3 py-1.5 font-semibold ${hasExtension ? "bg-ink text-white hover:bg-black" : "bg-white ring-1 ring-black/15 hover:bg-black/[0.04]"}`}>
+          Abrir el aviso ↗
+        </a>
+      ) : undefined,
+    },
+    { title: "Tocá el ícono de Maru", detail: "Elegí «Contactos de esta vacante». Busca en tu LinkedIn a quien lidera el equipo y a quien recluta." },
+    { title: "Mandá las invitaciones", detail: "Maru te deja cada una escrita en LinkedIn. Vos la revisás y tocás «Enviar»." },
+  ];
+  return (
+    <div className="mt-2">
+      <ol className="space-y-2.5">
+        {steps.map((st, i) => (
+          <li key={st.title} className="flex gap-2.5">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neon text-[11px] font-bold" aria-hidden>
+              {i + 1}
+            </span>
+            <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
+              <p className="font-semibold leading-snug">{st.title}</p>
+              <p className="leading-snug text-ink/70">{st.detail}</p>
+              {st.cta}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 rounded-md bg-white px-2 py-1.5 text-[11px] leading-snug text-ink/60">La próxima vez que toques «Contactar responsables», te lleva directo a lo que encontró.</p>
+    </div>
   );
 }
 

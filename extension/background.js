@@ -564,6 +564,42 @@ async function startContacts(given) {
   return { ok: true };
 }
 
+/* ---------- «Contactar responsables» desde el seguimiento de Maru (0.7.1) ---------- */
+
+const foldText = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * El set de contactos que la extensión ya armó para una tarjeta del seguimiento: por el link del aviso (el de LinkedIn
+ * o el del ATS) o, si no coincide, por empresa y puesto. Sólo sets que ya buscaron (o están buscando): abrir uno
+ * «nuevo» arrancaría una búsqueda y gastaría un uso.
+ */
+function findContactSet(sets, job) {
+  const usable = (sets || []).filter((s) => s && s.key && (s.estado === "listo" || s.estado === "buscando"));
+  const url = String((job && job.jobUrl) || "");
+  const keys = new Set([contactKey(url), self.maruJobKey(url)].filter(Boolean));
+  if (keys.size) {
+    const byUrl = usable.find((s) => keys.has(s.key) || [s.page && s.page.url, s.jobUrl].some((u) => u && (keys.has(contactKey(u)) || keys.has(self.maruJobKey(u)))));
+    if (byUrl) return byUrl;
+  }
+  const company = foldText(job && job.company);
+  const title = foldText(job && job.title);
+  if (!company || !title) return null;
+  const same = usable.filter((s) => {
+    const post = s.postulacion || {};
+    return foldText(s.empresa || post.empresa) === company && foldText(s.puesto || post.puesto) === title;
+  });
+  // Dos sets con la misma empresa y puesto (avisos distintos): mejor la guía que abrir el de otra vacante.
+  return same.length === 1 ? same[0] : null;
+}
+
+/** Abre la página de contactos de esa vacante al lado de la pestaña de Maru. Devuelve si había contactos para abrir. */
+async function openContactsFor(job, tab) {
+  const set = findContactSet(await contactSets(), job);
+  if (!set) return { ok: false };
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`contactos.html?key=${encodeURIComponent(set.key)}`), ...(tab && typeof tab.index === "number" ? { index: tab.index + 1 } : {}) });
+  return { ok: true };
+}
+
 /** La persona apretó «Enviar» en la invitación (Maru no la envía): el contacto queda como invitado. */
 async function markInvited(url) {
   const target = profileUrl(url);
@@ -683,6 +719,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     chrome.storage.local.set({ postulaciones: cleanPostulaciones(msg.list) });
     return;
   }
+  if (msg.type === "open-contacts") {
+    // «Contactar responsables» en el seguimiento: sólo desde el puente del sitio de Maru.
+    const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
+    if (sender.id !== chrome.runtime.id || !MARU_ORIGINS.test(origin)) return;
+    const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    openContactsFor({ jobUrl: str(msg.jobUrl, 2000), title: str(msg.title, 300), company: str(msg.company, 200) }, sender.tab).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "perfil") {
     // El CV que leyó Maru en el sitio. Sólo desde el puente del sitio de Maru y con forma de perfil.
     const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
@@ -723,4 +767,5 @@ self.fillActiveTab = fillActiveTab;
 self.trackApplication = trackApplication;
 self.contactsPayload = contactsPayload;
 self.contactKey = contactKey;
+self.findContactSet = findContactSet;
 self.syncLauncher = syncLauncher;
