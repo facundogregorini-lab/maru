@@ -15,9 +15,9 @@ import { SENIORITY_ORDER, type MatchPrefs, type MatchProfile, type Opportunity, 
  * queda el orden por reglas.
  *
  * Costo: Haiku por defecto (MATCH_MODEL), ~22 tandas de BATCH avisos en paralelo (~US$0,06 por
- * ranking nuevo) y caché en memoria por perfil y aviso, así que recargar el ranking, guardar,
- * descartar o "Ver más" no vuelve a llamar a la IA.
- * El perfil no se guarda fuera de la memoria del proceso ni se registra en logs.
+ * ranking nuevo), caché por perfil y aviso (una hora en memoria, 7 días cifrada en la base) y una corrida completa
+ * que vale 24 horas, así que volver a entrar, guardar, descartar o "Ver más" no vuelve a llamar a la IA.
+ * El perfil no se registra en logs; en la base sólo quedan evaluaciones cifradas con una clave que sale del perfil.
  */
 
 /** Cuántas de cada lista se re-evalúan (pedido del dueño, 19/10: las primeras 200 de "Para vos"). */
@@ -114,6 +114,7 @@ function cacheSet(key: string, value: AiEval, now: number) {
 /** Para tests. */
 export function resetRerankCache() {
   cache.clear();
+  runs.clear();
 }
 
 /*
@@ -160,6 +161,44 @@ async function dbCacheSet(entries: [string, AiEval][], secret: Buffer): Promise<
   if (!entries.length || !dbConfigured()) return;
   try {
     await pipeline(entries.map(([key, value]) => ["SET", dbKey(key), JSON.stringify(seal(value, secret)), "PX", DB_CACHE_TTL_MS]));
+  } catch {
+    console.warn("MARU_MATCH_RERANK_CACHE_UNAVAILABLE");
+  }
+}
+
+/*
+ * Corrida del día (pedido del dueño, 03/12/2026): aunque cada aviso ya evaluado se guarda 7 días, el inventario se
+ * sincroniza varias veces por día y cada visita encontraba avisos nuevos o cambiados entre las 200 primeras, así que
+ * volvía a pagar la IA. Ahora, cuando una corrida termina sin errores, queda marcada 24 horas para ese modelo, perfil y
+ * preferencias: en ese lapso las visitas usan sólo lo ya evaluado y lo nuevo queda con el orden por reglas, después de
+ * las evaluadas. Cambiar el CV o lo que busca arma otra clave y corre de nuevo. Las búsquedas que agrega la persona sí
+ * se evalúan siempre (son pocas y las pidió ella).
+ */
+export const RUN_TTL_MS = 24 * 60 * 60 * 1000;
+const runDbKey = (runKey: string) => `maru:match:ia:corrida:${runKey}`;
+const runs = new Map<string, number>();
+
+async function lastRun(runKey: string, now: number): Promise<number | null> {
+  const mem = runs.get(runKey);
+  if (mem !== undefined && now - mem < RUN_TTL_MS) return mem;
+  if (!dbConfigured()) return null;
+  try {
+    const [at] = await getManyJson<number>([runDbKey(runKey)]);
+    if (typeof at !== "number" || now - at >= RUN_TTL_MS) return null;
+    runs.set(runKey, at);
+    return at;
+  } catch {
+    console.warn("MARU_MATCH_RERANK_CACHE_UNAVAILABLE");
+    return null;
+  }
+}
+
+async function markRun(runKey: string, now: number): Promise<void> {
+  runs.set(runKey, now);
+  while (runs.size > CACHE_MAX) runs.delete(runs.keys().next().value!);
+  if (!dbConfigured()) return;
+  try {
+    await pipeline([["SET", runDbKey(runKey), JSON.stringify(now), "PX", RUN_TTL_MS]]);
   } catch {
     console.warn("MARU_MATCH_RERANK_CACHE_UNAVAILABLE");
   }
@@ -296,7 +335,7 @@ async function defaultEvaluate(system: string, content: string): Promise<AiEval[
 }
 
 /** Re-evalúa con IA las primeras de cada lista y las reordena. Las que no se pudieron evaluar quedan como estaban. */
-export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { evaluated: number; cached: number; failed: number } }> {
+export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { evaluated: number; cached: number; failed: number; skipped: number; refreshedAt: number | null } }> {
   const { result, profile, prefs, opportunities, postings } = input;
   const now = input.now ?? Date.now();
   const evaluate = input.evaluate ?? defaultEvaluate;
@@ -323,15 +362,25 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
   }
   // Lo que no está en la memoria de este servidor puede estar en la base (otra visita, otro servidor).
   const stored = await dbCacheGet(notInMemory.map((c) => keyOf(c.item.id)), secret);
-  const missing: typeof candidates = [];
+  const unevaluated: typeof candidates = [];
   notInMemory.forEach((c, i) => {
     const hit = stored[i];
     if (hit && hit.id === c.item.id) {
       evals.set(c.item.id, hit);
       cacheSet(keyOf(c.item.id), hit, now);
       cached++;
-    } else missing.push(c);
+    } else unevaluated.push(c);
   });
+
+  // Con una corrida completa de las últimas 24 horas, sólo se evalúan las búsquedas que agregó la persona.
+  const runKey = createHash("sha256").update(`${PROMPT_VERSION}|${model}|${profileKey}`).digest("hex");
+  const previous = await lastRun(runKey, now);
+  const ownSearch = (c: (typeof candidates)[number]) => {
+    const o = opportunities.get(c.item.id)!;
+    return postings.get(o.primaryKey)?.sourceId === "usuario";
+  };
+  const missing = previous === null ? unevaluated : unevaluated.filter(ownSearch);
+  const skipped = unevaluated.length - missing.length;
 
   let failed = 0;
   const fresh: [string, AiEval][] = [];
@@ -357,6 +406,12 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
     }
   }));
   await dbCacheSet(fresh, secret);
+  // La corrida queda marcada sólo si evaluó todo: si algo falló, la próxima visita lo reintenta.
+  let refreshedAt = previous;
+  if (previous === null && failed === 0) {
+    await markRun(runKey, now);
+    refreshedAt = now;
+  }
 
   const eligible: RankedItem[] = [];
   const pending: RankedItem[] = [];
@@ -388,6 +443,6 @@ export async function rerank(input: RerankInput): Promise<RankOutput & { ia: { e
       pending: result.counts.pending + delta.pending,
       shown: eligible.length + restE.length + pending.length + restP.length,
     },
-    ia: { evaluated: evals.size, cached, failed },
+    ia: { evaluated: evals.size, cached, failed, skipped, refreshedAt },
   };
 }

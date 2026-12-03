@@ -61,10 +61,10 @@ describe("API de ranking: privacidad", () => {
     try {
       process.env.ANTHROPIC_API_KEY = "test-key";
       const quick = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions, ia: false }))).json();
-      expect(quick.ia).toEqual({ disponible: true, aplicada: false });
+      expect(quick.ia).toEqual({ disponible: true, aplicada: false, actualizada: null });
       delete process.env.ANTHROPIC_API_KEY;
       const off = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions }))).json();
-      expect(off.ia).toEqual({ disponible: false, aplicada: false });
+      expect(off.ia).toEqual({ disponible: false, aplicada: false, actualizada: null });
     } finally {
       if (prev === undefined) delete process.env.ANTHROPIC_API_KEY;
       else process.env.ANTHROPIC_API_KEY = prev;
