@@ -13,22 +13,30 @@ import { ProfileSchema } from "./schemas";
  *    elige qué perfiles abrir (como mucho `MAX_PROFILES`).
  * 3. `finalizeFichas`: valida lo que devuelve la IA: sólo personas vistas, 1.er grado arriba, sin «líder» sin señales,
  *    notas dentro del límite, 5 recomendados y hasta 8 alternativos.
+ * 4. Referidos internos (0.8.1): la extensión abre «contactos en común» de los dos líderes y los dos recruiters
+ *    principales (tarjetas `contacto_lider` y `contacto_recruiting`, con `conoce`). `grupoDe` reparte cada ficha en
+ *    las tres pestañas: quién decide, recruiting y referidos internos (que te presenten, que te refieran y pares).
  * Nunca se envía nada a LinkedIn desde el servidor. Las rutas de la 0.5.x (`contactos.ts`) siguen como estaban.
  */
 
 type Block = Anthropic.Beta.BetaContentBlockParam;
 
-export const BUSQUEDAS = ["primer_grado", "liderazgo", "equipo", "recruiting", "recruiting_liderazgo"] as const;
+export const BUSQUEDAS = ["primer_grado", "liderazgo", "equipo", "recruiting", "recruiting_liderazgo", "contacto_lider", "contacto_recruiting"] as const;
 export type Busqueda = (typeof BUSQUEDAS)[number];
-export const ROLES = ["puede_referirte", "lider_area", "jefe_directo", "equipo", "recruiting", "recruiting_liderazgo"] as const;
+/** Tarjetas de «contactos en común» con un líder o un recruiter: son contactos tuyos, de cualquier empresa. */
+export const BUSQUEDAS_COMUNES: Busqueda[] = ["contacto_lider", "contacto_recruiting"];
+export const ROLES = ["puede_referirte", "lider_area", "jefe_directo", "equipo", "recruiting", "recruiting_liderazgo", "puede_presentarte", "par"] as const;
 export type Rol = (typeof ROLES)[number];
 export const NIVELES = ["ic", "manager", "head_director", "vp_c"] as const;
 
 export const MAX_RECOMENDADOS = 5;
-export const MAX_ALTERNATIVOS = 8;
+/** Desde la 0.8.1 la página muestra todas las fichas, repartidas en tres pestañas: hasta 18 en total. */
+export const MAX_ALTERNATIVOS = 13;
 /** Perfiles que la extensión abre para leerlos completos: cada uno es una navegación más en LinkedIn. */
 export const MAX_PROFILES = 10;
-export const MAX_TARJETAS = 50;
+export const MAX_TARJETAS = 70;
+/** Contactos tuyos que conocen a un líder o a un recruiter: como mucho estos, además de las demás tarjetas. */
+export const MAX_COMUNES = 12;
 const MAX_PAGE_TEXT = 12000;
 
 /* ---------- 1. Vacante y búsquedas ---------- */
@@ -81,10 +89,10 @@ export const COMPANY_ID_TOKEN = "EMPRESA_ID";
 /** Recruiting para puestos de Head, Director, VP o C-level: además del del área, el de liderazgo. */
 export const EXECUTIVE_RECRUITING = '"executive recruiting" OR "leadership recruiting" OR "executive search" OR "head of GTM recruitment" OR "executive recruiter"';
 
-function peopleSearch({ keywords, companyId, network }: { keywords?: string; companyId?: string; network?: string }): string {
+function peopleSearch({ keywords, companyId, network }: { keywords?: string; companyId?: string; network?: string[] }): string {
   const q = new URLSearchParams();
   if (companyId) q.set("currentCompany", JSON.stringify([companyId]));
-  if (network) q.set("network", JSON.stringify([network]));
+  if (network) q.set("network", JSON.stringify(network));
   if (keywords) q.set("keywords", keywords);
   q.set("origin", "FACETED_SEARCH");
   return `https://www.linkedin.com/search/results/people/?${q.toString().replace(/\+/g, "%20")}`;
@@ -112,17 +120,20 @@ const senior = (nivel: Vacante["nivel"]) => nivel === "head_director" || nivel =
 /**
  * Las búsquedas de personas, en el orden en que conviene hacerlas: 1.er grado en la empresa (sin palabras), liderazgo,
  * equipo, recruiting del área y, para puestos senior, recruiting de liderazgo. Más dos búsquedas de posts.
+ * Equipo (0.8.1) busca en 2.º y 3.er grado: los de 1.er grado ya salen en la primera, y para pedir un referido conviene
+ * que haya contactos en común.
  */
 export function buildSearchesV2(v: Vacante): { busquedas: SearchV2[]; posts: PostsSearch[] } {
   const empresa = oneLine(v.empresa).replace(/"/g, "");
   if (!empresa) return { busquedas: [], posts: [] };
   const busquedas: SearchV2[] = [
-    { tipo: "primer_grado", keywords: "", url: peopleSearch({ keywords: `"${empresa}"`, network: "F" }), urlEmpresa: peopleSearch({ companyId: COMPANY_ID_TOKEN, network: "F" }) },
+    { tipo: "primer_grado", keywords: "", url: peopleSearch({ keywords: `"${empresa}"`, network: ["F"] }), urlEmpresa: peopleSearch({ companyId: COMPANY_ID_TOKEN, network: ["F"] }) },
   ];
   const add = (tipo: Busqueda, raw: string) => {
     const keywords = oneLine(raw).slice(0, 200);
     if (!keywords) return;
-    busquedas.push({ tipo, keywords, url: linkedinSearchUrl(`"${empresa}" ${keywords}`), urlEmpresa: peopleSearch({ keywords, companyId: COMPANY_ID_TOKEN }) });
+    const network = tipo === "equipo" ? ["S", "O"] : undefined;
+    busquedas.push({ tipo, keywords, url: linkedinSearchUrl(`"${empresa}" ${keywords}`), urlEmpresa: peopleSearch({ keywords, companyId: COMPANY_ID_TOKEN, network }) });
   };
   add("liderazgo", v.keywords.liderazgo);
   add("equipo", v.keywords.equipo);
@@ -143,6 +154,8 @@ export const CardV2Schema = z.object({
   busqueda: z.enum(BUSQUEDAS),
   /** Salió de la búsqueda filtrada por «Empresa actual». */
   empresaActual: z.boolean().optional(),
+  /** Contactos en común (0.8.1): los perfiles del líder o recruiter que esta persona conoce. */
+  conoce: z.array(z.string().max(300)).max(4).optional(),
 });
 export type CardV2 = z.infer<typeof CardV2Schema>;
 
@@ -318,6 +331,12 @@ export function preseleccionar(v: Vacante, tarjetas: CardV2[]): Preseleccion {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const card = { ...raw, url, texto: oneLine(raw.texto) };
+    // Un contacto tuyo que conoce al líder puede trabajar en cualquier empresa: sólo tiene que ser de 1.er grado.
+    if (BUSQUEDAS_COMUNES.includes(card.busqueda)) {
+      if (gradoOf(card.texto) === "1") validas.push({ ...card, grado: "1", score: 100 });
+      else descartadas.push({ url, motivo: "no es contacto tuyo" });
+      continue;
+    }
     const check = validarEmpresa(card, v.empresa);
     if (!check.ok) {
       descartadas.push({ url, motivo: check.motivo });
@@ -348,12 +367,14 @@ export function preseleccionar(v: Vacante, tarjetas: CardV2[]): Preseleccion {
     }
   };
   const by = (...tipos: Busqueda[]) => validas.filter((c) => tipos.includes(c.busqueda)).sort((a, b) => b.score - a.score);
-  take(validas.filter((c) => c.grado === "1").sort((a, b) => b.score - a.score), 3);
+  // Los contactos en común no se abren: ya se sabe lo que importa (que conocen al líder).
+  const enEmpresa = validas.filter((c) => !BUSQUEDAS_COMUNES.includes(c.busqueda));
+  take(enEmpresa.filter((c) => c.grado === "1").sort((a, b) => b.score - a.score), 3);
   take(by("liderazgo"), 3);
   take(by("equipo"), 2);
   if (senior(v.nivel)) take(by("recruiting_liderazgo"), 1);
   take(by("recruiting", "recruiting_liderazgo"), senior(v.nivel) ? 2 : 3);
-  take([...validas].sort((a, b) => b.score - a.score), MAX_PROFILES);
+  take([...enEmpresa].sort((a, b) => b.score - a.score), MAX_PROFILES);
   return { validas, abrir, descartadas };
 }
 
@@ -367,7 +388,7 @@ export const FichasRequestSchema = z.object({
   textoVacante: z.string().max(MAX_PAGE_TEXT),
   /** Si el perfil guardado es de un formato viejo, se sigue sin él. */
   profile: ProfileSchema.optional().catch(undefined),
-  tarjetas: z.array(CardV2Schema.extend({ soloRrhh: z.boolean().optional() })).min(1).max(MAX_TARJETAS),
+  tarjetas: z.array(CardV2Schema.extend({ soloRrhh: z.boolean().optional() })).min(1).max(MAX_TARJETAS + MAX_COMUNES),
   perfiles: z.array(PerfilLeidoSchema).max(MAX_PROFILES + 2).default([]),
   posts: z.array(PostLeidoSchema).max(20).default([]),
 });
@@ -401,7 +422,7 @@ export const FichasSchema = z.object({
         recomendado: z.boolean(),
       }),
     )
-    .describe("Hasta 13 personas: 5 recomendadas y hasta 8 alternativas, de la más a la menos importante"),
+    .describe("Hasta 18 personas: 5 recomendadas y el resto alternativas, de la más a la menos importante"),
 });
 export type Fichas = z.infer<typeof FichasSchema>;
 export type Ficha = Fichas["contactos"][number];
@@ -421,14 +442,41 @@ function profileForFichas(profile: FichasRequest["profile"]): string {
   });
 }
 
+/** Nombre de la persona de una tarjeta: el primer segmento («Lucía F. · 1.er · …» → «Lucía F.»). */
+export const nombreDeTarjeta = (texto: string) => segments(texto)[0] || "";
+
+/**
+ * Tarjetas que sirven: sin contactos en común que no sean de 1.er grado (LinkedIn a veces mezcla sugerencias) y con
+ * `conoce` limitado a perfiles que están entre las tarjetas de la empresa.
+ */
+export function tarjetasUtiles<T extends CardV2>(tarjetas: T[]): T[] {
+  const enEmpresa = new Set(tarjetas.filter((t) => !BUSQUEDAS_COMUNES.includes(t.busqueda)).map((t) => profileUrl(t.url)));
+  const out: T[] = [];
+  let comunes = 0;
+  for (const t of tarjetas) {
+    if (!BUSQUEDAS_COMUNES.includes(t.busqueda)) {
+      out.push(t);
+      continue;
+    }
+    const conoce = (t.conoce || []).map(profileUrl).filter((u) => u && enEmpresa.has(u));
+    if (gradoOf(t.texto) !== "1" || !conoce.length || comunes >= MAX_COMUNES) continue;
+    comunes++;
+    out.push({ ...t, conoce });
+  }
+  return out;
+}
+
 export function fichasBlocks(body: FichasRequest): Block[] {
   const v = body.vacante;
   const perfilDe = new Map(body.perfiles.map((p) => [profileUrl(p.url), p.texto] as const));
-  const cards = body.tarjetas
+  const tarjetas = tarjetasUtiles(body.tarjetas);
+  const nombres = new Map(tarjetas.map((t) => [profileUrl(t.url), nombreDeTarjeta(t.texto)] as const));
+  const cards = tarjetas
     .map((c) => {
       const url = profileUrl(c.url) || c.url;
       const { idioma, variante } = idiomaDeContacto(c, perfilDe.get(url) || "", v);
-      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}>${oneLine(c.texto)}</tarjeta>`;
+      const conoce = (c.conoce || []).map((u) => nombres.get(u)).filter(Boolean);
+      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}${conoce.length ? ` conoce="${attr(conoce.join("; "))}"` : ""}>${oneLine(c.texto)}</tarjeta>`;
     })
     .join("\n");
   const perfiles = body.perfiles.map((p) => `<perfil url="${attr(profileUrl(p.url) || p.url)}">\n${p.texto.trim()}\n</perfil>`).join("\n");
@@ -465,7 +513,7 @@ const LEADER_ROLES: Rol[] = ["lider_area", "jefe_directo"];
 /** Nota y mensaje con sus partes fijas, en el idioma elegido. */
 export function escribir(nombre: string, puesto: string, pitch: string, cuerpo: string, { idioma, variante }: IdiomaElegido, rol?: Rol) {
   const nota = armarNota(idioma, nombre, puesto, pitch);
-  const mensaje = armarMensaje(idioma, nombre, cuerpo, { referir: rol === "puede_referirte" });
+  const mensaje = armarMensaje(idioma, nombre, cuerpo, { referir: rol === "puede_referirte" || rol === "par", presentar: rol === "puede_presentarte" });
   return { idioma, ...(variante ? { variante } : {}), pitch: nota.pitch, cuerpo: oneLine(cuerpo), nota: nota.nota, mensaje };
 }
 
@@ -486,6 +534,8 @@ export const ReescribirRequestSchema = z.object({
     contactos_en_comun: z.array(z.string().max(120)).max(10).default([]),
     angulo: z.string().max(400).default(""),
     solo_via_oficial: z.boolean().default(false),
+    /** Rol puede_presentarte: a quién te puede presentar (nombres). */
+    conoce: z.array(z.string().max(120)).max(4).default([]),
   }),
 });
 export type ReescribirRequest = z.infer<typeof ReescribirRequestSchema>;
@@ -504,7 +554,7 @@ export function reescribirBlocks(body: ReescribirRequest): Block[] {
       text: [
         `<perfil_de_la_persona>\n${profileForFichas(body.profile)}\n</perfil_de_la_persona>`,
         `<vacante empresa="${attr(v.empresa)}" puesto="${attr(v.puesto)}" nivel="${v.nivel}" partners="${attr(v.partners.join("; "))}" />`,
-        `<contacto nombre="${attr(c.nombre)}" cargo="${attr(c.cargo)}" sede="${attr(c.sede)}" rol="${c.rol}" solo_via_oficial="${c.solo_via_oficial ? "si" : "no"}" idioma="${body.idioma}"${body.variante ? ` variante="${body.variante}"` : ""}>\nTrayectoria: ${oneLine(c.trayectoria)}\nVínculo: ${oneLine(c.vinculo)}\nContactos en común: ${c.contactos_en_comun.join(", ") || "ninguno"}\nÁngulo: ${oneLine(c.angulo)}\n</contacto>`,
+        `<contacto nombre="${attr(c.nombre)}" cargo="${attr(c.cargo)}" sede="${attr(c.sede)}" rol="${c.rol}" solo_via_oficial="${c.solo_via_oficial ? "si" : "no"}" idioma="${body.idioma}"${body.variante ? ` variante="${body.variante}"` : ""}>\nTrayectoria: ${oneLine(c.trayectoria)}\nVínculo: ${oneLine(c.vinculo)}\nContactos en común: ${c.contactos_en_comun.join(", ") || "ninguno"}\n${c.conoce.length ? `Conoce a: ${c.conoce.join(", ")} (le pedís que te presente)\n` : ""}Ángulo: ${oneLine(c.angulo)}\n</contacto>`,
         "Escribí el pitch y el cuerpo para esta persona, en el idioma y la variante indicados.",
       ].join("\n\n"),
     },
@@ -512,7 +562,37 @@ export function reescribirBlocks(body: ReescribirRequest): Block[] {
 }
 const SIN_VINCULO = "Sin vínculo directo";
 
+/**
+ * Grupo de cada ficha (0.8.1), en el orden de prioridad de los referidos internos:
+ * - conoce_lider / conoce_recruiting: contactos tuyos que conocen a quien decide o a recruiting (te presentan);
+ * - en_empresa: contactos tuyos que trabajan en la empresa (te refieren);
+ * - decide: líderes del área y quien sea Head, Director, VP o C-level del equipo;
+ * - recruiting: recruiting del área y de liderazgo;
+ * - pares: gente del equipo a la par o por debajo del puesto (les pedís un referido).
+ */
+export const GRUPOS = ["conoce_lider", "conoce_recruiting", "en_empresa", "decide", "recruiting", "pares"] as const;
+export type Grupo = (typeof GRUPOS)[number];
+
+/** Cargos de quien decide: nunca son «pares». */
+const SENIOR_TITLE = /\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp|head|director|directora|general manager|gerente general)\b/i;
+
+export function grupoDe(busqueda: Busqueda, grado: Grado, rol: Rol, cargo: string): Grupo {
+  if (busqueda === "contacto_lider") return "conoce_lider";
+  if (busqueda === "contacto_recruiting") return "conoce_recruiting";
+  if (grado === "1") return "en_empresa";
+  if (rol === "recruiting" || rol === "recruiting_liderazgo") return "recruiting";
+  if (rol === "lider_area" || rol === "jefe_directo" || SENIOR_TITLE.test(cargo)) return "decide";
+  return "pares";
+}
+
+export type Persona = { nombre: string; url: string };
+
 export type FichaFinal = Omit<Ficha, "pitch" | "cuerpo"> & {
+  grupo: Grupo;
+  /** Contactos tuyos: a quién de la empresa conocen (para pedirles que te presenten). */
+  conoce?: Persona[];
+  /** Quien decide o recluta: qué contactos tuyos lo conocen. */
+  presentadores?: Persona[];
   recomendado: boolean;
   idioma: Idioma;
   variante?: IdiomaElegido["variante"];
@@ -533,8 +613,14 @@ export type FichaFinal = Omit<Ficha, "pitch" | "cuerpo"> & {
  * - nota y mensaje armados en código (`armarNota`, `armarMensaje`) en el idioma de cada persona: el aviso de que
  *   aplicó y el cierre son fijos y la nota nunca pasa de 200; 5 recomendados y hasta 8 alternativos.
  */
-export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjetas" | "perfiles" | "vacante">): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
-  const cards = new Map(body.tarjetas.map((t) => [profileUrl(t.url), t] as const).filter(([u]) => !!u));
+export function finalizeFichas(
+  fichas: Fichas,
+  body: Pick<FichasRequest, "tarjetas" | "perfiles" | "vacante">,
+  /** La extensión muestra referidos internos (0.8.1+). Las anteriores no conocen el rol «par»: les llega «equipo». */
+  { referidos = true } = {},
+): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
+  const tarjetas = tarjetasUtiles(body.tarjetas);
+  const cards = new Map(tarjetas.map((t) => [profileUrl(t.url), t] as const).filter(([u]) => !!u));
   const perfiles = new Map(body.perfiles.map((p) => [profileUrl(p.url), p.texto] as const));
   const seen = new Set<string>();
   const out: FichaFinal[] = [];
@@ -549,12 +635,17 @@ export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjet
     const senales = f.senales.map(oneLine).filter(Boolean).slice(0, 4);
     let rol = f.rol;
     let confianza = f.confianza;
-    if (grado === "1") rol = "puede_referirte";
-    else if (rol === "puede_referirte") rol = card.busqueda === "recruiting_liderazgo" ? "recruiting_liderazgo" : card.busqueda === "recruiting" ? "recruiting" : "equipo";
+    const comun = BUSQUEDAS_COMUNES.includes(card.busqueda);
+    if (comun) rol = "puede_presentarte";
+    else if (grado === "1") rol = "puede_referirte";
+    else if (rol === "puede_referirte" || rol === "puede_presentarte") rol = card.busqueda === "recruiting_liderazgo" ? "recruiting_liderazgo" : card.busqueda === "recruiting" ? "recruiting" : "equipo";
     if (LEADER_ROLES.includes(rol) && !senales.length) {
       rol = "equipo";
       confianza = "baja";
     }
+    const grupo = grupoDe(card.busqueda, grado, rol, `${f.cargo} ${partesTarjeta(card.texto).titular}`);
+    if (grupo === "pares" && referidos) rol = "par";
+    else if (rol === "par") rol = "equipo";
     out.push({
       ...f,
       url,
@@ -569,12 +660,24 @@ export function finalizeFichas(fichas: Fichas, body: Pick<FichasRequest, "tarjet
       vinculo: oneLine(f.vinculo) || SIN_VINCULO,
       contactos_en_comun: f.contactos_en_comun.map(oneLine).filter((n) => n.length >= 3 && visto.includes(n.toLowerCase())),
       angulo: oneLine(f.angulo),
+      grupo,
+      ...(comun ? { conoce: (card.conoce || []).map((u) => ({ url: u, nombre: nombreDeTarjeta(cards.get(u)?.texto || "") })).filter((p) => p.nombre) } : {}),
       ...escribir(f.nombre, body.vacante.puesto, f.pitch, f.cuerpo, idiomaDeContacto(card, perfiles.get(url) || "", body.vacante), rol),
     });
   }
-  // 1.er grado arriba; después, recomendados en el orden de la IA y alternativos.
-  const order = (c: FichaFinal) => (c.rol === "puede_referirte" ? 0 : c.recomendado ? 1 : 2);
-  const sorted = out.map((c, i) => ({ c, i })).sort((a, b) => order(a.c) - order(b.c) || a.i - b.i).map(({ c }) => c);
+  // Contactos tuyos arriba (primero los que te pueden presentar), después recomendados en el orden de la IA y
+  // alternativos. En los pares, 2.º grado antes que 3.º.
+  const order = (c: FichaFinal) => (c.grado === "1" ? GRUPOS.indexOf(c.grupo) : c.recomendado ? 10 : 20);
+  const gradoPar = (c: FichaFinal) => (c.grupo === "pares" ? Number(c.grado) || 4 : 0);
+  const sorted = out
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => order(a.c) - order(b.c) || gradoPar(a.c) - gradoPar(b.c) || a.i - b.i)
+    .map(({ c }) => c);
   const contactos = sorted.slice(0, MAX_RECOMENDADOS + MAX_ALTERNATIVOS).map((c, i) => ({ ...c, recomendado: i < MAX_RECOMENDADOS }));
+  // A quien decide o recluta: qué contactos tuyos (que quedaron en la lista) lo conocen.
+  for (const c of contactos) {
+    const presentadores = contactos.filter((x) => x.conoce?.some((p) => p.url === c.url)).map((x) => ({ nombre: x.nombre, url: x.url }));
+    if (presentadores.length) c.presentadores = presentadores;
+  }
   return { contexto: fichas.contexto, contactos };
 }

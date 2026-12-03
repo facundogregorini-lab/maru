@@ -2,7 +2,21 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
-## 0.8.0 (03/12/2026)
+## 0.8.1 (03/12/2026)
+
+Propuesta aprobada por el dueño (canvas «Maru en los portales», fila «Propuesta 0.8.1: contactos en tres partes, con referidos internos»). Incluye la 0.8.0, que no llegó a publicarse.
+
+**Contactos de la vacante en tres pestañas.**
+- Quién decide: líderes del área, como antes. Si un contacto tuyo los conoce, la ficha dice «Te puede presentar: …» y lleva a ese contacto.
+- Recruiting: recruiting del área y de liderazgo.
+- Referidos internos, en este orden: (1) tus contactos que conocen a quien decide, (2) los que conocen a recruiting, (3) los que trabajan en la empresa y (4) pares del equipo, a la par o por debajo del puesto (nunca Head, Director, VP ni C-level), primero los de 2.º grado. Cada grupo vacío lo dice. Una persona aparece una sola vez, en el grupo de más prioridad.
+- A tus contactos (1.er grado) les toca mensaje, no invitación: el mensaje pide la presentación (o el referido) con un cierre fijo. A los pares, la nota pide un referido interno.
+
+**En LinkedIn.** Después de leer los perfiles, abre «contactos en común» de los 2 primeros líderes y los 2 primeros recruiters (como mucho 4 páginas más, con las mismas pausas). La búsqueda del equipo pasa a 2.º y 3.er grado. Hasta 18 fichas.
+
+Permisos: no cambian.
+
+## 0.8.0 (03/12/2026, no publicada)
 
 Propuesta aprobada por el dueño (canvas «Maru en los portales», fila «Propuesta 0.8: lo que tomamos de Jobright»). Incluye todo lo de la 0.7.2, que no llegó a publicarse.
 

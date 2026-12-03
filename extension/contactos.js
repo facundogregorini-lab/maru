@@ -2,8 +2,10 @@
 // 1. Maru lee la vacante y arma qué buscar (/api/contactos/v2/plan, cuenta un uso del cupo).
 // 2. Busca en el LinkedIn de la persona, en una pestaña aparte y con pausas: personas, posts y los perfiles de los
 //    finalistas (linkedin.js). La preselección es sin IA (/api/contactos/v2/preseleccion).
-// 3. Maru arma el contexto y una ficha por persona con nota y mensaje (/api/contactos/v2/fichas).
-// 4. «Preparar invitación»: abre el perfil, toca «Conectar» y deja la nota. La persona aprieta «Enviar».
+// 3. Referidos internos (0.8.1): abre «contactos en común» de los 2 líderes y los 2 recruiters principales.
+// 4. Maru arma el contexto y una ficha por persona con nota y mensaje (/api/contactos/v2/fichas), repartidas en tres
+//    pestañas: quién decide, recruiting y referidos internos.
+// 5. «Preparar invitación»: abre el perfil, toca «Conectar» y deja la nota. La persona aprieta «Enviar».
 
 const DEFAULT_SERVER = "https://www.marucoach.com";
 const LINKEDIN = "https://www.linkedin.com/*";
@@ -165,13 +167,15 @@ const humanPause = () => sleep(2500 + Math.random() * 3000);
  *    de liderazgo. Sin el id, por palabras.
  * 3. Dos búsquedas de posts del último mes (la vacante, el equipo que contrata).
  * 4. Maru preselecciona sin IA (/api/contactos/v2/preseleccion) y abre como mucho 10 perfiles para leerlos completos.
+ * 5. Contactos en común (0.8.1): de los 2 primeros líderes y los 2 primeros recruiters abiertos, la búsqueda de tus
+ *    contactos que los conocen (como mucho 4 páginas más).
  * Si LinkedIn frena las búsquedas, deja de navegar y sigue con lo que ya leyó.
  */
 async function searchLinkedIn(vacante, busquedas, postSearches, onStep) {
   const me = await chrome.tabs.getCurrent();
   const empresa = vacante.empresa;
-  const stats = { navegaciones: 0, busquedasPersonas: 0, busquedasPosts: 0, perfiles: 0, frenado: false };
-  const tarjetas = [];
+  const stats = { navegaciones: 0, busquedasPersonas: 0, busquedasPosts: 0, perfiles: 0, busquedasComunes: 0, frenado: false };
+  let tarjetas = [];
   const seen = new Set();
   let tab = null;
   const open = async (url) => {
@@ -199,6 +203,8 @@ async function searchLinkedIn(vacante, busquedas, postSearches, onStep) {
   let perfiles = [];
   const posts = [];
   let abrir = [];
+  /** url del perfil → link de sus contactos en común (lo lee readProfile). */
+  const comunes = {};
   try {
     companyId = await cachedCompanyId(empresa);
     if (!companyId) {
@@ -251,12 +257,20 @@ async function searchLinkedIn(vacante, busquedas, postSearches, onStep) {
       const r = await read(url, "readProfile");
       stats.perfiles++;
       if (r.texto) perfiles.push({ url, texto: r.texto });
+      if (r.comunesUrl) comunes[url] = r.comunesUrl;
+    }
+    for (const m of X.comunesASBuscar(tarjetas, comunes)) {
+      if (stats.frenado) break;
+      onStep(m.tipo === "contacto_lider" ? "Buscando contactos tuyos que conozcan a quien decide…" : "Buscando contactos tuyos que conozcan a recruiting…");
+      stats.busquedasComunes++;
+      const cards = (await read(m.url, "readSearch")).cards || [];
+      tarjetas = X.sumarComunes(tarjetas, cards, m.tipo, m.de);
     }
   } finally {
     if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
   }
   perfiles = perfiles.slice(0, 12);
-  return { tarjetas: tarjetas.slice(0, 50), perfiles, posts, companyId, stats };
+  return { tarjetas: tarjetas.slice(0, 82), perfiles, posts, companyId, stats };
 }
 
 /** Link para que la persona siga buscando sola: quienes trabajan hoy en la empresa o, sin el id, la primera búsqueda. */
@@ -450,6 +464,29 @@ function renderContact(c) {
   field(".vinculo", [c.vinculo, (c.contactos_en_comun || []).length ? `Contactos en común: ${c.contactos_en_comun.join(", ")}.` : ""].filter(Boolean).join(" "));
   field(".angulo", c.angulo);
   item.querySelector(".oficial").hidden = !c.solo_via_oficial;
+  // Referidos internos (0.8.1): a quién te puede presentar este contacto, o qué contacto tuyo conoce a esta persona.
+  const camino = item.querySelector(".camino");
+  const names = (list) => list.map((p) => p.nombre).join(", ");
+  if ((c.conoce || []).length) {
+    camino.textContent = `Conoce a ${names(c.conoce)}: pedile que te presente.`;
+    camino.hidden = false;
+  } else if ((c.presentadores || []).length) {
+    camino.append(Object.assign(document.createElement("strong"), { textContent: "Te puede presentar: " }), `${names(c.presentadores)} (tu contacto).`);
+    const ver = Object.assign(document.createElement("button"), { type: "button", textContent: "Ver en Referidos" });
+    ver.addEventListener("click", async () => {
+      tab = "referidos";
+      render(await getSet());
+    });
+    camino.append(ver);
+    camino.hidden = false;
+  }
+  // A tus contactos (1.er grado) no se les manda invitación: el mensaje va directo.
+  const contacto = c.grado === "1";
+  for (const el of item.querySelectorAll("[data-invite]")) el.hidden = contacto;
+  if (contacto) {
+    item.querySelector(".msg").open = true;
+    item.querySelector(".msg summary").textContent = "Mensaje";
+  }
   const note = item.querySelector(".note textarea");
   note.value = c.nota;
   countNote(item, c.nota);
@@ -493,6 +530,7 @@ function renderContact(c) {
           contactos_en_comun: c.contactos_en_comun || [],
           solo_via_oficial: !!c.solo_via_oficial,
           angulo: c.angulo || "",
+          conoce: (c.conoce || []).map((p) => p.nombre).slice(0, 4),
         },
       });
       Object.assign(c, { idioma: out.idioma, variante: out.variante, pitch: out.pitch, cuerpo: out.cuerpo, nota: out.nota, mensaje: out.mensaje });
@@ -512,13 +550,14 @@ function renderContact(c) {
   item.querySelector(".copy-note").addEventListener("click", (e) => copy(note.value, e.currentTarget));
   item.querySelector(".copy-message").addEventListener("click", (e) => copy(message.value, e.currentTarget));
   const prep = item.querySelector(".prepare");
-  if (c.estado === "invitado" || c.estado === "conectado") prep.textContent = "Abrir perfil en LinkedIn";
+  const soloAbrir = contacto || c.estado === "invitado" || c.estado === "conectado";
+  if (soloAbrir) prep.textContent = contacto ? "Abrir perfil para mandarle el mensaje" : "Abrir perfil en LinkedIn";
   prep.addEventListener("click", async (e) => {
     const button = e.currentTarget;
     // Lo que la persona acaba de escribir en la nota se guarda antes de abrir LinkedIn.
     clearTimeout(saveTimers.get(c.url + "nota"));
     await updateContact(c.url, { nota: note.value });
-    if (c.estado === "invitado" || c.estado === "conectado") return chrome.tabs.create({ url: c.url });
+    if (soloAbrir) return chrome.tabs.create({ url: c.url });
     return prepare(c.url, button);
   });
   item.querySelector(".state").textContent = ESTADOS[c.estado] || "";
@@ -545,12 +584,54 @@ function statsLine(stats) {
     `${stats.busquedasPersonas} ${stats.busquedasPersonas === 1 ? "búsqueda" : "búsquedas"} de personas`,
     stats.busquedasPosts ? `${stats.busquedasPosts} de posts` : "",
     stats.perfiles ? `${stats.perfiles} ${stats.perfiles === 1 ? "perfil abierto" : "perfiles abiertos"}` : "",
+    stats.busquedasComunes ? `${stats.busquedasComunes} de contactos en común` : "",
   ].filter(Boolean);
   const frenado = stats.frenado ? " LinkedIn frenó las búsquedas antes de terminar: la lista puede estar incompleta." : "";
   return `En tu LinkedIn: ${partes.join(", ")} (${stats.navegaciones} páginas en total).${frenado}`;
 }
 
-let showAlternatives = false;
+/** Pestaña abierta (0.8.1). */
+let tab = "decide";
+
+const INTROS = {
+  decide: "Quienes lideran el área y probablemente decidan. Si algún contacto tuyo los conoce, Maru lo marca: que te presenten funciona mejor que una invitación en frío.",
+  recruiting: "Quienes llevan la búsqueda desde recruiting.",
+  referidos: "Alguien de adentro que te recomiende. Maru buscó en este orden: tus contactos que conocen a quien decide, los que conocen a recruiting, los que trabajan en la empresa y, por último, gente del equipo a la que podés pedirle un referido.",
+};
+
+function renderTabs(contactos) {
+  const tabs = X.PESTANAS.map((p) => {
+    const n = contactos.filter((c) => X.pestanaOf(c) === p.id).length;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(p.id === tab));
+    b.append(p.label, Object.assign(document.createElement("span"), { className: "n", textContent: String(n) }));
+    b.addEventListener("click", async () => {
+      tab = p.id;
+      render(await getSet());
+    });
+    return b;
+  });
+  $("tabs").replaceChildren(...tabs);
+  const p = X.PESTANAS.find((x) => x.id === tab);
+  const parts = [Object.assign(document.createElement("p"), { className: "intro small", textContent: INTROS[p.id] })];
+  for (const g of p.grupos) {
+    const lista = contactos.filter((c) => X.grupoOf(c) === g);
+    const box = document.createElement("section");
+    box.className = "grupo";
+    if (p.grupos.length > 1) box.append(Object.assign(document.createElement("h3"), { textContent: X.GRUPOS[g].titulo }));
+    if (lista.length) {
+      const ol = document.createElement("ol");
+      ol.className = "list";
+      ol.append(...lista.map(renderContact));
+      box.append(ol);
+    } else box.append(Object.assign(document.createElement("p"), { className: "vacio", textContent: X.GRUPOS[g].vacio }));
+    parts.push(box);
+  }
+  $("panel").replaceChildren(...parts);
+}
 
 function render(set) {
   $("empty").hidden = !!set;
@@ -560,7 +641,7 @@ function render(set) {
   if (!set) return;
   const empresa = set.empresa || (set.postulacion && set.postulacion.empresa) || "";
   const puesto = set.puesto || (set.postulacion && set.postulacion.puesto) || set.page.title;
-  $("title").textContent = empresa ? `Quiénes deciden en ${empresa}` : "Contactos de la vacante";
+  $("title").textContent = empresa ? `Contactos en ${empresa}` : "Contactos de la vacante";
   $("subtitle").textContent = puesto || "";
   document.title = `${empresa || "Contactos"} · Maru`;
   if (set.estado === "buscando" || set.estado === "nuevo") {
@@ -578,15 +659,7 @@ function render(set) {
     return;
   }
   renderContexto(set.contexto);
-  const contactos = set.contactos || [];
-  const recomendados = contactos.filter((c) => c.recomendado !== false);
-  const alternativos = contactos.filter((c) => c.recomendado === false);
-  $("list").replaceChildren(...recomendados.map(renderContact));
-  $("alt-list").replaceChildren(...alternativos.map(renderContact));
-  $("alt-list").start = recomendados.length + 1;
-  $("alt-list").hidden = !showAlternatives;
-  $("alt-toggle").hidden = !alternativos.length;
-  $("alt-toggle").textContent = showAlternatives ? "Ocultar alternativos" : `Ver ${alternativos.length} ${alternativos.length === 1 ? "alternativo" : "alternativos"} más`;
+  renderTabs(set.contactos || []);
   $("stats").textContent = statsLine(set.stats);
   $("stats").hidden = !set.stats;
   const q = set.quota;
@@ -594,12 +667,6 @@ function render(set) {
   $("quota").hidden = !q;
   $("results").hidden = false;
 }
-
-// Ver los alternativos no vuelve a buscar: ya vinieron en la misma búsqueda.
-$("alt-toggle").addEventListener("click", async () => {
-  showAlternatives = !showAlternatives;
-  render(await getSet());
-});
 
 $("copy-all").addEventListener("click", async (e) => {
   const set = await getSet();

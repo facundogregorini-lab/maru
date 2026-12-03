@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTENSION_VERSION } from "@/lib/extensionVersion";
-import { CIERRE_NOTA, NOTA_MAX } from "@/lib/contactos-mensajes";
+import { CIERRE_NOTA, CIERRE_PRESENTAR, LISTO_PARA_REFERIR, NOTA_MAX } from "@/lib/contactos-mensajes";
 import {
   COMPANY_ID_TOKEN,
   EXECUTIVE_RECRUITING,
@@ -214,9 +214,9 @@ describe("fichas (caso B: OpenAI)", () => {
     expect(out.contactos[0].grado).toBe("1");
     expect(out.contactos[0].recomendado).toBe(true);
   });
-  it("sin señales no hay «jefe directo»: pasa a Equipo con confianza baja", () => {
+  it("sin señales no hay «jefe directo»: pasa a los pares con confianza baja", () => {
     const james = out.contactos.find((x) => x.url.includes("james"))!;
-    expect(james).toMatchObject({ rol: "equipo", confianza: "baja" });
+    expect(james).toMatchObject({ rol: "par", grupo: "pares", confianza: "baja" });
     expect(out.contactos.find((x) => x.url.includes("brandon"))!.rol).toBe("lider_area");
   });
   it("saca al HRBP, a quien no estaba en las tarjetas y los contactos en común inventados", () => {
@@ -297,5 +297,85 @@ describe("ex empleados", () => {
   it("«ex-Anthropic» se descarta; «ex-Google» en alguien de Anthropic, no", () => {
     expect(validarEmpresa(c("a", "Ana · 2.º · Growth advisor · ex-Anthropic · SF", "equipo"), "Anthropic")).toMatchObject({ ok: false });
     expect(validarEmpresa(c("b", "Bea · 2.º · Partner Marketing @ Anthropic | ex-Google · NY", "equipo"), "Anthropic")).toEqual({ ok: true, segura: true });
+  });
+});
+
+/* ---------- Referidos internos (0.8.1) ---------- */
+
+describe("referidos internos", () => {
+  const comun = (slug: string, texto: string, busqueda: CardV2["busqueda"], conoce: string[]): CardV2 => ({ url: `https://www.linkedin.com/in/${slug}/`, texto, busqueda, conoce });
+  const brandon = "https://www.linkedin.com/in/brandon-mcgraw/";
+  const viivi = "https://www.linkedin.com/in/viivi-reinikainen/";
+  const tarjetas: CardV2[] = [
+    ...cardsB,
+    c("sofia-k", "Sofía K. · 3.er+ · Performance Marketing Manager at OpenAI · San Francisco, CA · Conectar", "equipo"),
+    c("tomas-b", "Tomás B. · 2.º · Paid Media Specialist at OpenAI · San Francisco, CA · Conectar · Ana Ruiz y 2 contactos más en común", "equipo"),
+    c("julia-w", "Julia W. · 2.º · Director, Growth at OpenAI · San Francisco, CA · Conectar", "equipo"),
+    comun("lucia-f", "Lucía F. · 1.er · Growth Lead at Rappi · Buenos Aires", "contacto_lider", [brandon]),
+    comun("martin-g", "Martín G. · 1.er · Talent Partner at Globant · Buenos Aires", "contacto_recruiting", [viivi]),
+    comun("no-es-contacto", "Pepe · 2.º · Marketing at Meta", "contacto_lider", [brandon]),
+    comun("conoce-a-nadie", "Rita · 1.er · Marketing at Meta", "contacto_lider", ["https://www.linkedin.com/in/inventado/"]),
+  ];
+  const body = { vacante: openai, tarjetas, perfiles: [] };
+  const fichas: Fichas = {
+    contexto,
+    contactos: [
+      ficha("brandon-mcgraw", { rol: "lider_area", senales: ["Interim CMO"] }),
+      ficha("viivi-reinikainen", { rol: "recruiting_liderazgo" }),
+      ficha("sofia-k", { rol: "equipo", grado: "3" }),
+      ficha("tomas-b", { rol: "par" }),
+      ficha("julia-w", { rol: "par", senales: ["Director, Growth"] }),
+      ficha("lucia-f", { rol: "puede_referirte", grado: "1" }),
+      ficha("martin-g", { rol: "recruiting", grado: "1" }),
+      ficha("taylor-knaack", { rol: "puede_referirte", grado: "1" }),
+      ficha("no-es-contacto", { rol: "puede_presentarte" }),
+      ficha("conoce-a-nadie", { rol: "puede_presentarte" }),
+    ],
+  };
+  const out = finalizeFichas(fichas, body);
+  const by = (slug: string) => out.contactos.find((x) => x.url.includes(slug))!;
+
+  it("la búsqueda del equipo es de 2.º y 3.er grado", () => {
+    const equipo = buildSearchesV2(openai).busquedas.find((b) => b.tipo === "equipo")!;
+    expect(new URL(equipo.urlEmpresa).searchParams.get("network")).toBe('["S","O"]');
+  });
+  it("reparte en grupos, en el orden de prioridad", () => {
+    expect(out.contactos.slice(0, 3).map((x) => x.grupo)).toEqual(["conoce_lider", "conoce_recruiting", "en_empresa"]);
+    expect(by("lucia-f")).toMatchObject({ rol: "puede_presentarte", conoce: [{ url: brandon, nombre: "Brandon McGraw" }] });
+    expect(by("martin-g")).toMatchObject({ rol: "puede_presentarte", grupo: "conoce_recruiting" });
+    expect(by("taylor-knaack")).toMatchObject({ rol: "puede_referirte", grupo: "en_empresa" });
+    expect(by("brandon-mcgraw").grupo).toBe("decide");
+    expect(by("viivi-reinikainen").grupo).toBe("recruiting");
+  });
+  it("quien decide muestra qué contacto tuyo lo conoce", () => {
+    expect(by("brandon-mcgraw").presentadores!.map((p) => p.url)).toEqual(["https://www.linkedin.com/in/lucia-f/"]);
+    expect(by("viivi-reinikainen").presentadores![0].url).toBe("https://www.linkedin.com/in/martin-g/");
+  });
+  it("pares: nunca un Director, y 2.º grado antes que 3.º", () => {
+    expect(by("julia-w")).toMatchObject({ grupo: "decide", rol: "equipo" });
+    const pares = out.contactos.filter((x) => x.grupo === "pares").map((x) => x.url);
+    expect(pares).toEqual(["https://www.linkedin.com/in/tomas-b/", "https://www.linkedin.com/in/sofia-k/"]);
+    expect(by("sofia-k").rol).toBe("par");
+    expect(by("sofia-k").mensaje).toContain(LISTO_PARA_REFERIR.en);
+  });
+  it("descarta contactos en común que no son de 1.er grado o que no conocen a nadie de la empresa", () => {
+    expect(out.contactos.map((x) => x.url).join()).not.toMatch(/no-es-contacto|conoce-a-nadie/);
+    const text = (fichasBlocks({ ...body, textoVacante: "x", profile: undefined, posts: [] })[0] as { text: string }).text;
+    expect(text).toContain('busqueda="contacto_lider" grado="1"');
+    expect(text).toContain('conoce="Brandon McGraw"');
+    expect(text).not.toContain("no-es-contacto");
+  });
+  it("el mensaje a un contacto pide la presentación con su propio cierre", () => {
+    expect(by("lucia-f").mensaje.endsWith(CIERRE_PRESENTAR.en)).toBe(true);
+  });
+  it("a las extensiones anteriores a la 0.8.1 no les llega el rol «par»", () => {
+    const old = finalizeFichas(fichas, { ...body, tarjetas: cardsB.concat(tarjetas.slice(cardsB.length, cardsB.length + 3)) }, { referidos: false });
+    expect(old.contactos.some((x) => x.rol === "par")).toBe(false);
+  });
+  it("la preselección no abre los perfiles de tus contactos en común", () => {
+    const pre = preseleccionar(openai, tarjetas);
+    expect(pre.abrir).not.toContain("https://www.linkedin.com/in/lucia-f/");
+    expect(pre.validas.some((x) => x.url.includes("lucia-f"))).toBe(true);
+    expect(pre.descartadas.find((x) => x.url.includes("no-es-contacto"))?.motivo).toBe("no es contacto tuyo");
   });
 });

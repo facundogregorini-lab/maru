@@ -38,6 +38,16 @@ export const LISTO_PARA_REFERIR: Record<Idioma, string> = {
   pt: "Tenho pronto um resumo de 3 linhas + CV para te tomar só 30 segundos.",
 };
 
+/**
+ * Para un contacto tuyo que conoce a quien decide o a recruiting (0.8.1): el cuerpo pide la presentación y este cierre
+ * ofrece el material para reenviar. Reemplaza al cierre de siempre: con un contacto propio no hace falta «ponerle cara».
+ */
+export const CIERRE_PRESENTAR: Record<Idioma, string> = {
+  en: "I've already applied through the site. If you're comfortable making the intro, I have a 3-line summary + CV ready to forward, and no worries at all if it's not a good moment.",
+  es: "Ya me postulé por la web. Si te queda cómodo presentarnos, tengo listo un resumen de 3 líneas + CV para reenviar, y si no es buen momento, ningún problema.",
+  pt: "Já me candidatei pelo site. Se ficar confortável para você fazer a apresentação, tenho pronto um resumo de 3 linhas + CV para encaminhar, e se não for um bom momento, sem problema.",
+};
+
 /** Saludo y aviso de que ya aplicó, con el título exacto. */
 export const SALUDO: Record<Idioma, (nombre: string) => string> = {
   en: (n) => `Hi ${n},`,
@@ -112,13 +122,14 @@ export function armarNota(idioma: Idioma, nombre: string, puesto: string, pitchR
 /* ---------- Mensaje ---------- */
 
 /**
- * Saludo + cuerpo + cierre fijo. A un contacto de 1.er grado (`referir`), el cierre arranca con «tengo listo un resumen
- * de 3 líneas + CV». Si pasa de 700 caracteres, se recorta el cuerpo en la última oración que entra (el cierre nunca
+ * Saludo + cuerpo + cierre fijo. A quien puede referirte (`referir`), el cierre arranca con «tengo listo un resumen
+ * de 3 líneas + CV». A un contacto que puede presentarte (`presentar`), el cierre es `CIERRE_PRESENTAR`. Si pasa de
+ * 700 caracteres, se recorta el cuerpo en la última oración que entra (el cierre nunca
  * se toca). Si queda corto, se deja como está: el contador lo muestra.
  */
-export function armarMensaje(idioma: Idioma, nombre: string, cuerpoRaw: string, { referir = false } = {}): string {
+export function armarMensaje(idioma: Idioma, nombre: string, cuerpoRaw: string, { referir = false, presentar = false } = {}): string {
   const saludo = SALUDO[idioma](nombreDePila(nombre));
-  const cierre = referir ? `${LISTO_PARA_REFERIR[idioma]} ${CIERRE_MENSAJE[idioma]}` : CIERRE_MENSAJE[idioma];
+  const cierre = presentar ? CIERRE_PRESENTAR[idioma] : referir ? `${LISTO_PARA_REFERIR[idioma]} ${CIERRE_MENSAJE[idioma]}` : CIERRE_MENSAJE[idioma];
   let cuerpo = one(cuerpoRaw);
   const total = (c: string) => `${saludo}\n\n${c}\n\n${cierre}`.length;
   while (total(cuerpo) > MENSAJE_MAX) {

@@ -2,9 +2,9 @@ import { withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { FICHAS_EDITORIAL_PATHS, FichasRequestSchema, FichasSchema, fichasBlocks, finalizeFichas } from "@/lib/contactos2";
 import { CONTACTOS_PROMPT_VERSION, CONTACTOS_V2_FICHAS_SYSTEM } from "@/lib/contactos-prompts";
-import { extensionOutdated } from "@/lib/extensionVersion";
+import { compareVersions, extensionOutdated } from "@/lib/extensionVersion";
 
-// Hasta 13 fichas con nota y mensaje: con el modelo de las cuentas con plan puede pasar del minuto.
+// Hasta 18 fichas con nota y mensaje: con el modelo de las cuentas con plan puede pasar del minuto.
 export const maxDuration = 300;
 
 /**
@@ -27,11 +27,12 @@ async function handlePost(req: Request) {
       content: fichasBlocks(body),
       schema: FichasSchema,
       effort: "medium",
-      maxTokens: 16000,
+      maxTokens: 22000,
       // Sólo la prosa: nombres, cargos, urls, señales y contactos en común se copian de LinkedIn.
       editorialPaths: FICHAS_EDITORIAL_PATHS,
     });
-    return Response.json({ ...finalizeFichas(fichas, body), promptVersion: CONTACTOS_PROMPT_VERSION });
+    const referidos = compareVersions(req.headers.get("X-Maru-Version") || "0", "0.8.1") >= 0;
+    return Response.json({ ...finalizeFichas(fichas, body, { referidos }), promptVersion: CONTACTOS_PROMPT_VERSION });
   } catch (err) {
     return errorResponse(err);
   }

@@ -4,10 +4,12 @@
 // «Empresa actual» (0.5.2).
 // readProfile y readPosts (0.6.0): el texto de un perfil (titular, acerca de, experiencia, educación, actividad,
 // contactos en común) y los posts de una búsqueda de contenido, para armar la ficha de cada persona.
+// comunesUrl (0.8.1): en el perfil, el link «N contactos en común», que lleva a la búsqueda de tus contactos que
+// conocen a esa persona (para los referidos internos).
 // prepareInvite: en un perfil, toca «Conectar», agrega la nota y resalta «Enviar». Nunca envía la invitación:
 // el botón lo aprieta la persona.
 (() => {
-  const VERSION = "0.6.0";
+  const VERSION = "0.8.1";
   if (window.__maruLinkedIn?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";
@@ -169,7 +171,25 @@
     }
     const buttons = clickable(top).map(label);
     const creador = buttons.some((l) => /^(seguir|follow)$/i.test(l)) && !buttons.some(isConnect);
-    return { login: false, texto: parts.join("\n\n").slice(0, 6000), creador };
+    const comunes = comunesUrl(top);
+    return { login: false, texto: parts.join("\n\n").slice(0, 6000), creador, ...(comunes ? { comunesUrl: comunes } : {}) };
+  }
+
+  /**
+   * Link de «contactos en común» de la tarjeta de arriba: una búsqueda de personas filtrada por tu red y por
+   * «conectado con» esta persona (connectionOf o facetConnectionOf). "" si no hay contactos en común.
+   */
+  function comunesUrl(top) {
+    for (const a of top.querySelectorAll('a[href*="onnectionOf"]')) {
+      let u;
+      try {
+        u = new URL(a.getAttribute("href"), location.href);
+      } catch {
+        continue;
+      }
+      if (u.protocol === "https:" && /(^|\.)linkedin\.com$/i.test(u.hostname) && u.pathname.startsWith("/search/results/people")) return u.href;
+    }
+    return "";
   }
 
   /* ---------- Posts (búsqueda de contenido, 0.6.0) ---------- */

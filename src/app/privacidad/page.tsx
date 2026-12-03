@@ -69,7 +69,8 @@ export default function PrivacidadPage() {
         <li>
           Contactos de la vacante (opcional): si tocás «Contactos de esta vacante en LinkedIn» y aceptás el permiso para linkedin.com, la extensión envía a Maru y a su proveedor de IA el texto de la
           vacante para saber qué buscar, hace hasta cinco búsquedas de personas y dos de posts recientes en tu LinkedIn, con tu sesión, en tu navegador y con pausas, abre hasta diez perfiles de
-          esa empresa y envía a Maru lo que se ve en esos resultados y perfiles (nombre, cargo, ubicación, experiencia, educación, actividad pública y contactos en común) y en esos posts, junto con
+          esa empresa y, para los referidos internos, hasta cuatro listas de tus contactos que conocen a quienes deciden o reclutan. Envía a Maru lo que se ve en esos resultados y perfiles (nombre,
+          cargo, ubicación, experiencia, educación, actividad pública y contactos en común) y en esos posts, junto con
           tu perfil sin email ni teléfono, para elegir a quiénes escribirles, armar una ficha por persona y redactar la nota. Las fichas y las notas se guardan en la extensión, en tu computadora. Cuando
           tocás «Preparar invitación», abre el perfil, toca «Conectar» y deja la nota escrita: la invitación la enviás vos. Si tenés la sesión de Maru abierta, los contactos elegidos quedan además en la
           tarjeta de esa postulación en tu seguimiento (nombre, cargo, rol, link del perfil, la nota y si ya le enviaste la invitación), para que los veas desde cualquier dispositivo; se borran con tu

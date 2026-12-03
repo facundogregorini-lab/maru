@@ -66,6 +66,8 @@ export const CONTACT_KINDS: Record<string, string> = {
   equipo: "Equipo",
   recruiting: "Recruiting",
   recruiting_liderazgo: "Recruiting de liderazgo",
+  puede_presentarte: "Puede presentarte",
+  par: "Par en el equipo",
 };
 
 export const MAX_CONTACTS = 20;
