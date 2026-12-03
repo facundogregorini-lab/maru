@@ -31,16 +31,29 @@
       </div>
 
       <section id="results" hidden>
+        <div class="row toolbar">
+          <button id="copy-all" class="ghost">Copiar todo</button>
+          <button id="export-json" class="ghost">Exportar JSON</button>
+        </div>
+        <!-- Contexto de la búsqueda: antigüedad, posts, caminos para que te presenten y orden de las notas. -->
+        <section id="contexto" class="contexto" hidden>
+          <h2>Contexto de la búsqueda</h2>
+          <dl id="contexto-list"></dl>
+        </section>
         <div class="tip">
           <strong>Cómo usarlo</strong>
           <p>
             Tocá «Preparar invitación»: Maru abre el perfil, toca «Conectar» y deja la nota escrita. Revisala y tocá «Enviar» vos: Maru nunca envía nada por su cuenta.
           </p>
           <p>
-            En cuentas gratis, LinkedIn deja agregar nota a 5 invitaciones por mes. Usá la nota con quien lidera el equipo y, al resto, mandales la invitación sin nota y el mensaje cuando acepten.
+            En cuentas gratis, LinkedIn deja agregar nota a 5 invitaciones por mes. Usalas con quienes deciden y, al resto, mandales la invitación sin nota y el mensaje cuando acepten.
           </p>
         </div>
+        <h2>Recomendados</h2>
         <ol id="list" class="list"></ol>
+        <button id="alt-toggle" class="ghost alt-toggle" hidden></button>
+        <ol id="alt-list" class="list" hidden></ol>
+        <p id="stats" class="muted small" hidden></p>
         <p id="quota" class="muted small" hidden></p>
         <button id="again" class="link">Buscar de nuevo (usa una búsqueda de tu cupo)</button>
       </section>
@@ -55,11 +68,26 @@
         <div class="head">
           <div>
             <a class="name" target="_blank" rel="noopener"></a>
-            <span class="cargo muted"></span>
+            <span class="cargo"></span>
+            <span class="meta muted small"></span>
           </div>
-          <span class="tipo"></span>
+          <div class="badges">
+            <span class="rol"></span>
+            <span class="confianza"></span>
+            <label class="idioma small" hidden>Idioma
+              <select aria-label="Idioma de la nota y el mensaje">
+                <option value="en">EN</option>
+                <option value="es">ES</option>
+                <option value="pt">PT</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <p class="motivo"></p>
+        <ul class="senales"></ul>
+        <p class="trayectoria"><strong>Trayectoria:</strong> <span></span></p>
+        <p class="vinculo"><strong>Vínculo con vos:</strong> <span></span></p>
+        <p class="angulo"><strong>Ángulo:</strong> <span></span></p>
+        <p class="oficial small" hidden>Pidió que la contacten por la vía oficial: el mensaje es breve y sin pedir llamada.</p>
         <label class="note">
           <span class="row between"><strong>Nota de la invitación</strong><span class="count muted small"></span></span>
           <textarea rows="3" maxlength="300"></textarea>
@@ -70,13 +98,17 @@
         </div>
         <details>
           <summary>Mensaje para cuando acepte</summary>
-          <textarea class="message" rows="5"></textarea>
-          <button class="ghost copy-message">Copiar mensaje</button>
+          <textarea class="message" rows="6"></textarea>
+          <div class="row between">
+            <button class="ghost copy-message">Copiar mensaje</button>
+            <span class="msg-count muted small"></span>
+          </div>
         </details>
         <p class="state small" role="status"></p>
       </li>
     </template>
 
+    <script src="contactos-export.js"></script>
     <script src="contactos.js"></script>
   </body>
 </html>

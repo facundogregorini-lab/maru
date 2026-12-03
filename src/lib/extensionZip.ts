@@ -14,8 +14,8 @@ async function files(dir: string): Promise<string[]> {
   return nested.flat().sort();
 }
 
-/** Lo que vive en extension/ pero no viaja en la extensión: material para la ficha de la Chrome Web Store. */
-const NOT_SHIPPED = /^(store\/|STORE_LISTING\.md$)/;
+/** Lo que vive en extension/ pero no viaja en la extensión: material para la ficha de la Chrome Web Store y el historial. */
+const NOT_SHIPPED = /^(store\/|STORE_LISTING\.md$|CHANGELOG\.md$)/;
 
 /**
  * La extensión en un .zip con una sola carpeta adentro: se descomprime y esa carpeta

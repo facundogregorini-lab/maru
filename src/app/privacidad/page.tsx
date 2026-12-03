@@ -56,14 +56,16 @@ export default function PrivacidadPage() {
         <li>Guarda tu perfil y tu CV en el almacenamiento de la extensión, en tu computadora.</li>
         <li>Cuando cargás tu CV, el archivo se envía a Maru y a su proveedor de IA para leerlo.</li>
         <li>Cuando tocás «Completar», envía a Maru y a su proveedor de IA tu perfil, tus datos extra, la dirección y el texto visible de la página y sus campos (también los de formularios de postulación que vienen dentro de la página) para decidir qué va en cada uno. No completa datos demográficos, consentimientos ni aceptaciones legales y nunca envía la postulación: eso lo hacés vos.</li>
+        <li>Si autorizás los portales de empleo (Greenhouse, Lever, Ashby y otros), en sus formularios aparece el botón «Completar con Maru». No lee ni envía nada hasta que lo tocás, y podés quitar ese permiso desde la extensión.</li>
         <li>
           Si preparaste esa postulación en Maru, la extensión la lee desde el sitio de Maru en este mismo navegador (no desde nuestros servidores) y usa tu CV personalizado, tu motivación y las respuestas
           sugeridas. Para adjuntar el CV personalizado, se lo pide a Maru como PDF con tu sesión: Maru lo arma y no lo guarda.
         </li>
         <li>
           Contactos de la vacante (opcional): si tocás «Contactos de esta vacante en LinkedIn» y aceptás el permiso para linkedin.com, la extensión envía a Maru y a su proveedor de IA el texto de la
-          vacante para saber qué buscar, hace hasta tres búsquedas de personas en tu LinkedIn, con tu sesión y en tu navegador, y envía a Maru el nombre, el cargo y el link de perfil que se ven en esos
-          resultados, junto con tu perfil sin email ni teléfono, para elegir a quiénes escribirles y redactar la nota. Los contactos y las notas se guardan en la extensión, en tu computadora. Cuando
+          vacante para saber qué buscar, hace hasta cinco búsquedas de personas y dos de posts recientes en tu LinkedIn, con tu sesión, en tu navegador y con pausas, abre hasta diez perfiles de
+          esa empresa y envía a Maru lo que se ve en esos resultados y perfiles (nombre, cargo, ubicación, experiencia, educación, actividad pública y contactos en común) y en esos posts, junto con
+          tu perfil sin email ni teléfono, para elegir a quiénes escribirles, armar una ficha por persona y redactar la nota. Los contactos y las notas se guardan en la extensión, en tu computadora. Cuando
           tocás «Preparar invitación», abre el perfil, toca «Conectar» y deja la nota escrita: la invitación la enviás vos. Maru no guarda en sus servidores los resultados de LinkedIn ni tu sesión.
         </li>
         <li>Guarda un identificador al azar de la instalación, sólo para contar los usos gratis del día. Si tenés la sesión de Maru abierta en Chrome, el cupo se cuenta en tu cuenta.</li>

@@ -48,9 +48,29 @@ textarea:focus { outline: 2px solid var(--ink); outline-offset: 0; }
 .head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .head div { display: flex; flex-direction: column; }
 .name { font-weight: 700; font-size: 17px; color: var(--ink); }
-.tipo { white-space: nowrap; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: var(--soft); }
-.tipo.hiring_manager { background: #e4f7d4; color: var(--green-dark); }
-.motivo { margin: 0; }
+h2 { font-size: 17px; margin: 20px 0 10px; }
+.toolbar { margin: 12px 0 0; }
+.contexto { background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.contexto h2 { margin: 0 0 8px; }
+.contexto dl { margin: 0; display: grid; grid-template-columns: minmax(140px, 30%) 1fr; gap: 6px 12px; }
+.contexto dt { font-weight: 700; }
+.contexto dd { margin: 0; }
+@media (max-width: 560px) { .contexto dl { grid-template-columns: 1fr; } .contexto dd { margin-bottom: 6px; } }
+.cargo { color: var(--ink); }
+.badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.rol, .confianza { white-space: nowrap; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: var(--soft); }
+.rol.puede_referirte { background: #ddeeff; color: #134a85; }
+.rol.lider_area, .rol.jefe_directo { background: #e4f7d4; color: var(--green-dark); }
+.confianza { font-weight: 600; }
+.idioma { display: flex; align-items: center; gap: 6px; color: var(--muted, #75685f); }
+.idioma select { font: inherit; font-weight: 700; border: 1px solid #e5e7eb; border-radius: 8px; padding: 2px 6px; background: #fff; }
+.confianza.alta { color: var(--green-dark); }
+.confianza.baja { color: #8f3519; }
+.senales { margin: 0; padding-left: 18px; }
+.trayectoria, .vinculo, .angulo { margin: 0; }
+.oficial { margin: 0; color: #8f3519; }
+.alt-toggle { margin: 14px 0; }
+.msg-count.over { color: #8f3519; font-weight: 700; }
 .note { display: flex; flex-direction: column; gap: 4px; }
 .count.over { color: #8f3519; font-weight: 700; }
 details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }

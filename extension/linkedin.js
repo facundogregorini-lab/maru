@@ -2,10 +2,12 @@
 // readSearch: lee las tarjetas de una búsqueda de personas (url del perfil y el texto que se ve).
 // readCompanySearch y readCompanyId: encuentran la página de la empresa y su id, para buscar con el filtro
 // «Empresa actual» (0.5.2).
+// readProfile y readPosts (0.6.0): el texto de un perfil (titular, acerca de, experiencia, educación, actividad,
+// contactos en común) y los posts de una búsqueda de contenido, para armar la ficha de cada persona.
 // prepareInvite: en un perfil, toca «Conectar», agrega la nota y resalta «Enviar». Nunca envía la invitación:
 // el botón lo aprieta la persona.
 (() => {
-  const VERSION = "0.5.2";
+  const VERSION = "0.6.0";
   if (window.__maruLinkedIn?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";
@@ -38,6 +40,13 @@
 
   /** LinkedIn pide ingresar: la búsqueda no sirve. */
   const loginWall = () => /^\/(login|authwall|checkpoint|uas\/login|signup)/.test(location.pathname);
+
+  /**
+   * LinkedIn frenó las búsquedas (límite de uso comercial de las cuentas gratis o actividad inusual). Maru deja de
+   * navegar y sigue con lo que ya leyó.
+   */
+  const LIMIT_TEXT = /l[ií]mite (de uso comercial|de b[uú]squedas)|commercial use limit|reached the (monthly )?limit|actividad inusual|unusual activity|too many requests|demasiadas solicitudes/i;
+  const limitWall = () => LIMIT_TEXT.test(clean((document.querySelector("main") || document.body || {}).textContent || "").slice(0, 4000));
 
   /** Texto visible de un elemento, en una línea, sin renglones repetidos (LinkedIn duplica textos para lectores de pantalla). */
   function textOf(el) {
@@ -99,10 +108,102 @@
     const found = await waitFor(() => {
       const list = cards();
       if (list.length) return list;
-      return NO_RESULTS.test(clean((document.querySelector("main") || document.body).textContent)) ? [] : null;
+      const text = clean((document.querySelector("main") || document.body).textContent);
+      return NO_RESULTS.test(text) || LIMIT_TEXT.test(text) ? [] : null;
     }, ms);
     // timeout: LinkedIn no terminó de dibujar (pasa en pestañas en segundo plano); [] con «sin resultados» no es timeout.
-    return { login: loginWall(), cards: found || [], timeout: found === null };
+    return { login: loginWall(), cards: found || [], timeout: found === null, ...(limitWall() ? { limit: true } : {}) };
+  }
+
+  /* ---------- Perfil completo (0.6.0) ---------- */
+
+  /** Secciones del perfil que sirven para la ficha y cuánto texto se toma de cada una. */
+  const SECTIONS = [
+    [/^(acerca de|about|info)/i, "Acerca de", 1200],
+    [/^(experiencia|experience)/i, "Experiencia", 2600],
+    [/^(educaci[oó]n|education|formaci[oó]n)/i, "Educación", 600],
+    [/^(actividad|activity)/i, "Actividad reciente", 1200],
+  ];
+
+  /** Texto de un elemento conservando los renglones, sin repetidos seguidos. */
+  function linesOf(el, max) {
+    const raw = typeof el.innerText === "string" && el.innerText ? el.innerText : el.textContent || "";
+    const lines = [];
+    for (const line of raw.split("\n").map(clean)) if (line && line !== lines[lines.length - 1]) lines.push(line);
+    const text = lines.join("\n");
+    return text.length > max ? `${text.slice(0, max)}…` : text;
+  }
+
+  /** LinkedIn dibuja las secciones del perfil a medida que se baja: se baja de a poco, como una persona. */
+  async function scrollThrough(steps = 6) {
+    for (let i = 0; i < steps; i++) {
+      window.scrollBy(0, Math.max(400, (window.innerHeight || 800) * 0.8));
+      await sleep(350 + Math.random() * 250);
+    }
+    window.scrollTo(0, 0);
+  }
+
+  /**
+   * El perfil abierto, en texto: la tarjeta de arriba (nombre, titular, ubicación, contactos en común) y las secciones
+   * Acerca de, Experiencia, Educación y Actividad. `creador`: el botón principal es «Seguir» (modo creador), así que
+   * «Conectar» está dentro de «Más» (prepareInvite lo busca ahí).
+   */
+  async function readProfile(ms = 10000) {
+    if (loginWall()) return { login: true, texto: "" };
+    const top = await waitFor(() => (document.querySelector("main h1") ? topCard() : null), ms);
+    if (!top) return { login: loginWall(), texto: "", timeout: true, ...(limitWall() ? { limit: true } : {}) };
+    await scrollThrough();
+    const parts = [linesOf(top, 900)];
+    for (const [test, title, max] of SECTIONS) {
+      const section = [...document.querySelectorAll("main section")].find((sec) => {
+        const h = sec.querySelector("h2, h3");
+        return h && test.test(clean(h.textContent));
+      });
+      if (!section) continue;
+      // Sin el título de la sección (LinkedIn lo repite para lectores de pantalla).
+      const head = clean(section.querySelector("h2, h3").textContent);
+      let body = linesOf(section, max + head.length * 2);
+      while (head && body.startsWith(head)) body = body.slice(head.length).replace(/^\s+/, "");
+      body = body.slice(0, max);
+      if (body) parts.push(`## ${title}\n${body}`);
+    }
+    const buttons = clickable(top).map(label);
+    const creador = buttons.some((l) => /^(seguir|follow)$/i.test(l)) && !buttons.some(isConnect);
+    return { login: false, texto: parts.join("\n\n").slice(0, 6000), creador };
+  }
+
+  /* ---------- Posts (búsqueda de contenido, 0.6.0) ---------- */
+
+  const POST = '[data-urn*="activity"], [data-id*="activity"], [data-view-name="feed-full-update"], .feed-shared-update-v2, [role="article"]';
+  /** Antigüedad como la muestra LinkedIn: «3 d», «2 sem», «1 mes», «5h», «2w», «3mo», «1 año». */
+  const AGE = /(?:^|[^\d])(\d{1,2}\s?(?:min|h|d|sem|semanas?|mes(?:es)?|a(?:ño|ños)?|w|mo|yr|y)\b\.?)/i;
+  const MAX_POSTS = 10;
+
+  /** Los posts de la búsqueda de contenido abierta: autor, su perfil, el texto y la antigüedad. */
+  async function readPosts(ms = 10000) {
+    if (loginWall()) return { login: true, posts: [] };
+    const found = await waitFor(() => {
+      const root = document.querySelector("main") || document.body;
+      const list = [...root.querySelectorAll(POST)].filter((el) => !el.parentElement || !el.parentElement.closest(POST));
+      if (list.length) return list;
+      const text = clean(root.textContent);
+      return NO_RESULTS.test(text) || LIMIT_TEXT.test(text) ? [] : null;
+    }, ms);
+    const posts = [];
+    for (const el of found || []) {
+      const author = [...el.querySelectorAll('a[href*="/in/"], a[href*="/company/"]')].find((a) => clean(a.innerText || a.textContent));
+      const texto = textOf(el).slice(0, 1200);
+      if (!author || texto.length < 30) continue;
+      const age = texto.match(AGE);
+      posts.push({
+        autor: clean((author.innerText || author.textContent || "").split("\n")[0]).slice(0, 200),
+        autorUrl: profileUrl(author.getAttribute("href")) || "",
+        texto,
+        antiguedad: age ? clean(age[1]) : "",
+      });
+      if (posts.length === MAX_POSTS) break;
+    }
+    return { login: loginWall(), posts, timeout: found === null, ...(limitWall() ? { limit: true } : {}) };
   }
 
   /* ---------- Invitación con nota ---------- */
@@ -308,5 +409,5 @@
     return { login: loginWall(), id: id || null, timeout: !id };
   }
 
-  window.__maruLinkedIn = { version: VERSION, profileUrl, readSearch, readCompanySearch, readCompanyId, companyKey, prepareInvite };
+  window.__maruLinkedIn = { version: VERSION, profileUrl, readSearch, readProfile, readPosts, readCompanySearch, readCompanyId, companyKey, prepareInvite };
 })();

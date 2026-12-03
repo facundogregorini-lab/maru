@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTENSION_VERSION } from "@/lib/extensionVersion";
-import { NOTE_MAX } from "@/lib/contactos";
+import { CIERRE_NOTA, NOTA_MAX } from "@/lib/contactos-mensajes";
 import {
   COMPANY_ID_TOKEN,
   EXECUTIVE_RECRUITING,
@@ -47,7 +47,8 @@ const anthropic: Vacante = {
   coordina_con: ["Partnerships", "Product Marketing"],
   partners: ["Salesforce", "Google", "AWS"],
   fecha_publicacion: "",
-  idioma: "en",
+  idioma_vacante: "en",
+  pais_empresa: "Estados Unidos",
   keywords: { liderazgo: '"head of partner marketing" OR "director partner marketing" OR "VP marketing" OR CMO', equipo: '"partner marketing" OR "tech partnerships"', recruiting: '"GTM recruiter" OR "marketing recruiter" OR talent' },
 };
 
@@ -183,15 +184,15 @@ const ficha = (slug: string, extra: Partial<Ficha> = {}): Ficha => ({
   contactos_en_comun: [],
   solo_via_oficial: false,
   angulo: "Ángulo.",
-  nota: "Hi — I applied to Head of Performance Marketing and can share a 1-page plan.",
-  mensaje: "Thanks for connecting.",
+  pitch: "Scaled paid media at Mercado Libre & Fever.",
+  cuerpo: "I scaled paid acquisition at Mercado Libre to 3x new buyers in 18 months while cutting CAC 25%. Your team's push into new consumer surfaces is exactly the kind of growth problem I've worked on.",
   recomendado: true,
   ...extra,
 });
 const contexto: Fichas["contexto"] = { antiguedad: "Publicada hace 2 días.", posts: "Sin posts.", caminos: "Taylor Knaack (1.er grado).", orden_notas: "Primero Brandon." };
 
 describe("fichas (caso B: OpenAI)", () => {
-  const body = { tarjetas: cardsB, perfiles: [{ url: "https://www.linkedin.com/in/micah-moreau/", texto: "Micah Moreau · Growth Marketing Lead · Ana Ruiz, Leo Paz y 1 contacto más en común" }] };
+  const body = { vacante: openai, tarjetas: cardsB, perfiles: [{ url: "https://www.linkedin.com/in/micah-moreau/", texto: "Micah Moreau · Growth Marketing Lead · Ana Ruiz, Leo Paz y 1 contacto más en común" }] };
   const out = finalizeFichas(
     {
       contexto,
@@ -201,7 +202,7 @@ describe("fichas (caso B: OpenAI)", () => {
         ficha("taylor-knaack", { rol: "recruiting", grado: "2", recomendado: false }),
         ficha("james-bradicich", { rol: "jefe_directo", senales: [] }),
         ficha("brad-hartman-maloy", { rol: "recruiting" }),
-        ficha("viivi-reinikainen", { rol: "recruiting_liderazgo", nota: `Hi Viivi — I applied to Head of Performance Marketing. ${"Available to talk anytime this week. ".repeat(8)}` }),
+        ficha("viivi-reinikainen", { rol: "recruiting_liderazgo", pitch: "Available to talk anytime this week, also open to relocating to SF." }),
         ficha("nadie-inventado"),
       ],
     },
@@ -224,7 +225,8 @@ describe("fichas (caso B: OpenAI)", () => {
     expect(out.contactos.find((x) => x.url.includes("micah"))!.contactos_en_comun).toEqual(["Ana Ruiz", "Leo Paz"]);
   });
   it("notas dentro del límite y como mucho 5 recomendados", () => {
-    expect(out.contactos.every((x) => x.nota.length <= NOTE_MAX)).toBe(true);
+    expect(out.contactos.every((x) => x.nota.length <= NOTA_MAX && x.nota.endsWith(CIERRE_NOTA.en))).toBe(true);
+    expect(out.contactos.every((x) => x.nota.includes("I just applied to Head of Performance Marketing."))).toBe(true);
     expect(out.contactos.filter((x) => x.recomendado).length).toBeLessThanOrEqual(5);
   });
 });
@@ -234,7 +236,7 @@ describe("prompt v2", () => {
     expect(CONTACTOS_V2_FICHAS_SYSTEM).toContain("YA APLICÓ");
     expect(CONTACTOS_V2_FICHAS_SYSTEM).toContain("Sin vínculo directo");
     expect(CONTACTOS_V2_FICHAS_SYSTEM).toContain("People Systems");
-    expect(CONTACTOS_V2_FICHAS_SYSTEM).toContain("200 caracteres");
+    expect(CONTACTOS_V2_FICHAS_SYSTEM).toContain("80 caracteres");
     expect(CONTACTOS_PROMPT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
   });
   it("manda grado, búsqueda, perfiles y posts, sin email ni teléfono", () => {
