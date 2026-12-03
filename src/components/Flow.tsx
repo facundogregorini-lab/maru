@@ -8,7 +8,6 @@ import { takeHandoff, type Handoff } from "@/lib/match/clientStore";
 import { saveProfile } from "@/lib/profileStore";
 import { contextFromAnalysis, type Analysis, type CvDoc, type GapQuestion, type Generation, type Profile } from "@/lib/schemas";
 import { load, remove, save } from "@/lib/storage";
-import { EXTENSION_STORE_URL } from "@/lib/extensionVersion";
 import { savePostulacion } from "@/lib/postulaciones";
 import { normalizeUrl, upsertTracked } from "@/lib/tracker";
 import CopyButton from "./CopyButton";
@@ -19,6 +18,7 @@ import { ProductHero, ProductMore, ToolHeading } from "./product/ProductLanding"
 import { entryHeading, useInAppEntry } from "./product/useInAppEntry";
 import { ErrorBanner, Loading, PrimaryButton, StepCard, post } from "./ui";
 import VoiceButton from "./VoiceButton";
+import NextSteps from "./tracker/NextSteps";
 
 type Stage = "inicio" | "analizando" | "preguntas" | "generando" | "resultado";
 const SESSION_KEY = "maru:sesion:v2";
@@ -381,7 +381,7 @@ function Results({
         {analysis.puesto} <span className="text-muted">· {analysis.empresa}</span>
       </h1>
 
-      <ApplyWithExtension jobUrl={jobUrl} />
+      <NextSteps jobUrl={jobUrl.trim()} title={analysis.puesto} company={analysis.empresa} />
 
       <div className="mt-6 inline-flex rounded-full bg-white p-1 text-sm ring-1 ring-black/[0.08]">
         {(
@@ -443,50 +443,3 @@ function Results({
   );
 }
 
-/**
- * Siguiente paso después de armar la postulación: abrir el formulario y completarlo con la extensión,
- * que encuentra esta postulación por el link del aviso (extension/bridge.js) y usa este CV y estas respuestas.
- */
-function ApplyWithExtension({ jobUrl }: { jobUrl: string }) {
-  const linked = /^https?:\/\//i.test(jobUrl);
-  return (
-    <section className="mt-6 rounded-3xl bg-brand-soft p-5 ring-1 ring-brand/20 sm:p-7">
-      <h2 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">Siguiente paso: completá el formulario con la extensión</h2>
-      {linked ? (
-        <>
-          <ol className="mt-3 list-decimal space-y-1 pl-5 leading-relaxed text-ink/80">
-            <li>
-              Abrí el aviso y tocá <strong>Postularme</strong> (o <strong>Apply</strong>) hasta llegar al formulario.
-            </li>
-            <li>
-              Tocá el ícono de Maru en Chrome o usá <strong>Alt + Shift + M</strong>. Completa los campos con este CV y estas respuestas; vos revisás y enviás.
-            </li>
-            <li>
-              Si la extensión te pide <strong>«Cargá tu CV una vez»</strong>, descargá este CV en PDF, cargalo ahí y tocá <strong>Leer mi CV</strong> (tarda unos 20 segundos). Es una sola vez por navegador; después completa con este CV y estas respuestas.
-            </li>
-          </ol>
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <a
-              href={jobUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="press inline-flex h-12 items-center justify-center rounded-full bg-ink px-6 font-medium text-white"
-            >
-              Abrir el aviso ↗
-            </a>
-            <a href={EXTENSION_STORE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center text-sm font-semibold underline underline-offset-4">
-              ¿Todavía no tenés la extensión? Agregala a Chrome
-            </a>
-          </div>
-          <p className="mt-3 text-sm text-muted">
-            Usá el mismo navegador donde armaste esta postulación: queda guardada acá, no en tu cuenta. Si el aviso es de LinkedIn u otra bolsa y el formulario está en otro sitio, la extensión todavía no los relaciona y adjunta tu CV general.
-          </p>
-        </>
-      ) : (
-        <p className="mt-3 leading-relaxed text-ink/80">
-          La extensión reconoce la postulación por el link del aviso, y esta se armó con el texto pegado. Para que use este CV, volvé a empezar con el link del aviso o descargá el PDF y adjuntalo a mano.
-        </p>
-      )}
-    </section>
-  );
-}
