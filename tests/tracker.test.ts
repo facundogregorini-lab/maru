@@ -110,6 +110,32 @@ describe("pasos y próxima acción", () => {
     expect(steps.map((s) => s.label)).toEqual([expect.stringMatching(/CV a medida/), expect.stringMatching(/^Enviada el /), "Responsables sin contactar"]);
   });
 
+  it("un paso hecho fuera de Maru se registra con un clic y se puede desmarcar", async () => {
+    const { nextAction, toggleStep, trackSteps } = await import("@/lib/tracker");
+    const it1 = upsertTracked(job)!;
+    expect(trackSteps(it1).map((s) => s.toggle)).toEqual(["hacer", "hacer", "hacer"]);
+    toggleStep(it1.id, "cv");
+    toggleStep(it1.id, "enviada");
+    toggleStep(it1.id, "responsables");
+    let now = findTracked(job)!;
+    expect(now.status).toBe("postulada");
+    expect(trackSteps(now).map((s) => [s.label.replace(/ el .*/, ""), s.state, s.toggle])).toEqual([
+      ["CV a medida", "hecho", "deshacer"],
+      ["Enviada", "hecho", "deshacer"],
+      ["Responsables contactados", "hecho", "deshacer"],
+    ]);
+    expect(nextAction(now)).toMatchObject({ kind: "tool", to: "carta" });
+    // Lo marcado a mano sobrevive a una actualización de la tarjeta, y se desmarca.
+    upsertTracked({ ...job, artifact: "carta" });
+    toggleStep(it1.id, "responsables");
+    now = findTracked(job)!;
+    expect(trackSteps(now).find((s) => s.id === "responsables")).toMatchObject({ state: "alerta", toggle: "hacer" });
+    // Con el CV hecho en Maru, el paso no se puede desmarcar.
+    upsertTracked({ ...job, artifact: "cv" });
+    toggleStep(it1.id, "cv");
+    expect(trackSteps(findTracked(job)!).find((s) => s.id === "cv")).toMatchObject({ state: "hecho", toggle: undefined });
+  });
+
   it("guardada: CV, postulación y responsables, sin el formulario de la extensión", async () => {
     const { trackSteps } = await import("@/lib/tracker");
     const it1 = upsertTracked({ ...job, artifact: ["cv", "extension"] })!;

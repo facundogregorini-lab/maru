@@ -24,6 +24,7 @@ import {
   setNotes,
   setStatus,
   trackSteps,
+  toggleStep,
   upsertTracked,
   type ArtifactKind,
   type TrackItem,
@@ -241,7 +242,7 @@ function Card({ it }: { it: TrackItem }) {
       {steps.length > 0 && (
         <ul className="mt-2 space-y-1" aria-label="Pasos de la postulación">
           {steps.map((st) => (
-            <Step key={st.id} step={st} />
+            <Step key={st.id} step={st} onToggle={() => toggleStep(it.id, st.id)} />
           ))}
         </ul>
       )}
@@ -344,17 +345,49 @@ const STEP_STYLE: Record<TrackStep["state"], { dot: string; text: string; mark: 
   alerta: { dot: "bg-[#ffe1b3] ring-[#c77700]", text: "text-[#8a5200]", mark: "!", sr: "Falta" },
 };
 
-function Step({ step }: { step: TrackStep }) {
+function Step({ step, onToggle }: { step: TrackStep; onToggle: () => void }) {
   const st = STEP_STYLE[step.state];
+  const dot = (
+    <span className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold text-ink ring-1 ${st.dot}`} aria-hidden>
+      {st.mark}
+    </span>
+  );
+  const label = (
+    <span>
+      <span className="sr-only">{st.sr}: </span>
+      {step.label}
+    </span>
+  );
+  // Un paso que ya hiciste fuera de Maru se registra con un clic; lo marcado a mano se puede desmarcar.
+  if (step.toggle)
+    return (
+      <li>
+        <button
+          type="button"
+          onClick={onToggle}
+          title={step.toggle === "hacer" ? "Marcar como hecho" : "Desmarcar"}
+          aria-label={`${step.label}: ${step.toggle === "hacer" ? "marcar como hecho" : "desmarcar"}`}
+          className={`group flex items-center gap-2 rounded text-left text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ink ${st.text}`}
+        >
+          {step.toggle === "hacer" ? (
+            <span className="relative">
+              {dot}
+              <span className="absolute inset-0 hidden items-center justify-center rounded-full bg-neon text-[8px] font-bold text-ink ring-1 ring-neon-deep group-hover:flex group-focus-visible:flex" aria-hidden>
+                ✓
+              </span>
+            </span>
+          ) : (
+            dot
+          )}
+          {label}
+          <span className="hidden text-ink/50 underline group-hover:inline group-focus-visible:inline">{step.toggle === "hacer" ? "Ya lo hice" : "Desmarcar"}</span>
+        </button>
+      </li>
+    );
   return (
     <li className={`flex items-center gap-2 text-[11px] ${st.text}`}>
-      <span className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold text-ink ring-1 ${st.dot}`} aria-hidden>
-        {st.mark}
-      </span>
-      <span>
-        <span className="sr-only">{st.sr}: </span>
-        {step.label}
-      </span>
+      {dot}
+      {label}
     </li>
   );
 }
@@ -480,7 +513,7 @@ function ContactsGuide({ jobUrl }: { jobUrl: string }) {
 
 /** Aviso arriba del tablero: postuladas en las que todavía no se contactó a nadie. */
 function PendingContacts({ items, onShow }: { items: TrackItem[]; onShow: () => void }) {
-  const n = items.filter((it) => it.status === "postulada" && contactedCount(it) === 0).length;
+  const n = items.filter((it) => it.status === "postulada" && contactedCount(it) === 0 && !it.marked?.includes("responsables")).length;
   if (n === 0) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-2.5 text-[13px] ring-1 ring-black/[0.04]">
