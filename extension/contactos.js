@@ -8,8 +8,11 @@
 const DEFAULT_SERVER = "https://www.marucoach.com";
 const LINKEDIN = "https://www.linkedin.com/*";
 const NOTE_MAX = 200;
-/** Una búsqueda que quedó «buscando» más que esto se cortó (se cerró la página o se reinició Chrome). */
-const STALE_MS = 3 * 60 * 1000;
+/**
+ * Una búsqueda que quedó «buscando» más que esto se cortó (se cerró la página o se reinició Chrome). Desde la 0.6.0
+ * una búsqueda abre hasta ~19 páginas con pausas: tarda unos 3 minutos.
+ */
+const STALE_MS = 10 * 60 * 1000;
 const MSG_MIN = 400;
 const MSG_MAX = 700;
 const X = self.MARU_CONTACTOS;
