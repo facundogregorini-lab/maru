@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Board, BoardFetch } from "@/lib/match/connectors";
 import { emptyInventory } from "@/lib/match/inventory";
-import { entryFromRadarSource, radarBoardsFrom } from "@/lib/match/radarBoards";
+import { FETCHERS } from "@/lib/match/connectors";
+import { entryFromRadarSource, radarBoardsFrom, radarJobBoardsFrom, radarOnlySource } from "@/lib/match/radarBoards";
 import { runSync, type SyncState } from "@/lib/match/sync";
 import type { Inventory, NormalizedPosting } from "@/lib/match/types";
 import type { CompanySource } from "@/lib/radar/types";
@@ -44,14 +45,14 @@ describe("bolsas del Radar en Match", () => {
     expect(radarBoardsFrom(null, new Set(), new Set(["ashby"]))).toEqual([]);
   });
 
-  it("de una bolsa del Radar sólo entran los avisos que se pueden tomar desde Argentina", async () => {
+  it("de una bolsa del Radar no entran los avisos que no se pueden tomar desde Argentina", async () => {
     let inv: Inventory = emptyInventory("fixture");
     let state: SyncState = { lock: null, checkpoint: null };
     const board: Board = { sourceId: "greenhouse", boardId: "greenhouse:acme", slug: "acme", company: "Acme", onlyEligible: true };
     const fetchBoard = async (): Promise<BoardFetch> => ({
-      postings: [posting("1", "Buenos Aires, Argentina", "presencial"), posting("2", "Hawthorne, CA, United States", "presencial")],
+      postings: [posting("1", "Buenos Aires, Argentina", "presencial"), posting("2", "Hawthorne, CA, United States", "presencial"), posting("3", "Remote", "remoto")],
       complete: true,
-      received: 2,
+      received: 3,
     });
     await runSync({
       boards: [board],
@@ -62,7 +63,8 @@ describe("bolsas del Radar en Match", () => {
       loadState: async () => structuredClone(state),
       saveState: async (s) => void (state = structuredClone(s)),
     });
-    expect(inv.postings.map((p) => p.externalId)).toEqual(["1"]);
+    // El remoto que no aclara región queda «por confirmar» y entra; el presencial en EE. UU., no.
+    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "3"]);
     // La misma bolsa desde el directorio (sin la marca) trae todo, como siempre.
     inv = emptyInventory("fixture");
     await runSync({
@@ -74,6 +76,43 @@ describe("bolsas del Radar en Match", () => {
       loadState: async () => structuredClone(state),
       saveState: async (s) => void (state = structuredClone(s)),
     });
-    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "2"]);
+    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "2", "3"]);
+  });
+
+  it("los avisos que el Radar ya leyó en careers propias, Personio o Workable entran como una bolsa por empresa", async () => {
+    expect(radarOnlySource(source({ provider: "personio", externalBoardId: "acme" }))).toBe(true);
+    expect(radarOnlySource(source({ provider: "careers", externalBoardId: null }))).toBe(true);
+    expect(radarOnlySource(source({ provider: "careers", status: "error" }))).toBe(false);
+    expect(radarOnlySource(source({ provider: "greenhouse" }))).toBe(false);
+
+    const file = {
+      generatedAt: "2026-12-03T00:00:00Z",
+      companies: [
+        { key: "d-acme.com", name: "Acme", jobs: [
+          { id: "j1", title: "Head of Growth", url: "https://acme.com/careers/1", location: "Buenos Aires, Argentina", remoteType: "presencial" as const, publishedAt: null, description: "Lideras growth." },
+          { id: "j2", title: "Marketing Lead", url: "https://acme.com/careers/2", location: "Berlin, Germany", remoteType: "presencial" as const, publishedAt: null },
+        ] },
+        { key: "d-vacia.com", name: "Vacía", jobs: [] },
+      ],
+    };
+    expect(radarJobBoardsFrom(file, new Set(["greenhouse"]))).toEqual([]);
+    const boards = radarJobBoardsFrom(file, new Set(["radar"]));
+    expect(boards.map((b) => [b.boardId, b.company, b.onlyEligible, b.preloaded?.length])).toEqual([["radar:d-acme.com", "Acme", true, 2]]);
+    expect(boards[0].preloaded![0]).toMatchObject({ sourceId: "radar", boardId: "radar:d-acme.com", externalId: "j1", company: "Acme", applyUrl: "https://acme.com/careers/1", descriptionText: "Lideras growth.", locations: ["Buenos Aires, Argentina"] });
+    // El conector no pide nada a la red: devuelve lo que trajo el Radar.
+    expect((await FETCHERS.radar(boards[0])).received).toBe(2);
+
+    let inv: Inventory = emptyInventory("fixture");
+    let state: SyncState = { lock: null, checkpoint: null };
+    await runSync({
+      boards,
+      pauseMs: 0,
+      loadInventory: async () => structuredClone(inv),
+      saveInventory: async (i) => void (inv = structuredClone(i)),
+      loadState: async () => structuredClone(state),
+      saveState: async (s) => void (state = structuredClone(s)),
+    });
+    // Berlín presencial no se puede tomar desde Argentina: no entra.
+    expect(inv.postings.map((p) => p.externalId)).toEqual(["j1"]);
   });
 });

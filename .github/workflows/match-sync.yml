@@ -42,7 +42,8 @@ jobs:
         continue-on-error: true
         run: npx --yes tsx@4 scripts/match-liveness.ts --max=4000 --budget-min=25
       - name: Bolsas del Radar
-        # Empresas que alguien sigue en el Radar (sólo empresa y bolsa). Sin los secrets o si falla, queda la lista anterior.
+        # Empresas que alguien sigue en el Radar (sólo empresa y bolsa) y los avisos que el Radar ya leyó en careers propias,
+        # Personio y Workable. Sin los secrets o si falla, queda la lista anterior.
         continue-on-error: true
         env:
           KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
@@ -62,7 +63,7 @@ jobs:
         run: |
           git config user.name "maru-match-bot"
           git config user.email "maru-match-bot@users.noreply.github.com"
-          git add -A -- "data/match/inventory*.json" data/match/sync-state.json data/match/radar-boards.json
+          git add -A -- "data/match/inventory*.json" data/match/sync-state.json data/match/radar-boards.json data/match/radar-jobs.json
           if git diff --cached --quiet; then
             echo "Sin cambios en el inventario."
             exit 0

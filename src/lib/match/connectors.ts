@@ -10,15 +10,17 @@ import type { Field, NormalizedPosting, Salary, Workplace } from "./types";
  */
 
 export type Board = {
-  sourceId: "greenhouse" | "lever" | "ashby" | "remotive" | "jobicy" | "getonbrd" | "himalayas" | "teamtailor" | "smartrecruiters" | "recruitee" | "workday" | "eightfold" | "successfactors" | "breezy" | "bamboohr" | "hiringroom";
+  sourceId: "greenhouse" | "lever" | "ashby" | "remotive" | "jobicy" | "getonbrd" | "himalayas" | "teamtailor" | "smartrecruiters" | "recruitee" | "workday" | "eightfold" | "successfactors" | "breezy" | "bamboohr" | "hiringroom" | "radar";
   boardId: string; // "greenhouse:clara", "remotive"…
   slug?: string;
   region?: "us" | "eu";
   company?: string; // nombre para mostrar (directorio)
   /** La empresa contrata en remoto desde cualquier país: sus remotos sin región no quedan "por confirmar". */
   remoteGlobal?: boolean;
-  /** Bolsa sumada desde el Radar (radarBoards.ts): sólo entran los avisos que se pueden tomar desde Argentina. */
+  /** Bolsa sumada desde el Radar (radarBoards.ts): no entran los avisos que no se pueden tomar desde Argentina. */
   onlyEligible?: boolean;
+  /** Avisos ya leídos por el Radar (careers propias, Personio, Workable): la sync no pide nada a la red. */
+  preloaded?: NormalizedPosting[];
 };
 
 export type BoardFetch = { postings: NormalizedPosting[]; complete: boolean; received: number };
@@ -1607,6 +1609,7 @@ export const FETCHERS: Record<Board["sourceId"], (b: Board, o?: RetryOptions) =>
   breezy: fetchBreezy,
   bamboohr: fetchBamboo,
   hiringroom: fetchHiringroom,
+  radar: async (b) => ({ postings: b.preloaded ?? [], complete: true, received: b.preloaded?.length ?? 0 }),
 };
 
 /** Detecta ATS y slug a partir de la URL de una bolsa de empleo o de un aviso. */

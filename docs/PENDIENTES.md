@@ -1,5 +1,16 @@
 # Estado y próximos pasos de Maru
 
+## Radar, Match y Alertas integrados (plan en curso, desde 03/12/2026)
+
+Pedido del dueño (03/12/2026), con la propuesta visual aprobada (lienzo «Maru · Radar, Match y Alertas integrados»). PRs:
+
+1. **Mis empresas nutre a Match.** La sync diaria suma los avisos que el Radar ya leyó en careers propias, Personio y Workable, y de las bolsas del Radar ya no descarta los «por confirmar».
+2. **Radar › Match** (pestaña a la derecha de Mis empresas): lo mejor de Match en empresas que no seguís, como P3 y con el puntaje calculado con P3; «Seguir empresa» la suma a Mis empresas como P3. **Radar › Oportunidades** con filtro por origen (Todas · De mis empresas · De Match), sin repetir. **/match** marca «En tu Radar · P1/P2».
+3. **Alertas** (pestaña de la barra lateral debajo de Match y Radar, con botón en las dos): bandeja de nuevas de Match y Radar, reglas por origen (Mis empresas P1, P2 y P3, Match) con compatibilidad mínima y frecuencia (apenas aparece, diario, lunes, no), canales en Maru y email. La parte de alertas sale de Radar › Automatización y la alerta semanal de Match se suma acá.
+
+- **Hecho (03/12/2026): PR 1, Mis empresas nutre a Match.** `scripts/radar-boards.ts` escribe además `data/match/radar-jobs.json` (avisos abiertos de fuentes `personio`, `workable`, `jsonld` y `careers`, con descripción; sin quién sigue cada empresa). `radarJobBoardsFrom` en `src/lib/match/radarBoards.ts` los arma como una bolsa `radar:<empresa>` con los avisos ya cargados (`Board.preloaded`, conector `FETCHERS.radar` sin red; fuente `radar` en `sources.ts`). Las bolsas del Radar ahora dejan afuera sólo los `no_elegible`. Tests en `tests/match-radar-boards.test.ts`.
+- **Pendiente (dueño), bloquea el PR 1:** cargar `KV_REST_API_URL` y `KV_REST_API_TOKEN` como secrets de GitHub Actions (Settings › Secrets and variables › Actions), con los mismos valores que en Vercel. La sync del 03/12 dijo «Sin credenciales de Upstash»: sin eso no entra ninguna empresa del Radar a Match.
+
 ## Postulación: match de partida y «Cerrá las brechas» (plan en curso, desde 03/12/2026)
 
 Pedido del dueño (03/12/2026), con la propuesta visual en el lienzo «Maru · Postulación: brechas y encaje (propuesta)». Las preguntas dejan de ser «opcionales» y pasan a «Recomendado»; arriba a la derecha se ve el match que Maru ya calculó en la búsqueda, y las respuestas lo suben desde ahí. Honestidad: rol y nivel no cambian respondiendo (candado); sólo requisitos y preferencias. El número es «compatibilidad estimada», nunca probabilidad de que llamen, y no se promete un 90 si rol o nivel no dan.
