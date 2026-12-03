@@ -1,5 +1,15 @@
 # Estado y próximos pasos de Maru
 
+## Seguimiento con pasos, «Ya me postulé» y responsables (plan en curso, desde 03/12/2026)
+
+Pedido del dueño (03/12/2026), con la propuesta visual aprobada (lienzo «Maru · Seguimiento más amigable»). Tres PRs:
+
+1. **Tablero:** cada tarjeta muestra los pasos (CV a medida, formulario con la extensión, enviada, responsables) y una sola próxima acción (`nextAction` en `src/lib/tracker.ts`): «Adaptar mi CV», «Ya me postulé», «Contactar responsables», «Escribir mi carta» o «Practicar la entrevista». Panel de responsables en la tarjeta con estado por persona (Sin contactar / Invitación enviada / Respondió). Aviso arriba con las postuladas sin responsables contactados.
+2. **Último paso del CV** (`ApplyWithExtension` en `Flow.tsx`): lista de pasos con «Ya lo completé», «Ya me postulé» (pasa la tarjeta a Postulada con fecha) y responsables.
+3. **Extensión → cuenta:** al autocompletar, la extensión anota el paso «Formulario» en la tarjeta; al terminar la búsqueda de contactos (y al marcar a alguien como invitado), manda los responsables a la cuenta para que aparezcan en la tarjeta. Versión nueva de la extensión.
+
+- **Hecho (03/12/2026): PR 1, tablero.** `TrackItem` suma `appliedAt` y `contacts` (se conservan en `upsertInto`); `markApplied`, `unmarkApplied`, `markFormFilled`, `setContactStatus`, `trackSteps` y `nextAction`. UI en `TrackerBoard.tsx` (`Step`, `Contacts`, `PendingContacts`). Tests en `tests/tracker.test.ts`.
+
 ## Extensión 0.6.0: Maru aparece sola en los portales y contactos con método (plan en curso, desde 03/12/2026)
 
 Pedido del dueño (03/12/2026), en tres PRs que se mergean a medida que se avanza:

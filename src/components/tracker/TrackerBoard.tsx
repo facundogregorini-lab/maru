@@ -7,17 +7,26 @@ import CompanyTile from "@/components/busquedas/CompanyTile";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
 import {
   ARTIFACT_LABELS,
+  CONTACT_KINDS,
+  CONTACT_STATUSES,
   STATUSES,
   TRACKER_EVENT,
   jobFromPage,
   TRACKER_KEY,
+  contactedCount,
   listTracked,
+  markApplied,
+  nextAction,
   removeTracked,
+  setContactStatus,
   setNotes,
   setStatus,
+  trackSteps,
   upsertTracked,
+  type ArtifactKind,
   type TrackItem,
   type TrackStatus,
+  type TrackStep,
 } from "@/lib/tracker";
 
 /** Las tarjetas del seguimiento, al día con lo que hagan las otras herramientas (y otras pestañas). */
@@ -87,6 +96,7 @@ export default function TrackerBoard() {
         </button>
       </div>
       {adding && <AddForm onDone={() => setAdding(false)} />}
+      <PendingContacts items={items} onShow={() => setTab("postulada")} />
 
       {items.length === 0 && !adding ? (
         <Empty />
@@ -133,7 +143,7 @@ export default function TrackerBoard() {
 
 const HINTS: Record<TrackStatus, string> = {
   guardada: "Las búsquedas que guardaste o para las que armaste algo con Maru.",
-  postulada: "Cuando te postules, mové la tarjeta acá.",
+  postulada: "Cuando te postules, tocá «Ya me postulé» en la tarjeta y pasa acá sola.",
   entrevista: "¿Te llamaron? Practicá la entrevista con Maru.",
   oferta: "Las que llegaron a una oferta. ¡Ojalá se llene!",
   descartada: "Las que no avanzaron o dejaste de lado.",
@@ -186,14 +196,18 @@ function Card({ it }: { it: TrackItem }) {
     router.push(`/${to}#empezar`);
   }
 
-  const action =
-    it.status === "guardada"
-      ? { to: "postulacion" as const, label: "Adaptar mi CV" }
-      : it.status === "entrevista"
-        ? { to: "entrevista" as const, label: "Practicar la entrevista" }
-        : it.status === "postulada" && !it.artifacts.some((a) => a.kind === "carta")
-          ? { to: "carta" as const, label: "Escribir mi carta" }
-          : null;
+  const action = nextAction(it);
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const steps = trackSteps(it);
+  // Lo que no es un paso (carta, práctica, video) sigue como etiqueta.
+  const extras = it.artifacts.filter((a) => EXTRA_KINDS.includes(a.kind));
+
+  function act() {
+    if (!action) return;
+    if (action.kind === "tool") void go(action.to);
+    else if (action.kind === "aplicar") markApplied(it.id);
+    else setContactsOpen(true);
+  }
 
   return (
     <article className="rounded-xl bg-white p-3 ring-1 ring-black/[0.04]">
@@ -208,9 +222,16 @@ function Card({ it }: { it: TrackItem }) {
         Agregada el {fmtDate(it.createdAt)}
         {it.updatedAt - it.createdAt > 60_000 && ` · actualizada el ${fmtDate(it.updatedAt)}`}
       </p>
-      {it.artifacts.length > 0 && (
+      {steps.length > 0 && (
+        <ul className="mt-2 space-y-1" aria-label="Pasos de la postulación">
+          {steps.map((st) => (
+            <Step key={st.id} step={st} />
+          ))}
+        </ul>
+      )}
+      {extras.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1" aria-label="Lo que armaste con Maru">
-          {it.artifacts.map((a) => (
+          {extras.map((a) => (
             <li key={a.kind} className="rounded-md bg-neon/15 px-1.5 py-0.5 text-[10px] font-medium">
               ✓ {ARTIFACT_LABELS[a.kind]}
             </li>
@@ -254,13 +275,18 @@ function Card({ it }: { it: TrackItem }) {
         />
       )}
 
-      {action && (
-        <button type="button" onClick={() => go(action.to)} className="press mt-2 block w-full rounded-lg bg-neon py-1.5 text-center text-xs font-semibold">
+      {action && !(action.kind === "contactar" && contactsOpen) && (
+        <button
+          type="button"
+          onClick={act}
+          className={`press mt-2 block w-full rounded-lg py-2 text-center text-xs font-semibold ${action.kind === "tool" && action.to === "carta" ? "bg-ink text-white hover:bg-black" : "bg-neon"}`}
+        >
           {action.label}
         </button>
       )}
+      {contactsOpen && <Contacts it={it} onClose={() => setContactsOpen(false)} />}
 
-      <div className="mt-2 flex items-center gap-3 text-[11px]">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap text-[11px]">
         {it.jobUrl && (
           <a href={it.jobUrl} target="_blank" rel="noopener noreferrer nofollow" className="font-medium hover:underline">
             Ver aviso ↗
@@ -269,6 +295,11 @@ function Card({ it }: { it: TrackItem }) {
         {!notesOpen && (
           <button type="button" onClick={() => setNotesOpen(true)} className="font-medium hover:underline">
             + Nota
+          </button>
+        )}
+        {!contactsOpen && it.status !== "guardada" && action?.kind !== "contactar" && (
+          <button type="button" onClick={() => setContactsOpen(true)} className="font-medium hover:underline">
+            Responsables{it.contacts?.length ? ` (${contactedCount(it)}/${it.contacts.length})` : ""}
           </button>
         )}
         <button
@@ -280,6 +311,128 @@ function Card({ it }: { it: TrackItem }) {
         </button>
       </div>
     </article>
+  );
+}
+
+const EXTRA_KINDS: ArtifactKind[] = ["carta", "entrevista", "video"];
+
+const STEP_STYLE: Record<TrackStep["state"], { dot: string; text: string; mark: string; sr: string }> = {
+  hecho: { dot: "bg-neon ring-neon-deep", text: "text-ink", mark: "✓", sr: "Hecho" },
+  pendiente: { dot: "bg-white ring-ink/30", text: "text-ink/60", mark: "", sr: "Pendiente" },
+  alerta: { dot: "bg-[#ffe1b3] ring-[#c77700]", text: "text-[#8a5200]", mark: "!", sr: "Falta" },
+};
+
+function Step({ step }: { step: TrackStep }) {
+  const st = STEP_STYLE[step.state];
+  return (
+    <li className={`flex items-center gap-2 text-[11px] ${st.text}`}>
+      <span className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[8px] font-bold text-ink ring-1 ${st.dot}`} aria-hidden>
+        {st.mark}
+      </span>
+      <span>
+        <span className="sr-only">{st.sr}: </span>
+        {step.label}
+      </span>
+    </li>
+  );
+}
+
+/** Responsables de la búsqueda: los que trajo la extensión, con lo que la persona hizo con cada uno. */
+function Contacts({ it, onClose }: { it: TrackItem; onClose: () => void }) {
+  const contacts = it.contacts ?? [];
+  const [copied, setCopied] = useState("");
+  async function copy(url: string, note: string) {
+    try {
+      await navigator.clipboard.writeText(note);
+      setCopied(url);
+    } catch {
+      setCopied("");
+    }
+  }
+  return (
+    <section aria-label="Responsables de la búsqueda" className="mt-2 rounded-lg bg-[#f5f6f7] p-2.5 text-xs">
+      <div className="flex items-center justify-between">
+        <h4 className="font-semibold">Responsables de la búsqueda</h4>
+        <button type="button" onClick={onClose} className="min-h-8 px-1 text-[11px] text-ink/60 hover:text-ink">
+          Cerrar
+        </button>
+      </div>
+      {contacts.length === 0 ? (
+        <div className="mt-1 space-y-2 leading-relaxed text-ink/75">
+          <p>La extensión busca en tu LinkedIn a quien lidera el equipo, a quien recluta y a People, y te prepara cada invitación. Vos decidís a quién mandarla.</p>
+          <p>
+            Abrí el aviso, tocá el ícono de Maru en Chrome y elegí <strong>«Contactos de esta vacante»</strong>. Lo que encuentre aparece acá.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {it.jobUrl && (
+              <a href={it.jobUrl} target="_blank" rel="noopener noreferrer nofollow" className="press rounded-full bg-ink px-3 py-1.5 font-semibold text-white hover:bg-black">
+                Abrir el aviso ↗
+              </a>
+            )}
+            <Link href="/extension" className="font-semibold underline underline-offset-2">
+              ¿No tenés la extensión?
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {contacts.map((c) => (
+            <li key={c.url} className="rounded-lg bg-white p-2">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{c.name}</p>
+                  <p className="truncate text-[11px] text-ink/60">{c.role}</p>
+                </div>
+                {CONTACT_KINDS[c.kind] && <span className="shrink-0 rounded-md bg-neon/15 px-1.5 py-0.5 text-[10px] font-medium">{CONTACT_KINDS[c.kind]}</span>}
+              </div>
+              <div role="radiogroup" aria-label={`Estado con ${c.name}`} className="mt-1.5 flex flex-wrap gap-1">
+                {CONTACT_STATUSES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={c.status === s.id}
+                    onClick={() => setContactStatus(it.id, c.url, s.id)}
+                    className={`rounded-full px-2 py-1 text-[10px] font-medium ring-1 ${c.status === s.id ? "bg-neon ring-neon-deep" : "bg-white ring-black/15 hover:bg-black/[0.04]"}`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1.5 flex gap-3 text-[11px]">
+                {c.note && (
+                  <button type="button" onClick={() => copy(c.url, c.note ?? "")} className="font-semibold hover:underline">
+                    {copied === c.url ? "Copiada ✓" : "Copiar invitación"}
+                  </button>
+                )}
+                <a href={c.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold hover:underline">
+                  Abrir perfil ↗
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Aviso arriba del tablero: postuladas en las que todavía no se contactó a nadie. */
+function PendingContacts({ items, onShow }: { items: TrackItem[]; onShow: () => void }) {
+  const n = items.filter((it) => it.status === "postulada" && contactedCount(it) === 0).length;
+  if (n === 0) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-2.5 text-[13px] ring-1 ring-black/[0.04]">
+      <span>
+        <strong>
+          {n} {n === 1 ? "postulada" : "postuladas"}
+        </strong>{" "}
+        sin responsables contactados. Escribirle a quien decide suma respuestas.
+      </span>
+      <button type="button" onClick={onShow} className="press rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black lg:hidden">
+        Ver cuáles
+      </button>
+    </div>
   );
 }
 
