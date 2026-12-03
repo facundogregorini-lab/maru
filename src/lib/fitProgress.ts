@@ -77,3 +77,24 @@ export function fitProgress(match: HandoffMatch | null | undefined, brechas: str
   }
   return { preguntas: out, brechas: gaps, match: fit };
 }
+
+/** Con un encaje de rol menor a la mitad, el total no pasa de 40 (mismas reglas que el ranking). */
+const ROLE_FLOOR = 0.5;
+const ROLE_CAP_POINTS = 40;
+
+/**
+ * Match medido con las respuestas: rol y nivel quedan como en la búsqueda; requisitos y preferencias salen
+ * de la re-evaluación, acotados a su máximo. La diferencia se suma al puntaje original (que puede no ser la suma exacta
+ * de las partes, por ejemplo en el orden por reglas).
+ */
+export function measuredMatch(base: HandoffMatch, nuevo: { requisitos: number; preferencias: number }): HandoffMatch {
+  const clamp = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(Number.isFinite(n) ? n : 0)));
+  const req = clamp(nuevo.requisitos, base.parts.requisitos.max);
+  const pref = clamp(nuevo.preferencias, base.parts.preferencias.max);
+  let score = base.score + (req - base.parts.requisitos.puntos) + (pref - base.parts.preferencias.puntos);
+  if (base.parts.rol.puntos < base.parts.rol.max * ROLE_FLOOR) score = Math.min(score, Math.max(base.score, ROLE_CAP_POINTS));
+  return {
+    score: Math.max(0, Math.min(MAX_SCORE, Math.round(score))),
+    parts: { ...base.parts, requisitos: { ...base.parts.requisitos, puntos: req }, preferencias: { ...base.parts.preferencias, puntos: pref } },
+  };
+}
