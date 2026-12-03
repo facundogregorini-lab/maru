@@ -15,5 +15,15 @@
   }
   /** Patrón de permiso para un ATS: el mismo que figura en optional_host_permissions del manifest. */
   const atsPattern = (domain) => `https://*.${domain}/*`;
-  root.MARU_ATS = { ATS_DOMAINS, atsDomain, atsPattern };
+  /** Todos los patrones de ATS, en el orden del manifest (optional_host_permissions). */
+  const atsPatterns = () => ATS_DOMAINS.map(atsPattern);
+  /**
+   * De los permisos que la persona ya dio, los de portales de empleo: ahí se muestra el botón de Maru (launcher.js).
+   * LinkedIn queda afuera (su permiso es para buscar contactos) y cualquier otro origen también.
+   */
+  function launcherMatches(origins) {
+    const all = new Set(atsPatterns());
+    return [...new Set((origins || []).filter((o) => all.has(o)))].sort();
+  }
+  root.MARU_ATS = { ATS_DOMAINS, atsDomain, atsPattern, atsPatterns, launcherMatches };
 })(typeof self !== "undefined" ? self : globalThis);

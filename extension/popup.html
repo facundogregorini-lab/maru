@@ -66,6 +66,12 @@
         <button id="contacts" class="secondary">Contactos de esta vacante en LinkedIn</button>
         <p class="muted small center">Maru encuentra a quien lidera el equipo y a quienes reclutan, y te deja la invitación con nota lista para que la envíes.</p>
       </div>
+      <!-- Botón de Maru en los portales de empleo (launcher.js). -->
+      <div id="portals" class="portals" hidden>
+        <p id="portals-text" class="muted small"></p>
+        <button id="portals-on" class="link">Mostrar Maru en todos los portales</button>
+        <button id="portals-off" class="link" hidden>Dejar de mostrarla en los portales</button>
+      </div>
       <label class="extras">
         <strong>Datos que suelen pedir y no están en tu CV</strong>
         <textarea id="extras" rows="5" maxlength="4000" placeholder="Pretensión salarial: USD 3.000 netos por mes&#10;Disponibilidad: inmediata&#10;Permiso de trabajo: ciudadana argentina; necesito sponsorship para EE. UU.&#10;Modalidad: remoto o híbrido en CABA&#10;Cómo me enteré: LinkedIn"></textarea>
@@ -84,6 +90,7 @@
       </label>
     </details>
 
+    <script src="ats.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
