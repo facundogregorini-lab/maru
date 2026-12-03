@@ -1,14 +1,16 @@
 import type { Board } from "./connectors";
 import { boardIdFor } from "./directory";
 import type { CompanySource } from "../radar/types";
+import type { NormalizedPosting } from "./types";
 
 /**
  * Bolsas del Radar que alimentan el inventario de Match (pedido del dueño, 01/12/2026).
  *
  * scripts/radar-boards.ts lee de Upstash las empresas que alguien sigue en el Radar y su bolsa verificada, y las
  * escribe en data/match/radar-boards.json (sólo empresa y bolsa: nunca quién la sigue). La sincronización diaria
- * las suma a las del directorio. De estas bolsas entran sólo los avisos que se pueden tomar desde Argentina
- * (eligibility «elegible»): una empresa de Estados Unidos con miles de avisos presenciales no infla el inventario.
+ * las suma a las del directorio. De estas bolsas no entran los avisos que no se pueden tomar desde Argentina
+ * (eligibility «no_elegible»); los «por confirmar» sí, como en los portales globales: una empresa de Estados Unidos
+ * con miles de avisos presenciales no infla el inventario, y un remoto que no aclara región no se pierde.
  */
 
 export type RadarBoardEntry = { name: string; sourceId: Board["sourceId"]; slug: string; region?: "us" | "eu" };
@@ -52,6 +54,74 @@ export function radarBoardsFrom(file: RadarBoardsFile | null, directoryBoardIds:
     if (seen.has(boardId)) continue;
     seen.add(boardId);
     out.push({ sourceId: e.sourceId, boardId, slug: e.slug, ...(e.region ? { region: e.region } : {}), company: e.name, onlyEligible: true });
+  }
+  return out;
+}
+
+/**
+ * Avisos que el Radar ya leyó en páginas que Match no sabe leer (careers propias, Personio, Workable). Pedido del
+ * dueño, 03/12/2026: que Mis empresas nutra Match. scripts/radar-boards.ts los escribe en data/match/radar-jobs.json
+ * (sólo empresa y aviso: nunca quién la sigue) y la sync los suma como una bolsa por empresa, sin pedir nada a la red.
+ */
+export type RadarJobEntry = {
+  id: string;
+  title: string;
+  url: string;
+  location: string;
+  remoteType: "remoto" | "hibrido" | "presencial" | "desconocido";
+  department?: string;
+  publishedAt: string | null;
+  description?: string;
+};
+export type RadarJobsCompany = { key: string; name: string; jobs: RadarJobEntry[] };
+export type RadarJobsFile = { generatedAt: string; companies: RadarJobsCompany[] };
+
+/** Proveedores del Radar cuyos avisos se pasan tal cual: Match no tiene conector para ellos. */
+export const RADAR_ONLY_PROVIDERS = new Set(["personio", "workable", "jsonld", "careers"]);
+
+/** Si una fuente del Radar aporta sus avisos ya leídos (en vez de que Match lea su bolsa). */
+export function radarOnlySource(s: CompanySource): boolean {
+  return READABLE.has(s.status) && RADAR_ONLY_PROVIDERS.has(s.provider) && !entryFromRadarSource(s, "");
+}
+
+const DESC_MAX = 6000;
+
+export function postingFromRadarJob(j: RadarJobEntry, company: string, boardId: string): NormalizedPosting {
+  const description = (j.description ?? "").slice(0, DESC_MAX);
+  return {
+    sourceId: "radar",
+    boardId,
+    externalId: j.id,
+    title: j.title,
+    company,
+    sourceUrl: j.url,
+    applyUrl: j.url,
+    linkRequired: false,
+    descriptionText: description,
+    descriptionComplete: description.length > 0 && description.length < DESC_MAX,
+    locations: j.location ? [j.location] : [],
+    countries: [],
+    regionText: [],
+    workplace: { value: j.remoteType, from: "fuente" },
+    remoteFlag: j.remoteType === "remoto" ? true : j.remoteType === "desconocido" ? null : false,
+    employmentType: null,
+    ...(j.department ? { department: j.department } : {}),
+    salary: null,
+    publishedAt: j.publishedAt,
+    updatedAt: null,
+    expiresAt: null,
+  };
+}
+
+/** Una bolsa por empresa con sus avisos ya cargados; fuera las que ya están en el directorio con el mismo id. */
+export function radarJobBoardsFrom(file: RadarJobsFile | null, enabled: Set<string>, taken: Set<string> = new Set()): Board[] {
+  if (!enabled.has("radar")) return [];
+  const out: Board[] = [];
+  for (const c of file?.companies ?? []) {
+    const boardId = `radar:${c.key}`;
+    if (taken.has(boardId) || !c.jobs.length) continue;
+    taken.add(boardId);
+    out.push({ sourceId: "radar", boardId, slug: c.key, company: c.name, onlyEligible: true, preloaded: c.jobs.map((j) => postingFromRadarJob(j, c.name, boardId)) });
   }
   return out;
 }

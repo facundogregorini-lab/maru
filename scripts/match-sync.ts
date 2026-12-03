@@ -12,7 +12,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { boardsFrom, type Directory } from "../src/lib/match/directory";
-import { radarBoardsFrom, type RadarBoardsFile } from "../src/lib/match/radarBoards";
+import { radarBoardsFrom, radarJobBoardsFrom, type RadarBoardsFile, type RadarJobsFile } from "../src/lib/match/radarBoards";
 import { enabledSources } from "../src/lib/match/sources";
 import { emptyInventory, forStorage, opportunitiesOf } from "../src/lib/match/inventory";
 import { readInventoryFile, writeInventoryFile } from "../src/lib/match/inventory-file";
@@ -46,8 +46,13 @@ async function main() {
     new Set(fromDirectory.map((b) => b.boardId)),
     new Set(enabledSources().map((s) => s.id)),
   );
-  if (radar.length) console.log(`Bolsas del Radar: ${radar.length}`);
-  const all = [...fromDirectory, ...radar];
+  // Avisos que el Radar ya leyó en careers propias, Personio y Workable: una bolsa por empresa, sin red.
+  const radarJobs = radarJobBoardsFrom(
+    await readJson<RadarJobsFile | null>(path.join(DATA, "radar-jobs.json"), null),
+    new Set(enabledSources().map((s) => s.id)),
+  );
+  if (radar.length || radarJobs.length) console.log(`Bolsas del Radar: ${radar.length} + ${radarJobs.length} con avisos ya leídos`);
+  const all = [...fromDirectory, ...radar, ...radarJobs];
   let boards = all;
   const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
   if (only) {

@@ -168,6 +168,23 @@ export const SOURCES: SourceInfo[] = [
     linkRequired: false,
   },
   {
+    id: "radar",
+    name: "Radar laboral (páginas de empleo que ya lee el Radar)",
+    kind: "ats",
+    docs: [],
+    access:
+      "Sin pedidos nuevos: scripts/radar-boards.ts toma de la base del Radar los avisos abiertos que el Radar ya leyó en careers propias, Personio y Workable de las empresas que alguien sigue.",
+    terms: "Son las páginas que cada empresa publica para que cualquiera vea sus avisos. Extracto y enlace al aviso del empleador, como el resto de las bolsas de empresa.",
+    limits: "Ninguno extra: el Radar ya respeta los límites de cada página al leerla.",
+    reviewedAt: "2026-12-03",
+    status: "habilitada",
+    enabled: true,
+    cost: "gratis",
+    partialFeed: false,
+    linkRequired: false,
+    notes: "No guarda quién sigue cada empresa. Si el Radar deja de leer una página, sus avisos se cierran en la sync siguiente.",
+  },
+  {
     id: "hiringroom",
     name: "HiringRoom (portal de empleo de cada empresa)",
     kind: "ats",
