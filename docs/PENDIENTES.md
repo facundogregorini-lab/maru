@@ -10,6 +10,8 @@ Pedido del dueño (03/12/2026), en tres PRs que se mergean a medida que se avanz
 
 - **Hecho (03/12/2026): PR 1, botón en los portales** (PR #275). `extension/launcher.js` (pastilla abajo a la izquierda, sólo en la página principal y con formulario de postulación; se cierra por página), `syncLauncher` en `background.js` (registra el script con los permisos ya dados; mensajes `fill-tab` y `contacts-tab`), «Mostrar Maru en todos los portales» en el popup y `launcherMatches`/`atsPatterns` en `ats.js`. Tests: `tests/extension-launcher.test.ts`.
 
+- **Hecho (03/12/2026): PR 2, contactos v2 en el servidor** (PR #276). Rutas nuevas `/api/contactos/v2/plan` (cuenta el cupo), `/v2/preseleccion` (sin IA) y `/v2/fichas`, en `src/lib/contactos2.ts`; prompts versionados en `src/lib/contactos-prompts.ts`. Las rutas de la 0.5.x quedan igual. Tests: `tests/contactos-v2.test.ts`.
+
 Casos de aceptación (los pidió el dueño; se corren con la extensión y su sesión de LinkedIn): Anthropic, Marketing Manager, Tech Partnerships (greenhouse 5444778008) y OpenAI, Head of Performance Marketing (ashby cf0516c9-…).
 ## Match: el afinado con IA vale un día (03/12/2026)
 
