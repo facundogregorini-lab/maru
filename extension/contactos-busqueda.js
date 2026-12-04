@@ -69,7 +69,8 @@
     return id;
   }
 
-  async function api(path, body) {
+  /** `stream`: el servidor responde enseguida y manda el JSON cuando lo tiene (ver src/lib/streamJson.ts). */
+  async function api(path, body, { stream = false } = {}) {
     const base = await server();
     let res;
     try {
@@ -81,17 +82,26 @@
           "X-Maru-Install": await installId(),
           "X-Maru-Version": chrome.runtime.getManifest().version,
           ...(chrome.runtime.getManifest().update_url ? { "X-Maru-Source": "store" } : {}),
+          ...(stream ? { "X-Maru-Stream": "1" } : {}),
         },
         body: JSON.stringify(body),
       });
     } catch {
       throw new UserError(`No pudimos conectar con Maru (${base}). Revisá tu conexión y probá de nuevo.`);
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      // La respuesta se cortó a mitad de camino.
+      if (stream && res.ok) throw new UserError("Se cortó la conexión con Maru mientras armaba las fichas. Probá de nuevo.");
+      data = {};
+    }
+    const status = res.ok && data && typeof data.httpStatus === "number" ? data.httpStatus : res.status;
+    if (status >= 400) {
       const upgrade = data.code === "PLAN_LIMIT" && data.upgradeUrl ? [{ label: "Ver planes", href: new URL(data.upgradeUrl, base).href }] : [];
-      const err = new UserError(data.error || `Algo falló del lado de Maru (error ${res.status}).`, upgrade);
-      err.status = res.status;
+      const err = new UserError(data.error || `Algo falló del lado de Maru (error ${status}).`, upgrade);
+      err.status = status;
       err.code = data.code || "";
       throw err;
     }
@@ -259,11 +269,11 @@
       const partes = X().partesCon(p.tarjetas).filter((parte) => !p.fichas[parte]);
       const pedir = async (parte) => {
         try {
-          return await api("/api/contactos/v2/fichas", { ...base, parte });
+          return await api("/api/contactos/v2/fichas", { ...base, parte }, { stream: true });
         } catch (err) {
           if (err instanceof UserError && err.status && err.status < 500 && err.status !== 429) throw err;
           await sleep(3000);
-          return api("/api/contactos/v2/fichas", { ...base, parte });
+          return api("/api/contactos/v2/fichas", { ...base, parte }, { stream: true });
         }
       };
       const results = await Promise.allSettled(partes.map(pedir));
@@ -358,12 +368,15 @@
       const pct = Math.min(84, 5 + Math.round((80 * p.hechos.length) / Math.max(1, totalPasos(p))));
       await updateSet(key, { progreso: p, pct, latido: Date.now(), ...patch });
     };
+    // Una pestaña nueva en cada página (0.8.2): Chrome frena los temporizadores de una pestaña que lleva 5 minutos
+    // oculta, y linkedin.js espera con temporizadores a que LinkedIn dibuje. Con una sola pestaña para todo, cada
+    // perfil tardaba más de un minuto.
     const open = async (url) => {
       if (stats.navegaciones) await humanPause();
       stats.navegaciones++;
       if (tab) {
-        const t = await chrome.tabs.update(tab.id, { url }).catch(() => null);
-        if (t) return t.id;
+        await chrome.tabs.remove(tab.id).catch(() => {});
+        tab = null;
       }
       const where = typeof donde.windowId === "number" ? { windowId: donde.windowId, ...(typeof donde.index === "number" ? { index: donde.index + 1 } : {}) } : {};
       tab = await chrome.tabs.create({ url, active: false, ...where }).catch(() => chrome.tabs.create({ url, active: false }));

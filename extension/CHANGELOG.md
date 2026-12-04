@@ -2,7 +2,14 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
-## 0.8.2 (04/12/2026, parte 1 de 3)
+## 0.8.3 (04/12/2026)
+
+Arreglos que salieron de probar la 0.8.2 con la vacante de OpenAI: LinkedIn tardó 14 minutos y las fichas de quién decide fallaron con «No pudimos conectar con Maru» (en los logs, el servidor las había terminado).
+
+- **Una pestaña nueva de LinkedIn por página.** Con una sola pestaña oculta para todo, a los 5 minutos Chrome frenaba sus temporizadores y cada perfil tardaba más de un minuto.
+- **Las fichas llegan en camino.** Chrome corta los pedidos del segundo plano de la extensión que tardan cerca de un minuto en responder, y las fichas de quién decide tardaban 60 a 80 segundos. El servidor responde enseguida y manda el resultado cuando lo tiene (`src/lib/streamJson.ts`, con el encabezado `X-Maru-Stream`).
+
+## 0.8.2 (04/12/2026)
 
 Propuesta aprobada por el dueño (canvas «Maru en los portales», filas de la 0.8.2) después de probar la 0.8.1.
 
