@@ -23,7 +23,7 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
   const store: Json = {
     contactSets: [{ key: "k", estado: "nuevo", page: { url: "https://acme.com/job", title: "Growth", text: "Growth en Acme" } }],
   };
-  const calls: { path: string; body: Json }[] = [];
+  const calls: { path: string; body: Json; stream?: boolean }[] = [];
   let fallasReferidos = fichasFallan;
   let nextTab = 10;
   const tabs = new Map<number, { id: number; url: string; status: string }>();
@@ -76,11 +76,15 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
       },
     },
   };
-  const fetch = async (u: string, init: { body: string }) => {
+  const fetch = async (u: string, init: { body: string; headers: Record<string, string> }) => {
     const path = new URL(u).pathname;
     const body = JSON.parse(init.body);
-    calls.push({ path, body });
-    const json = (status: number, data: unknown) => ({ ok: status < 400, status, json: async () => data });
+    calls.push({ path, body, stream: init.headers["X-Maru-Stream"] === "1" });
+    // Con la respuesta en camino (0.8.2), el estado HTTP siempre es 200 y el error viaja en el cuerpo.
+    const json = (status: number, data: unknown) =>
+      init.headers["X-Maru-Stream"] === "1" && status >= 400
+        ? { ok: true, status: 200, json: async () => ({ ...(data as Json), httpStatus: status }) }
+        : { ok: status < 400, status, json: async () => data };
     if (path.endsWith("/plan")) {
       return json(200, {
         vacante: { empresa: "Acme", puesto: "Growth" },
@@ -138,6 +142,8 @@ describe("búsqueda de contactos en segundo plano (0.8.2)", () => {
     expect(s.progreso).toBeNull();
     expect(s.stats).toMatchObject({ perfiles: 2, fallos: 0 });
     expect(tabs.size).toBe(0);
+    // Las fichas piden la respuesta en camino; una pestaña nueva por página.
+    expect(calls.filter((c) => c.path.endsWith("/fichas")).every((c) => c.stream)).toBe(true);
   });
 
   it("si una parte de las fichas falla, muestra la otra y reintenta sólo la que falta, sin usar el cupo", async () => {
