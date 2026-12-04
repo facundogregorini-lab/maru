@@ -147,7 +147,7 @@ export default function NextSteps({ jobUrl, title, company }: { jobUrl: string; 
           ) : (
             linked && (
               <p className="text-sm text-ink/80">
-                Con el aviso abierto, tocá el ícono de Maru y elegí <strong>«Contactos de esta vacante»</strong>. Lo que encuentre queda en tu seguimiento.
+                Con el aviso abierto, tocá el ícono de Maru y, en el panel, <strong>«Quién decide»</strong>. Lo que encuentre queda en tu seguimiento.
               </p>
             )
           )}

@@ -16,7 +16,7 @@ const MARU_ATS = sandbox.MARU_ATS!;
 let dom: JSDOM | undefined;
 afterEach(() => dom?.window.close());
 
-type Win = DOMWindow & { __maruLauncher?: { applicationForm(): boolean; jobPage(): boolean; check(): boolean }; __sent: { type: string }[] };
+type Win = DOMWindow & { __maruLauncher?: { applicationForm(): boolean; jobPage(): boolean; check(): boolean; summon(): boolean }; __sent: { type: string }[] };
 type Msg = { type: string; [k: string]: unknown };
 
 const STATE = {
@@ -252,6 +252,36 @@ describe("dónde se muestra", () => {
     const optional = (manifest.optional_host_permissions as string[]).filter((p) => !p.includes("linkedin.com"));
     expect(MARU_ATS.atsPatterns()).toEqual(optional);
   });
+  it("el ícono abre el inicio en cualquier página, con todo lo de Maru, y lo cierra (0.8.4)", async () => {
+    const home = { ...STATE, portales: { activos: 3, total: 25 }, persona: { nombre: "Facundo Gregorini", titulo: "Head of Growth" }, atajo: "Alt+Shift+M" };
+    const win = load("<main><h1>Noticias</h1><p>Nada que ver con empleo.</p></main>", "https://example.com/blog", { "panel-state": home });
+    expect(shadow(win)).toBeNull();
+    expect(win.__maruLauncher!.summon()).toBe(true);
+    await tick();
+    expect(text(win)).toContain("Hola, Facundo");
+    expect(text(win)).toContain("Activá Maru en los portales");
+    expect(text(win)).toContain("Tus datos para formularios");
+    expect(text(win)).toContain("Tu seguimiento");
+    expect(text(win)).toContain("Alt+Shift+M");
+    (shadow(win)!.querySelector('[data-a="menu"][data-motivo="activar"]') as HTMLElement).click();
+    expect(win.__sent.at(-1)).toEqual({ type: "open-menu", motivo: "activar" });
+    (shadow(win)!.querySelector('[data-a="menu"][data-motivo="cv"]') as HTMLElement).click();
+    expect(win.__sent.at(-1)).toEqual({ type: "open-menu", motivo: "cv" });
+    // Otro clic en el ícono lo cierra.
+    expect(win.__maruLauncher!.summon()).toBe(false);
+    expect(win.document.querySelector("[data-maru-launcher]")).toBeNull();
+  });
+
+  it("en un aviso, el ícono abre el panel aunque la persona lo haya minimizado", async () => {
+    const win = load(FORM);
+    await tick();
+    click(win, "close");
+    expect(shadow(win)!.querySelector(".panel")).toBeNull();
+    win.__maruLauncher!.summon();
+    expect(shadow(win)!.querySelector(".panel")).not.toBeNull();
+    expect(text(win)).toContain("Cambiar");
+  });
+
   it("el manifest no suma permisos ni carga el botón por su cuenta (actualizar no desactiva la extensión)", () => {
     expect(manifest.permissions).toEqual(["activeTab", "scripting", "storage"]);
     const fixed = (manifest.content_scripts as { js: string[] }[]).flatMap((c) => c.js);

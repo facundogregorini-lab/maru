@@ -12,7 +12,7 @@ describe("descarga de la extensión", () => {
     const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
     expect(names.every((n) => n.startsWith("maru-extension/"))).toBe(true);
     const manifest = JSON.parse(await zip.file("maru-extension/manifest.json")!.async("string"));
-    const needed = [manifest.background.service_worker, manifest.action.default_popup, ...Object.values<string>(manifest.icons), "content.js", "popup.js", "popup.css"];
+    const needed = [manifest.background.service_worker, "popup.html", ...Object.values<string>(manifest.icons), "content.js", "popup.js", "popup.css"];
     for (const f of needed) expect(names).toContain(`maru-extension/${f}`);
   });
 

@@ -6,6 +6,12 @@ const MAX_FILE_BYTES = 3 * 1024 * 1024; // igual que la web: Vercel acepta hasta
 const MIN_TEXT_CHARS = 80;
 
 const $ = (id) => document.getElementById(id);
+// Desde la 0.8.4 el ícono abre el panel de la derecha, y el panel abre este menú para lo que Chrome sólo deja hacer
+// desde acá con un clic: `motivo` es activar (los portales), cv (cargar otro) o contactos (permiso para LinkedIn).
+// Si Chrome no pudo abrirlo como menú, se abre como página (`pagina`) con la pestaña del aviso en `tab`.
+const params = new URLSearchParams(location.search);
+const motivo = params.get("motivo") || "";
+const targetTab = Number(params.get("tab")) || null;
 let pickedFile = null;
 
 function status(message, error = false) {
@@ -78,9 +84,12 @@ async function render() {
   $("advanced").hidden = fromStore;
   renderQuota(quota);
   $("server").value = server || "";
-  $("setup").hidden = !!profile;
-  $("ready").hidden = !profile;
-  if (!profile) return;
+  // «Cambiar CV» desde el panel: se carga otro sin borrar el que hay hasta que Maru lea el nuevo.
+  const cambiar = motivo === "cv" && !!profile && !keepCv;
+  $("setup").hidden = !!profile && !cambiar;
+  $("ready").hidden = !profile || cambiar;
+  $("cancel-cv").hidden = !cambiar;
+  if (!profile || cambiar) return;
   $("name").textContent = profile.nombre || "Tu perfil";
   $("headline").textContent = profile.titulo || "";
   // El CV que se adjunta en esta pestaña: el a medida si Maru lo armó para este aviso, si no el que cargaste.
@@ -167,6 +176,7 @@ $("read").addEventListener("click", async () => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "No pudimos leer tu CV. Probá de nuevo.");
     await chrome.storage.local.set({ profile: data.profile, cv });
+    keepCv = true;
     status("¡Listo! Abrí un formulario de postulación y tocá “Completar esta postulación”.");
     await render();
   } catch (err) {
@@ -174,6 +184,14 @@ $("read").addEventListener("click", async () => {
     status(offline ? `No pudimos conectar con Maru (${await server()}).` : err.message, true);
     canRead();
   }
+});
+
+/** «Seguir con el CV que ya tenía»: vuelve al menú sin cambiar nada. */
+let keepCv = false;
+$("cancel-cv").addEventListener("click", () => {
+  keepCv = true;
+  status("");
+  render();
 });
 
 $("change").addEventListener("click", async () => {
@@ -244,7 +262,7 @@ $("contacts").addEventListener("click", async () => {
   if (!granted) return status("Para buscar contactos, Maru necesita permiso para LinkedIn. Lo usa sólo cuando tocás este botón.", true);
   $("contacts").disabled = true;
   status("Leyendo la vacante…");
-  const result = await chrome.runtime.sendMessage({ type: "contacts" }).catch(() => null);
+  const result = await chrome.runtime.sendMessage({ type: "contacts", ...(targetTab ? { tabId: targetTab } : {}) }).catch(() => null);
   $("contacts").disabled = false;
   if (!result || result.error) status((result && result.error) || "Algo salió mal. Probá de nuevo.", true);
 });
@@ -298,7 +316,21 @@ $("portals-off").addEventListener("click", async () => {
   renderPortals();
 });
 
-render();
+/** Lo que vino a hacer desde el panel, primero y a la vista. */
+function showMotivo() {
+  if (motivo === "activar") {
+    status("Tocá «Activar en todos los portales»: Chrome te pide permiso una sola vez.");
+  } else if (motivo === "contactos") {
+    $("contacts").classList.add("neon");
+    $("contacts").classList.remove("ghost");
+    status("Tocá «Contactos de esta vacante en LinkedIn»: Chrome te pide permiso para LinkedIn una sola vez.");
+    $("contacts").focus();
+  } else if (motivo === "cv") {
+    status("Elegí el CV nuevo. El que tenías queda hasta que Maru lea este.");
+  }
+}
+
+render().then(showMotivo);
 checkUpdate();
 checkAts();
 renderPortals();
