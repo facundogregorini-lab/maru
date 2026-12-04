@@ -17,8 +17,9 @@ const B = self.MARU_BUSQUEDA;
 const { UserError, loaded, onLoginWall, LINKEDIN, api } = B;
 const ESTADOS = {
   preparada: "Invitación preparada en LinkedIn: falta que toques «Enviar».",
-  invitado: "Invitación enviada ✓. Cuando acepte, mandale el mensaje.",
-  conectado: "Ya están conectados: mandale el mensaje.",
+  invitado: "Invitación enviada ✓. Cuando acepte, mandale el mensaje y marcá «Mensaje enviado».",
+  conectado: "Ya están conectados: mandale el mensaje y marcá «Mensaje enviado».",
+  mensaje: "Mensaje enviado ✓.",
 };
 /** Aviso en el perfil de LinkedIn según lo que pudo hacer linkedin.js. */
 const AVISOS = {
@@ -263,19 +264,72 @@ function renderContact(c) {
   });
   item.querySelector(".copy-note").addEventListener("click", (e) => copy(note.value, e.currentTarget));
   item.querySelector(".copy-message").addEventListener("click", (e) => copy(message.value, e.currentTarget));
+  // El botón principal según la etapa (0.8.2): preparar la invitación, mandar el mensaje o, ya enviado, abrir el perfil.
+  const etapa = X.etapaOf(c);
+  const toca = etapa === "enviada" || (contacto && etapa === "pendiente") ? "mensaje" : etapa === "pendiente" ? "invitar" : "abrir";
   const prep = item.querySelector(".prepare");
-  const soloAbrir = contacto || c.estado === "invitado" || c.estado === "conectado";
-  if (soloAbrir) prep.textContent = contacto ? "Abrir perfil para mandarle el mensaje" : "Abrir perfil en LinkedIn";
+  if (toca === "mensaje") {
+    prep.textContent = "Copiar mensaje y abrir su perfil";
+    item.querySelector(".msg").open = true;
+  } else if (toca === "abrir") {
+    prep.textContent = "Abrir perfil en LinkedIn";
+    prep.className = "ghost prepare";
+  }
   prep.addEventListener("click", async (e) => {
     const button = e.currentTarget;
-    // Lo que la persona acaba de escribir en la nota se guarda antes de abrir LinkedIn.
+    // Lo que la persona acaba de escribir se guarda antes de abrir LinkedIn.
     clearTimeout(saveTimers.get(c.url + "nota"));
-    await updateContact(c.url, { nota: note.value });
-    if (soloAbrir) return chrome.tabs.create({ url: c.url });
-    return prepare(c.url, button);
+    clearTimeout(saveTimers.get(c.url + "mensaje"));
+    await updateContact(c.url, { nota: note.value, mensaje: message.value });
+    if (toca === "invitar") return prepare(c.url, button);
+    if (toca === "mensaje") await copy(message.value, button);
+    return chrome.tabs.create({ url: c.url });
   });
-  item.querySelector(".state").textContent = ESTADOS[c.estado] || "";
+  item.querySelector(".state").textContent = etapa === "descartado" ? "" : ESTADOS[c.estado] || "";
+  renderEmbudo(item, c);
   return item;
+}
+
+/** El embudo de un contacto: etapas para tocar, «Descartar» con motivo y, si está descartado, «Recuperar». */
+function renderEmbudo(item, c) {
+  const etapa = X.etapaOf(c);
+  const pasos = X.embudoOf(c);
+  const actual = pasos.findIndex((p) => p.id === etapa);
+  const descartado = etapa === "descartado";
+  item.classList.toggle("descartado", descartado);
+  item.querySelector(".pie").hidden = descartado;
+  item.querySelector(".embudo").replaceChildren(
+    ...pasos.map((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = p.label;
+      b.setAttribute("aria-pressed", String(i === actual));
+      if (i < actual) b.classList.add("hecho");
+      b.addEventListener("click", () => {
+        if (i !== actual) updateContact(c.url, { estado: X.ESTADO_DE_ETAPA[p.id] });
+      });
+      return b;
+    }),
+  );
+  const motivos = item.querySelector(".motivos");
+  item.querySelector(".descartar").addEventListener("click", () => {
+    motivos.hidden = !motivos.hidden;
+  });
+  motivos.querySelector(".row").replaceChildren(
+    ...X.MOTIVOS.map((m) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = m;
+      b.addEventListener("click", () => updateContact(c.url, { estado: "descartado", descarte: { motivo: m, antes: c.estado || "sugerido", at: Date.now() } }));
+      return b;
+    }),
+  );
+  const descarte = item.querySelector(".descarte");
+  descarte.hidden = !descartado;
+  if (descartado) {
+    descarte.querySelector("span").textContent = `Descartado: ${(c.descarte && c.descarte.motivo) || "sin motivo"}.`;
+    descarte.querySelector(".recuperar").addEventListener("click", () => updateContact(c.url, { estado: (c.descarte && c.descarte.antes) || "sugerido", descarte: null }));
+  }
 }
 
 function renderContexto(ctx) {
@@ -313,7 +367,51 @@ const INTROS = {
   referidos: "Alguien de adentro que te recomiende. Maru buscó en este orden: tus contactos que conocen a quien decide, los que conocen a recruiting, los que trabajan en la empresa y, por último, gente del equipo a la que podés pedirle un referido.",
 };
 
-function renderTabs(contactos) {
+/** Etapa del embudo para filtrar la lista (0.8.2), o null para ver todos. */
+let filtro = null;
+
+const TOTALES = [
+  { id: "pendiente", label: "Por contactar" },
+  { id: "enviada", label: "Invitación enviada" },
+  { id: "mensaje", label: "Mensaje enviado" },
+  { id: "descartado", label: "Descartados" },
+];
+
+function renderTotales(todos) {
+  const n = X.totales(todos);
+  $("totales").replaceChildren(
+    ...TOTALES.filter((t) => t.id !== "descartado" || n.descartado).map((t) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(filtro === t.id));
+      b.append(t.label, Object.assign(document.createElement("strong"), { textContent: String(n[t.id]) }));
+      b.addEventListener("click", async () => {
+        if (t.id === "descartado") {
+          filtro = null;
+          $("descartados").open = true;
+          $("descartados").scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        filtro = filtro === t.id ? null : t.id;
+        render(await getSet());
+      });
+      return b;
+    }),
+  );
+}
+
+function renderDescartados(todos) {
+  const lista = todos.filter((c) => X.etapaOf(c) === "descartado");
+  const box = $("descartados");
+  box.hidden = !lista.length;
+  box.querySelector("summary").textContent = `Descartados (${lista.length})`;
+  box.querySelector("ol").replaceChildren(...lista.map(renderContact));
+}
+
+function renderTabs(todos) {
+  renderTotales(todos);
+  renderDescartados(todos);
+  const contactos = todos.filter((c) => X.etapaOf(c) !== "descartado" && (!filtro || X.etapaOf(c) === filtro));
   const tabs = X.PESTANAS.map((p) => {
     const n = contactos.filter((c) => X.pestanaOf(c) === p.id).length;
     const b = document.createElement("button");
@@ -341,7 +439,7 @@ function renderTabs(contactos) {
       ol.className = "list";
       ol.append(...lista.map(renderContact));
       box.append(ol);
-    } else box.append(Object.assign(document.createElement("p"), { className: "vacio", textContent: X.GRUPOS[g].vacio }));
+    } else box.append(Object.assign(document.createElement("p"), { className: "vacio", textContent: filtro ? "Nadie en esta etapa." : X.GRUPOS[g].vacio }));
     parts.push(box);
   }
   $("panel").replaceChildren(...parts);

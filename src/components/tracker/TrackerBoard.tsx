@@ -15,6 +15,7 @@ import {
   TRACKER_EVENT,
   jobFromPage,
   TRACKER_KEY,
+  activeContacts,
   contactedCount,
   listTracked,
   markApplied,
@@ -322,7 +323,7 @@ function Card({ it }: { it: TrackItem }) {
         )}
         {!contactsOpen && it.status !== "guardada" && action?.kind !== "contactar" && (
           <button type="button" onClick={() => void showContacts()} className="font-medium hover:underline">
-            Responsables{it.contacts?.length ? ` (${contactedCount(it)}/${it.contacts.length})` : ""}
+            Responsables{activeContacts(it).length ? ` (${contactedCount(it)}/${activeContacts(it).length})` : ""}
           </button>
         )}
         <button

@@ -104,3 +104,25 @@ details .ghost { margin-top: 6px; }
 .camino { margin: 0; background: #effbe8; border-radius: 10px; padding: 8px 12px; }
 .camino button { border: 0; background: none; padding: 0; color: var(--green-dark); font-weight: 700; text-decoration: underline; margin-left: 6px; }
 .rol.puede_presentarte { background: #ddeeff; color: #134a85; }
+
+/* Embudo por contacto (0.8.2). */
+.pie { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.embudo { display: flex; flex-wrap: wrap; gap: 0; }
+.embudo button { border: 1px solid var(--line); background: #fff; padding: 6px 12px 6px 18px; font-size: 13px; color: var(--muted); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); margin-right: -4px; }
+.embudo button:first-child { padding-left: 12px; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); border-radius: 8px 0 0 8px; }
+.embudo button.hecho { background: #e4f7d4; color: var(--green-dark); border-color: #e4f7d4; }
+.embudo button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; border-color: var(--green); }
+.pie .link, .descarte .link { margin: 0; font-size: 13px; color: var(--muted); }
+.motivos { background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+.motivos .row { margin-top: 6px; }
+.motivos button { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 5px 12px; font-size: 13px; }
+.motivos button:hover { border-color: var(--ink); }
+.descarte { margin: 0; color: var(--muted); }
+.contact.descartado { opacity: 0.75; }
+.totales { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; }
+.totales button { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 6px 12px; font-size: 13px; }
+.totales button strong { margin-left: 4px; }
+.totales button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.descartados { margin: 22px 0 0; }
+.descartados summary { font-weight: 700; color: var(--muted); }
+.descartados .list { margin-top: 12px; }

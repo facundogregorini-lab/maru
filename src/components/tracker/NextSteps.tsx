@@ -8,6 +8,7 @@ import {
   TRACKER_EVENT,
   TRACKER_KEY,
   contactedCount,
+  activeContacts,
   findTracked,
   hasArtifact,
   markApplied,
@@ -48,7 +49,7 @@ export default function NextSteps({ jobUrl, title, company }: { jobUrl: string; 
   const linked = /^https?:\/\//i.test(jobUrl);
   const filled = !!item && hasArtifact(item, "extension");
   const applied = !!item && item.status !== "guardada";
-  const contacts = item?.contacts ?? [];
+  const contacts = item ? activeContacts(item) : [];
   const contacted = item ? contactedCount(item) : 0;
   const done = 1 + (filled ? 1 : 0) + (applied ? 1 : 0) + (contacted > 0 ? 1 : 0);
   const statusLabel = item ? (STATUSES.find((s) => s.id === item.status)?.one ?? "") : "";

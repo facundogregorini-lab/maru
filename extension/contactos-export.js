@@ -133,6 +133,39 @@
     return { contexto, contactos, promptVersion: (decide && decide.promptVersion) || (referidos && referidos.promptVersion) || "" };
   }
 
+  /**
+   * Embudo de cada contacto (0.8.2). A quien no es contacto tuyo: invitación pendiente → enviada → mensaje enviado. A
+   * tus contactos (1.er grado) no se les manda invitación: mensaje pendiente → enviado. Aparte, «Descartado».
+   */
+  const EMBUDO = {
+    invitacion: [
+      { id: "pendiente", label: "Invitación pendiente" },
+      { id: "enviada", label: "Invitación enviada" },
+      { id: "mensaje", label: "Mensaje enviado" },
+    ],
+    contacto: [
+      { id: "pendiente", label: "Mensaje pendiente" },
+      { id: "mensaje", label: "Mensaje enviado" },
+    ],
+  };
+  const MOTIVOS = ["No es del área", "Ya no trabaja ahí", "Otra sede o equipo", "Otro motivo"];
+  const embudoOf = (c) => (c.grado === "1" ? EMBUDO.contacto : EMBUDO.invitacion);
+  /** Etapa del embudo según el estado guardado («preparada» sigue pendiente: falta que toque «Enviar»). */
+  function etapaOf(c) {
+    if (c.estado === "descartado") return "descartado";
+    if (c.estado === "mensaje") return "mensaje";
+    if ((c.estado === "invitado" || c.estado === "conectado") && c.grado !== "1") return "enviada";
+    return "pendiente";
+  }
+  /** Estado que se guarda al tocar una etapa. */
+  const ESTADO_DE_ETAPA = { pendiente: "sugerido", enviada: "invitado", mensaje: "mensaje" };
+  /** Cuántos hay en cada etapa (los de 1.er grado sin mensaje cuentan como pendientes). */
+  function totales(contactos) {
+    const out = { pendiente: 0, enviada: 0, mensaje: 0, descartado: 0 };
+    for (const c of contactos || []) out[etapaOf(c)]++;
+    return out;
+  }
+
   const rolLabel = (c) => ROLES[rolOf(c)] || "";
   const gradoLabel = (c) => GRADO[c.grado] || "";
   const confianzaLabel = (c) => CONFIANZA[c.confianza] || "";
@@ -141,6 +174,8 @@
   function fichaMarkdown(c, i) {
     const head = [rolLabel(c), confianzaLabel(c) && `confianza ${confianzaLabel(c).toLowerCase()}`, gradoLabel(c)].filter(Boolean).join(" · ");
     const lines = [`#### ${i + 1}. ${one(c.nombre)}: ${one(c.cargo)}`, head, [one(c.sede), c.url].filter(Boolean).join(" · ")];
+    const etapa = etapaOf(c);
+    if (etapa !== "pendiente") lines.push(`Seguimiento: ${embudoOf(c).find((e) => e.id === etapa).label}`);
     if ((c.conoce || []).length) lines.push(`Te puede presentar a: ${c.conoce.map((p) => one(p.nombre)).join(", ")}`);
     if ((c.presentadores || []).length) lines.push(`Te puede presentar: ${c.presentadores.map((p) => one(p.nombre)).join(", ")} (tu contacto)`);
     const senales = (c.senales || []).map(one).filter(Boolean);
@@ -157,7 +192,8 @@
 
   /** Todo en texto plano con formato markdown: contexto y las fichas de cada pestaña y grupo. */
   function toMarkdown(set) {
-    const contactos = set.contactos || [];
+    // Los descartados (0.8.2) no se copian.
+    const contactos = (set.contactos || []).filter((c) => etapaOf(c) !== "descartado");
     const ctx = set.contexto || {};
     const out = [`# Contactos para ${one(set.puesto)}${set.empresa ? ` en ${one(set.empresa)}` : ""}`];
     if (set.page && set.page.url) out.push(set.page.url);
@@ -204,5 +240,5 @@
     );
   }
 
-  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, PARTES, partesCon, unirFichas, toMarkdown, toJson };
+  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, PARTES, partesCon, unirFichas, EMBUDO, MOTIVOS, embudoOf, etapaOf, ESTADO_DE_ETAPA, totales, toMarkdown, toJson };
 })(typeof self !== "undefined" ? self : globalThis);

@@ -59,8 +59,14 @@
           </p>
         </div>
         <!-- 0.8.1: tres pestañas. Referidos internos tiene cuatro grupos, en orden de prioridad. -->
+        <!-- 0.8.2: cuántos hay en cada etapa del embudo; tocar una filtra la lista. -->
+        <div id="totales" class="totales" role="group" aria-label="Seguimiento de los contactos"></div>
         <div id="tabs" class="tabs" role="tablist" aria-label="Contactos"></div>
         <div id="panel" class="panel" role="tabpanel"></div>
+        <details id="descartados" class="descartados" hidden>
+          <summary></summary>
+          <ol class="list"></ol>
+        </details>
         <p id="stats" class="muted small" hidden></p>
         <p id="quota" class="muted small" hidden></p>
         <button id="again" class="link">Buscar de nuevo (usa una búsqueda de tu cupo)</button>
@@ -114,6 +120,16 @@
           </div>
         </details>
         <p class="state small" role="status"></p>
+        <!-- 0.8.2: el embudo de este contacto. Tocar una etapa la marca; «Descartar» pide un motivo. -->
+        <div class="pie">
+          <div class="embudo" role="group" aria-label="Seguimiento"></div>
+          <button type="button" class="link descartar">Descartar</button>
+        </div>
+        <div class="motivos" hidden>
+          <span class="small">¿Por qué lo descartás?</span>
+          <div class="row"></div>
+        </div>
+        <p class="descarte small" hidden><span></span> <button type="button" class="link recuperar">Recuperar</button></p>
       </li>
     </template>
 

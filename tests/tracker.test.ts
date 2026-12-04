@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TRACKER_EVENT, findTracked, listTracked, normalizeUrl, removeTracked, setNotes, setStatus, upsertTracked } from "@/lib/tracker";
+import { TRACKER_EVENT, contactedCount, findTracked, mergeContacts, listTracked, normalizeUrl, removeTracked, setNotes, setStatus, upsertTracked } from "@/lib/tracker";
 
 let events = 0;
 
@@ -169,5 +169,20 @@ describe("pasos y próxima acción", () => {
     const again = upsertTracked({ ...job, artifact: "carta" })!;
     expect(again.contacts).toHaveLength(1);
     expect(again.appliedAt).toBe(now.appliedAt);
+  });
+});
+
+describe("embudo de contactos (0.8.2)", () => {
+  const c = (status: "pendiente" | "enviada" | "mensaje" | "respondio" | "descartado", url = "https://www.linkedin.com/in/ana/") => ({ url, name: "Ana", role: "", kind: "", status, at: 1 });
+  it("«Mensaje enviado» va después de la invitación y no retrocede", () => {
+    expect(mergeContacts([c("mensaje")], [c("enviada")])[0].status).toBe("mensaje");
+    expect(mergeContacts([c("enviada")], [c("mensaje")])[0].status).toBe("mensaje");
+    expect(mergeContacts([c("respondio")], [c("mensaje")])[0].status).toBe("respondio");
+  });
+  it("descartar y recuperar desde la extensión siempre pasan, y los descartados no cuentan", () => {
+    expect(mergeContacts([c("enviada")], [c("descartado")])[0].status).toBe("descartado");
+    expect(mergeContacts([c("descartado")], [c("pendiente")])[0].status).toBe("pendiente");
+    const item = { contacts: [c("descartado"), c("enviada", "https://www.linkedin.com/in/beto/")] } as unknown as Parameters<typeof contactedCount>[0];
+    expect(contactedCount(item)).toBe(1);
   });
 });

@@ -16,6 +16,13 @@ Propuesta aprobada por el dueño (canvas «Maru en los portales», filas de la 0
 - «Ir ↓» en lo que hay que revisar: si el portal volvió a dibujar el formulario, busca el campo por la pregunta; si no lo encuentra, lo dice.
 - «Tus datos para formularios» con «Editar» también en el resultado del autocompletado.
 
+**Embudo por contacto (parte 2).**
+- Cada ficha tiene abajo su embudo: «Invitación pendiente → Invitación enviada → Mensaje enviado». A tus contactos (1.er grado), «Mensaje pendiente → Mensaje enviado». Se toca una etapa para marcarla (y para volver atrás).
+- Con la invitación enviada, el botón pasa a «Copiar mensaje y abrir su perfil» y el mensaje queda a la vista.
+- «Descartar» pide un motivo (No es del área, Ya no trabaja ahí, Otra sede o equipo, Otro motivo). Los descartados salen de las pestañas y quedan abajo, en «Descartados», con «Recuperar».
+- Arriba, cuántos hay en cada etapa; tocar una filtra la lista.
+- En el seguimiento de Maru, los contactos suman «Mensaje enviado» y «Descartado» (los descartados no cuentan como responsables).
+
 **Tus datos.** Los botones Sí/No de autorización de trabajo a veces no respondían (la página guardaba una copia y los botones seguían editando la vieja). Arreglado.
 
 Permisos: no cambian.

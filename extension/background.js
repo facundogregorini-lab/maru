@@ -484,7 +484,8 @@ function trackFilled(page, post) {
 }
 
 /** Invitado o conectado en LinkedIn = invitación enviada en el seguimiento. «Respondió» lo marca la persona en Maru. */
-const CONTACT_STATUS = { invitado: "enviada", conectado: "enviada" };
+/** Embudo de la página de contactos (0.8.2) → estado en el seguimiento. */
+const CONTACT_STATUS = { invitado: "enviada", conectado: "enviada", mensaje: "mensaje", descartado: "descartado" };
 
 /** Lo que va al seguimiento de un set de contactos: nombre, cargo, rol, link, invitación y estado. Nada más. */
 function contactsPayload(set) {
@@ -638,7 +639,8 @@ async function markInvited(url) {
   const changed = new Set();
   for (const set of sets) {
     for (const c of set.contactos || []) {
-      if (c.url === target && c.estado !== "invitado") {
+      // Sólo avanza: si ya le mandó el mensaje, no vuelve a «Invitación enviada».
+      if (c.url === target && (!c.estado || c.estado === "sugerido" || c.estado === "preparada")) {
         c.estado = "invitado";
         changed.add(set.key);
       }
@@ -722,7 +724,7 @@ async function panelState(tab, page) {
   const applied = (await appliedJobs())[self.maruJobKey(ctx.url)];
   const set = (await contactSets()).find((s) => s.key === key && s.estado === "listo");
   const contacts = set ? set.contactos || [] : [];
-  const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado").length;
+  const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado" || c.estado === "mensaje").length;
   const post = ctx.post;
   const { quota } = await chrome.storage.local.get("quota");
   const datos = ctx.datos || (ctx.extras ? self.MARU_DATOS.fromExtras(ctx.extras) : null);
@@ -736,7 +738,7 @@ async function panelState(tab, page) {
     steps: [
       { label: "CV a medida", done: !!(post && post.cvHtml) },
       { label: applied ? `Postulación enviada el ${fmtDay(applied)}` : "Postulación sin enviar", done: !!applied },
-      { label: invited ? `Responsables contactados: ${invited} de ${contacts.length}` : "Responsables sin contactar", done: invited > 0 },
+      { label: invited ? `Responsables contactados: ${invited} de ${contacts.filter((c) => c.estado !== "descartado").length}` : "Responsables sin contactar", done: invited > 0 },
     ],
   };
 }
