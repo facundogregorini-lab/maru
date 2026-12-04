@@ -96,6 +96,43 @@
     }
     return out;
   }
+  /** Las dos partes de las fichas (0.8.2), con las mismas búsquedas que `PARTES` en src/lib/contactos2.ts. */
+  const PARTES = {
+    decide: ["liderazgo", "recruiting", "recruiting_liderazgo"],
+    referidos: ["primer_grado", "equipo", "contacto_lider", "contacto_recruiting"],
+  };
+  /** Qué partes tienen tarjetas para armar fichas. */
+  const partesCon = (tarjetas) => Object.keys(PARTES).filter((p) => (tarjetas || []).some((t) => PARTES[p].includes(t.busqueda)));
+
+  /**
+   * Junta las fichas de las dos partes (0.8.2): primero quién decide y recruiting, después referidos internos; cada
+   * persona una vez. Los «te puede presentar» se recalculan con la lista completa (cada parte sólo veía la suya). Del
+   * contexto, los caminos para que te presenten salen de la parte de referidos; el resto, de la otra.
+   */
+  function unirFichas(decide, referidos) {
+    const seen = new Set();
+    const contactos = [];
+    for (const c of [...((decide && decide.contactos) || []), ...((referidos && referidos.contactos) || [])]) {
+      if (!c || !c.url || seen.has(c.url)) continue;
+      seen.add(c.url);
+      const { presentadores, ...resto } = c;
+      contactos.push(resto);
+    }
+    for (const c of contactos) {
+      const presentadores = contactos.filter((x) => (x.conoce || []).some((p) => p.url === c.url)).map((x) => ({ nombre: x.nombre, url: x.url }));
+      if (presentadores.length) c.presentadores = presentadores;
+    }
+    const a = (decide && decide.contexto) || {};
+    const b = (referidos && referidos.contexto) || {};
+    const contexto = {
+      antiguedad: a.antiguedad || b.antiguedad || "",
+      posts: a.posts || b.posts || "",
+      caminos: b.caminos || a.caminos || "",
+      orden_notas: a.orden_notas || b.orden_notas || "",
+    };
+    return { contexto, contactos, promptVersion: (decide && decide.promptVersion) || (referidos && referidos.promptVersion) || "" };
+  }
+
   const rolLabel = (c) => ROLES[rolOf(c)] || "";
   const gradoLabel = (c) => GRADO[c.grado] || "";
   const confianzaLabel = (c) => CONFIANZA[c.confianza] || "";
@@ -167,5 +204,5 @@
     );
   }
 
-  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, toMarkdown, toJson };
+  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, PARTES, partesCon, unirFichas, toMarkdown, toJson };
 })(typeof self !== "undefined" ? self : globalThis);

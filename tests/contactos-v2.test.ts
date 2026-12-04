@@ -7,6 +7,7 @@ import {
   FICHAS_EDITORIAL_PATHS,
   MAX_PROFILES,
   buildSearchesV2,
+  FichasRequestSchema,
   fichasBlocks,
   finalizeFichas,
   gradoOf,
@@ -371,6 +372,21 @@ describe("referidos internos", () => {
   it("a las extensiones anteriores a la 0.8.1 no les llega el rol «par»", () => {
     const old = finalizeFichas(fichas, { ...body, tarjetas: cardsB.concat(tarjetas.slice(cardsB.length, cardsB.length + 3)) }, { referidos: false });
     expect(old.contactos.some((x) => x.rol === "par")).toBe(false);
+  });
+  it("por partes (0.8.2): cada pedido arma sólo sus fichas y ve las otras como contexto", () => {
+    const decide = finalizeFichas(fichas, { ...body, parte: "decide" });
+    const refs = finalizeFichas(fichas, { ...body, parte: "referidos" });
+    expect(new Set(decide.contactos.map((x) => x.grupo))).toEqual(new Set(["decide", "recruiting"]));
+    expect(refs.contactos.map((x) => x.grupo)).toContain("conoce_lider");
+    // Un Director que salió de la búsqueda del equipo pasa a «Quién decide» aunque lo arme la parte de referidos.
+    expect(refs.contactos.find((x) => x.url.includes("julia-w"))?.grupo).toBe("decide");
+    const urls = (o: typeof out) => o.contactos.map((x) => x.url).sort();
+    expect([...urls(decide), ...urls(refs)].sort()).toEqual(urls(out));
+    const text = (fichasBlocks({ ...body, parte: "referidos", textoVacante: "x", profile: undefined, posts: [] }) as { text?: string }[]).map((b) => b.text || "").join("\n");
+    expect(text).toContain("sólo las fichas de referidos internos");
+    expect(text).toMatch(/busqueda="liderazgo"[^>]*solo_contexto="si"/);
+    expect(text).not.toMatch(/busqueda="contacto_lider"[^>]*solo_contexto="si"/);
+    expect(FichasRequestSchema.safeParse({ ...body, parte: "otra" }).success).toBe(false);
   });
   it("la preselección no abre los perfiles de tus contactos en común", () => {
     const pre = preseleccionar(openai, tarjetas);

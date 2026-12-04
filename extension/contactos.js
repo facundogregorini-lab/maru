@@ -6,18 +6,15 @@
 // 4. Maru arma el contexto y una ficha por persona con nota y mensaje (/api/contactos/v2/fichas), repartidas en tres
 //    pestañas: quién decide, recruiting y referidos internos.
 // 5. «Preparar invitación»: abre el perfil, toca «Conectar» y deja la nota. La persona aprieta «Enviar».
+// Desde la 0.8.2 los pasos 1 a 4 corren en background.js (contactos-busqueda.js) y esta página muestra el avance, que
+// queda guardado paso a paso: si algo se corta, «Retomar» sigue desde ahí sin usar el cupo.
 
-const DEFAULT_SERVER = "https://www.marucoach.com";
-const LINKEDIN = "https://www.linkedin.com/*";
 const NOTE_MAX = 200;
-/**
- * Una búsqueda que quedó «buscando» más que esto se cortó (se cerró la página o se reinició Chrome). Desde la 0.6.0
- * una búsqueda abre hasta ~19 páginas con pausas: tarda unos 3 minutos.
- */
-const STALE_MS = 10 * 60 * 1000;
 const MSG_MIN = 400;
 const MSG_MAX = 700;
 const X = self.MARU_CONTACTOS;
+const B = self.MARU_BUSQUEDA;
+const { UserError, loaded, onLoginWall, LINKEDIN, api } = B;
 const ESTADOS = {
   preparada: "Invitación preparada en LinkedIn: falta que toques «Enviar».",
   invitado: "Invitación enviada ✓. Cuando acepte, mandale el mensaje.",
@@ -37,32 +34,11 @@ const AVISOS = {
 
 const $ = (id) => document.getElementById(id);
 const key = new URLSearchParams(location.search).get("key") || "";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-class UserError extends Error {
-  constructor(message, actions) {
-    super(message);
-    this.actions = actions || [];
-  }
-}
 
 /* ---------- Datos guardados ---------- */
 
-async function sets() {
-  const { contactSets } = await chrome.storage.local.get("contactSets");
-  return Array.isArray(contactSets) ? contactSets : [];
-}
-const getSet = async () => (await sets()).find((s) => s.key === key) || null;
-
-/** Cambia el set de esta vacante (patch es un objeto o una función que recibe el set y devuelve el nuevo). */
-async function update(patch) {
-  const all = await sets();
-  const i = all.findIndex((s) => s.key === key);
-  if (i < 0) return null;
-  all[i] = typeof patch === "function" ? patch(all[i]) : { ...all[i], ...patch };
-  await chrome.storage.local.set({ contactSets: all });
-  return all[i];
-}
+const getSet = () => B.getSet(key);
+const update = (patch) => B.updateSet(key, patch);
 /** Los responsables quedan en el seguimiento de la cuenta (lo manda background.js; sin sesión no pasa nada). */
 const syncTracker = () => chrome.runtime.sendMessage({ type: "sync-contacts", key }).catch(() => {});
 async function updateContact(url, patch) {
@@ -71,283 +47,19 @@ async function updateContact(url, patch) {
   return set;
 }
 
-/* ---------- Maru ---------- */
+/* ---------- Buscar (0.8.2: corre en background.js, la página sólo muestra el avance) ---------- */
 
-async function server() {
-  const { server: saved } = await chrome.storage.local.get("server");
-  return (saved || DEFAULT_SERVER).replace(/\/+$/, "");
-}
-
-async function installId() {
-  const { installId: saved } = await chrome.storage.local.get("installId");
-  if (saved) return saved;
-  const id = crypto.randomUUID();
-  await chrome.storage.local.set({ installId: id });
-  return id;
-}
-
-async function api(path, body) {
-  const base = await server();
-  let res;
-  try {
-    res = await fetch(`${base}${path}`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "content-type": "application/json",
-        "X-Maru-Install": await installId(),
-        "X-Maru-Version": chrome.runtime.getManifest().version,
-        ...(chrome.runtime.getManifest().update_url ? { "X-Maru-Source": "store" } : {}),
-      },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new UserError(`No pudimos conectar con Maru (${base}). Revisá tu conexión y probá de nuevo.`);
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const upgrade = data.code === "PLAN_LIMIT" && data.upgradeUrl ? [{ label: "Ver planes", href: new URL(data.upgradeUrl, base).href }] : [];
-    throw new UserError(data.error || "Algo falló del lado de Maru. Probá de nuevo.", upgrade);
-  }
-  return data;
-}
-
-/* ---------- Pestañas de LinkedIn ---------- */
-
-/** Espera a que la pestaña termine de cargar (o 20 segundos). */
-async function loaded(tabId, ms = 20000) {
-  await sleep(600);
-  for (let t = 0; t < ms; t += 400) {
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (!tab) throw new UserError("Se cerró la pestaña de LinkedIn. Probá de nuevo.");
-    if (tab.status === "complete" && !tab.pendingUrl) return tab;
-    await sleep(400);
-  }
-  return chrome.tabs.get(tabId);
-}
-
-const onLoginWall = (url) => /linkedin\.com\/(login|authwall|checkpoint|uas\/login|signup)/.test(url || "");
-
-/** Corre una función de linkedin.js en la pestaña, cuando terminó de cargar. */
-async function inLinkedIn(tabId, name, args = []) {
-  const tab = await loaded(tabId);
-  if (onLoginWall(tab.url)) return { login: true };
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["linkedin.js"] });
-  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (n, a) => window.__maruLinkedIn[n](...a), args: [name, args] });
-  return (r && r.result) || { timeout: true };
-}
-
-const LOGIN_ERROR = "Ingresá a LinkedIn en este Chrome y tocá «Probar de nuevo».";
-const COMPANY_ID_TOKEN = "EMPRESA_ID";
-/** El id de una empresa en LinkedIn no cambia: se guarda un mes para no abrir su página en cada vacante. */
-const COMPANY_ID_TTL = 30 * 24 * 60 * 60 * 1000;
-const companyCacheKey = (empresa) => String(empresa || "").trim().toLowerCase();
-
-async function cachedCompanyId(empresa) {
-  const { companyIds } = await chrome.storage.local.get("companyIds");
-  const hit = companyIds && companyIds[companyCacheKey(empresa)];
-  return hit && /^\d+$/.test(hit.id) && Date.now() - (hit.at || 0) < COMPANY_ID_TTL ? hit.id : null;
-}
-
-async function saveCompanyId(empresa, id) {
-  const { companyIds } = await chrome.storage.local.get("companyIds");
-  const all = { ...(companyIds || {}), [companyCacheKey(empresa)]: { id, at: Date.now() } };
-  // Como mucho 50 empresas, las más recientes.
-  const recent = Object.entries(all).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 50);
-  await chrome.storage.local.set({ companyIds: Object.fromEntries(recent) });
-}
-
-/** Pausa entre navegaciones, como la de una persona: sin ráfagas. */
-const humanPause = () => sleep(2500 + Math.random() * 3000);
-
-/**
- * Lo que Maru hace en el LinkedIn de la persona (0.6.0), en una sola pestaña en segundo plano y con pausas:
- * 1. Busca la empresa y saca su id (se guarda un mes), para filtrar todo por «Empresa actual».
- * 2. Búsquedas de personas: 1.er grado en la empresa, liderazgo, equipo, recruiting y, en puestos senior, recruiting
- *    de liderazgo. Sin el id, por palabras.
- * 3. Dos búsquedas de posts del último mes (la vacante, el equipo que contrata).
- * 4. Maru preselecciona sin IA (/api/contactos/v2/preseleccion) y abre como mucho 10 perfiles para leerlos completos.
- * 5. Contactos en común (0.8.1): de los 2 primeros líderes y los 2 primeros recruiters abiertos, la búsqueda de tus
- *    contactos que los conocen (como mucho 4 páginas más).
- * Si LinkedIn frena las búsquedas, deja de navegar y sigue con lo que ya leyó.
- */
-async function searchLinkedIn(vacante, busquedas, postSearches, onStep) {
-  const me = await chrome.tabs.getCurrent();
-  const empresa = vacante.empresa;
-  const stats = { navegaciones: 0, busquedasPersonas: 0, busquedasPosts: 0, perfiles: 0, busquedasComunes: 0, frenado: false };
-  let tarjetas = [];
-  const seen = new Set();
-  let tab = null;
-  const open = async (url) => {
-    if (stats.navegaciones) await humanPause();
-    stats.navegaciones++;
-    tab = tab ? await chrome.tabs.update(tab.id, { url }) : await chrome.tabs.create({ url, active: false, ...(me ? { windowId: me.windowId, index: me.index + 1 } : {}) });
-    return tab.id;
-  };
-  /** Abre la url y lee con linkedin.js. */
-  const read = async (url, name, args) => {
-    const tabId = await open(url);
-    let result = await inLinkedIn(tabId, name, args);
-    if (result.login) throw new UserError(LOGIN_ERROR);
-    if (result.timeout) {
-      // En segundo plano LinkedIn a veces no termina de dibujar: se muestra la pestaña un momento.
-      await chrome.tabs.update(tabId, { active: true });
-      result = await inLinkedIn(tabId, name, args);
-      if (me) await chrome.tabs.update(me.id, { active: true });
-      if (result.login) throw new UserError(LOGIN_ERROR);
-    }
-    if (result.limit) stats.frenado = true;
-    return result;
-  };
-  let companyId = null;
-  let perfiles = [];
-  const posts = [];
-  let abrir = [];
-  /** url del perfil → link de sus contactos en común (lo lee readProfile). */
-  const comunes = {};
-  try {
-    companyId = await cachedCompanyId(empresa);
-    if (!companyId) {
-      onStep(`Buscando a ${empresa} en LinkedIn…`);
-      const found = await read(`https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(empresa)}`, "readCompanySearch", [empresa]);
-      if (found.url && !stats.frenado) {
-        const page = await read(found.url, "readCompanyId");
-        if (page.id && /^\d+$/.test(page.id)) {
-          companyId = page.id;
-          await saveCompanyId(empresa, companyId);
-        }
-      }
-    }
-    const PASOS = {
-      primer_grado: `Buscando tus contactos directos en ${empresa}…`,
-      liderazgo: `Buscando a quienes lideran el área en ${empresa}…`,
-      equipo: "Buscando al equipo de la vacante…",
-      recruiting: "Buscando a quienes reclutan para el área…",
-      recruiting_liderazgo: "Buscando recruiting de liderazgo…",
-    };
-    for (const b of busquedas) {
-      if (stats.frenado) break;
-      onStep(PASOS[b.tipo] || "Buscando en LinkedIn…");
-      const url = companyId && b.urlEmpresa ? b.urlEmpresa.replace(COMPANY_ID_TOKEN, companyId) : b.url;
-      stats.busquedasPersonas++;
-      const cards = (await read(url, "readSearch")).cards || [];
-      for (const c of cards) {
-        if (seen.has(c.url)) continue;
-        seen.add(c.url);
-        tarjetas.push({ url: c.url, texto: c.texto, busqueda: b.tipo, ...(companyId ? { empresaActual: true } : {}) });
-      }
-    }
-    for (const p of postSearches || []) {
-      if (stats.frenado) break;
-      onStep("Buscando posts recientes sobre la vacante y el equipo…");
-      stats.busquedasPosts++;
-      for (const post of (await read(p.url, "readPosts")).posts || []) {
-        if (posts.length < 20 && !posts.some((x) => x.texto === post.texto)) posts.push(post);
-      }
-    }
-    if (tarjetas.length) {
-      onStep("Eligiendo qué perfiles mirar…");
-      const pre = await api("/api/contactos/v2/preseleccion", { vacante, tarjetas: tarjetas.slice(0, 50) });
-      abrir = pre.abrir || [];
-      tarjetas.splice(0, tarjetas.length, ...(pre.validas || []).map(({ url, texto, busqueda, empresaActual, soloRrhh }) => ({ url, texto, busqueda, ...(empresaActual ? { empresaActual } : {}), ...(soloRrhh ? { soloRrhh } : {}) })));
-    }
-    for (const [i, url] of abrir.entries()) {
-      if (stats.frenado) break;
-      onStep(`Leyendo perfiles (${i + 1} de ${abrir.length})…`);
-      const r = await read(url, "readProfile");
-      stats.perfiles++;
-      if (r.texto) perfiles.push({ url, texto: r.texto });
-      if (r.comunesUrl) comunes[url] = r.comunesUrl;
-    }
-    for (const m of X.comunesASBuscar(tarjetas, comunes)) {
-      if (stats.frenado) break;
-      onStep(m.tipo === "contacto_lider" ? "Buscando contactos tuyos que conozcan a quien decide…" : "Buscando contactos tuyos que conozcan a recruiting…");
-      stats.busquedasComunes++;
-      const cards = (await read(m.url, "readSearch")).cards || [];
-      tarjetas = X.sumarComunes(tarjetas, cards, m.tipo, m.de);
-    }
-  } finally {
-    if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
-  }
-  perfiles = perfiles.slice(0, 12);
-  return { tarjetas: tarjetas.slice(0, 82), perfiles, posts, companyId, stats };
-}
-
-/** Link para que la persona siga buscando sola: quienes trabajan hoy en la empresa o, sin el id, la primera búsqueda. */
-function searchLink(companyId, busquedas) {
-  if (companyId) return `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(JSON.stringify([companyId]))}&origin=FACETED_SEARCH`;
-  return (busquedas[0] && busquedas[0].url) || "https://www.linkedin.com/search/results/people/";
-}
-
-/* ---------- Buscar ---------- */
-
-let searching = false;
-
-async function search() {
-  if (searching) return;
-  searching = true;
-  let set = await update({ estado: "buscando", paso: "Leyendo la vacante…", error: "", actions: [], started: Date.now() });
-  render(set);
-  try {
-    if (!set) throw new UserError("No encontramos la vacante. Volvé al aviso, abrí Maru y tocá «Contactos de esta vacante».");
-    if (!(await chrome.permissions.contains({ origins: [LINKEDIN] }))) {
-      throw new UserError("Maru necesita permiso para LinkedIn. Volvé al aviso, abrí Maru, tocá «Contactos de esta vacante» y aceptá el permiso.");
-    }
-    const plan = await api("/api/contactos/v2/plan", { page: set.page, ...(set.postulacion ? { postulacion: set.postulacion } : {}) });
-    const vacante = plan.vacante;
-    set = await update({
-      version: 2,
-      vacante,
-      empresa: vacante.empresa,
-      puesto: vacante.puesto,
-      quota: typeof plan.remaining === "number" ? { remaining: plan.remaining, limit: plan.limit } : null,
-      paso: `Buscando en tu LinkedIn a quienes deciden en ${vacante.empresa}…`,
-    });
-    render(set);
-    const busquedas = plan.busquedas || [];
-    const { tarjetas, perfiles, posts, companyId, stats } = await searchLinkedIn(vacante, busquedas, plan.posts || [], async (paso) => render(await update({ paso })));
-    const verEnLinkedIn = [{ label: "Ver la búsqueda en LinkedIn", href: searchLink(companyId, busquedas) }];
-    if (!tarjetas.length) {
-      throw new UserError(
-        stats.frenado
-          ? "LinkedIn frenó las búsquedas por hoy (límite de búsquedas de las cuentas gratis o actividad inusual). Probá de nuevo mañana."
-          : `No encontramos en LinkedIn a nadie que trabaje hoy en ${vacante.empresa} con los cargos de quienes suelen decidir sobre esta vacante. Podés buscar a mano desde LinkedIn.`,
-        verEnLinkedIn,
-      );
-    }
-    render(await update({ paso: "Armando las fichas y las notas…" }));
-    const { profile } = await chrome.storage.local.get("profile");
-    const { siteProfile } = profile ? {} : await chrome.storage.local.get("siteProfile");
-    const out = await api("/api/contactos/v2/fichas", {
-      vacante,
-      textoVacante: String(set.page.text || "").slice(0, 12000),
-      ...(profile || siteProfile ? { profile: profile || siteProfile } : {}),
-      tarjetas,
-      perfiles,
-      posts,
-    });
-    if (!out.contactos || !out.contactos.length) {
-      const vistos = tarjetas.length === 1 ? "1 perfil" : `${tarjetas.length} perfiles`;
-      throw new UserError(`Miramos ${vistos} de ${vacante.empresa} en LinkedIn, pero ninguno parece decidir ni reclutar para esta vacante. Podés revisarlos vos en LinkedIn.`, verEnLinkedIn);
-    }
-    await update({
-      estado: "listo",
-      paso: "",
-      contexto: out.contexto || null,
-      contactos: out.contactos.map((c) => ({ ...c, estado: "sugerido" })),
-      stats,
-      promptVersion: out.promptVersion || "",
-      at: Date.now(),
-    });
-    syncTracker();
-  } catch (err) {
-    if (!(err instanceof UserError)) console.error(err);
-    await update({ estado: "error", paso: "", error: err instanceof UserError ? err.message : "Algo salió mal. Probá de nuevo.", actions: (err && err.actions) || [] });
-  } finally {
-    searching = false;
-  }
+/** «nuevo» usa una búsqueda del cupo; «retomar» y «fichas» siguen desde lo guardado. */
+async function search(modo = "nuevo") {
+  if (modo === "nuevo") await update({ estado: "buscando", fase: "vacante", paso: "Empezando…", pct: 1, error: "", started: Date.now(), latido: Date.now() });
+  else if (modo === "fichas") await update((s) => (s.estado === "listo" ? { ...s, fichasEstado: "armando" } : { ...s, estado: "buscando", fase: "fichas", latido: Date.now() }));
+  else await update({ estado: "buscando", error: "", latido: Date.now() });
   render(await getSet());
+  await chrome.runtime.sendMessage({ type: "contacts-search", key, modo }).catch(() => {});
 }
+
+/** Una búsqueda «buscando» sin latido hace un rato se cortó (se reinició Chrome o se apagó la extensión). */
+const cortada = (set) => set.estado === "buscando" && Date.now() - (set.latido || set.started || 0) > B.CORTADA_MS;
 
 /* ---------- Preparar la invitación ---------- */
 
@@ -383,8 +95,10 @@ async function prepare(url, button) {
 
 /* ---------- Pantalla ---------- */
 
-function showError(message, actions = []) {
+function showError(message, actions = [], detalle = "") {
   $("error-text").textContent = message;
+  $("error-detail").textContent = detalle ? `Detalle: ${detalle}` : "";
+  $("error-detail").hidden = !detalle;
   const box = $("error-actions");
   box.replaceChildren();
   for (const a of actions) {
@@ -633,6 +347,67 @@ function renderTabs(contactos) {
   $("panel").replaceChildren(...parts);
 }
 
+const RETRY = {
+  retomar: "Retomar desde donde quedó",
+  fichas: "Reintentar el armado de las fichas",
+  nuevo: "Probar de nuevo",
+};
+
+/** Botones del error según dónde se cortó. Retomar y reintentar no usan el cupo. */
+function retryButtons(reintento) {
+  const box = $("error-actions");
+  if (reintento && RETRY[reintento]) {
+    const b = document.createElement("button");
+    b.className = "primary";
+    b.textContent = RETRY[reintento];
+    b.addEventListener("click", () => search(reintento));
+    box.append(b);
+  }
+  if (reintento !== "nuevo") {
+    const again = document.createElement("button");
+    again.className = "ghost";
+    again.textContent = "Empezar de cero (usa una búsqueda)";
+    again.addEventListener("click", () => search("nuevo"));
+    box.append(again);
+  }
+}
+
+const fmtTiempo = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** Lista de fases con la actual marcada, barra y tiempo. */
+function renderProgress(set) {
+  const actual = B.FASES.findIndex((f) => f.id === set.fase);
+  $("fases").replaceChildren(
+    ...B.FASES.map((f, i) => {
+      const li = document.createElement("li");
+      li.className = i < actual ? "hecho" : i === actual ? "ahora" : "";
+      li.textContent = f.label;
+      return li;
+    }),
+  );
+  $("bar").style.width = `${Math.max(2, Math.min(100, set.pct || 0))}%`;
+  $("step").textContent = set.paso || "Empezando…";
+  $("elapsed").textContent = set.started ? `Lleva ${fmtTiempo(Date.now() - set.started)}. Suele tardar entre 3 y 5 minutos.` : "";
+  $("progress").hidden = false;
+}
+
+/** Con resultados: si una de las dos partes de las fichas no se pudo armar. */
+function renderFichasFaltan(set) {
+  const box = $("faltan");
+  const faltan = set.fichasFaltan || [];
+  box.hidden = !faltan.length;
+  if (!faltan.length) return;
+  const nombres = faltan.map((p) => (p === "decide" ? "quién decide y recruiting" : "referidos internos")).join(" y ");
+  const armando = set.fichasEstado === "armando";
+  $("faltan-text").textContent = armando ? `Armando las fichas de ${nombres}…` : `No pudimos armar las fichas de ${nombres}.${set.detalle ? ` Detalle: ${set.detalle}` : ""}`;
+  const b = $("faltan-retry");
+  b.hidden = armando;
+  b.onclick = () => search("fichas");
+}
+
 function render(set) {
   $("empty").hidden = !!set;
   $("progress").hidden = true;
@@ -644,20 +419,21 @@ function render(set) {
   $("title").textContent = empresa ? `Contactos en ${empresa}` : "Contactos de la vacante";
   $("subtitle").textContent = puesto || "";
   document.title = `${empresa || "Contactos"} · Maru`;
+  if (set.estado === "buscando" && cortada(set)) {
+    showError("La búsqueda se frenó antes de terminar (se cerró Chrome o se reinició la extensión). Lo que ya se leyó quedó guardado.", []);
+    retryButtons(set.progreso && set.progreso.plan ? (set.progreso.listoLinkedIn ? "fichas" : "retomar") : "nuevo");
+    return;
+  }
   if (set.estado === "buscando" || set.estado === "nuevo") {
-    $("step").textContent = set.paso || "Empezando…";
-    $("progress").hidden = false;
+    renderProgress(set);
     return;
   }
   if (set.estado === "error") {
-    showError(set.error || "Algo salió mal.", set.actions || []);
-    const retry = document.createElement("button");
-    retry.className = "ghost";
-    retry.textContent = "Probar de nuevo";
-    retry.addEventListener("click", search);
-    $("error-actions").append(retry);
+    showError(set.error || "Algo salió mal.", set.actions || [], set.detalle);
+    retryButtons(set.reintento);
     return;
   }
+  renderFichasFaltan(set);
   renderContexto(set.contexto);
   renderTabs(set.contactos || []);
   $("stats").textContent = statsLine(set.stats);
@@ -684,21 +460,26 @@ $("export-json").addEventListener("click", async () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 
-$("again").addEventListener("click", search);
+$("again").addEventListener("click", () => search("nuevo"));
 
-// Cambios desde otra parte (por ejemplo, la persona envió una invitación en LinkedIn). No se redibuja mientras escribe.
+// El avance de la búsqueda y los cambios desde otra parte (por ejemplo, la persona envió una invitación en LinkedIn).
+// Con resultados, no se redibuja mientras escribe.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.contactSets || searching) return;
-  if (document.activeElement && document.activeElement.tagName === "TEXTAREA") return;
-  getSet().then(render);
+  if (area !== "local" || !changes.contactSets) return;
+  getSet().then((set) => {
+    if (set && set.estado === "listo" && document.activeElement && document.activeElement.tagName === "TEXTAREA") return;
+    render(set);
+  });
 });
+
+// Si la búsqueda se frena, el aviso aparece aunque no cambie nada guardado.
+setInterval(async () => {
+  const set = await getSet();
+  if (set && set.estado === "buscando") render(set);
+}, 15000);
 
 (async () => {
   const set = await getSet();
-  if (set && set.estado === "nuevo") return search();
-  if (set && set.estado === "buscando" && Date.now() - (set.started || 0) > STALE_MS) {
-    await update({ estado: "error", error: "La búsqueda se cortó antes de terminar." });
-    return render(await getSet());
-  }
+  if (set && set.estado === "nuevo") return search("nuevo");
   render(set);
 })();

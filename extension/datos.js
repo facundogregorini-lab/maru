@@ -27,8 +27,10 @@ function save() {
   clearTimeout(saveTimer);
   $("saved").textContent = "";
   saveTimer = setTimeout(async () => {
-    datos = D.normalizeDatos(datos);
-    await chrome.storage.local.set({ datos, extras: D.toExtras(datos) });
+    // Se guarda una copia limpia: `datos` sigue siendo el mismo objeto que usan los botones de la página. Antes se
+    // reemplazaba y las tarjetas de país quedaban apuntando al viejo: un clic andaba y el siguiente no (0.8.2).
+    const limpio = D.normalizeDatos(datos);
+    await chrome.storage.local.set({ datos: limpio, extras: D.toExtras(limpio) });
     $("saved").textContent = "✓ Guardado";
     renderStatus();
   }, 350);
@@ -112,9 +114,9 @@ function renderCountries() {
   });
   $("countries").replaceChildren(...chips);
 
-  const cards = Object.values(datos.paises).map((p) => {
+  const cards = Object.entries(datos.paises).map(([code, p]) => {
     const update = (k, v) => {
-      p[k] = v;
+      if (datos.paises[code]) datos.paises[code][k] = v;
       renderCountries();
       save();
     };

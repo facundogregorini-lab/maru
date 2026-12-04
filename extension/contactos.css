@@ -36,7 +36,20 @@ textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--ink); font: inherit; resize: vertical;
 }
 textarea:focus { outline: 2px solid var(--ink); outline-offset: 0; }
-.progress { display: flex; gap: 10px; align-items: center; background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.progress { background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.progress p { margin: 6px 0 0; }
+.progress .row { align-items: center; gap: 10px; }
+.fases { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.fases li { color: var(--muted); padding-left: 24px; position: relative; }
+.fases li::before { content: ""; position: absolute; left: 0; top: 3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #c5cad1; }
+.fases li.hecho { color: var(--ink); }
+.fases li.hecho::before { content: "✓"; border-color: var(--green); background: var(--green); color: #fff; font-size: 10px; line-height: 12px; text-align: center; }
+.fases li.ahora { color: var(--ink); font-weight: 700; }
+.fases li.ahora::before { border-color: var(--green); }
+.barra { height: 6px; background: #e1e4e8; border-radius: 999px; overflow: hidden; }
+.barra span { display: block; height: 100%; width: 2%; background: var(--green); transition: width 0.4s; }
+.aviso { background: #fff7e0; border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
+.aviso p { margin: 0 0 8px; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #c5cad1; border-top-color: var(--green); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { background: #fdecea; color: #8f3519; border-radius: 12px; padding: 14px 16px; margin: 16px 0; }

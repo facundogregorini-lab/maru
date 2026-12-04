@@ -27,7 +27,8 @@ async function handlePost(req: Request) {
       content: fichasBlocks(body),
       schema: FichasSchema,
       effort: "medium",
-      maxTokens: 22000,
+      // Por partes (0.8.2) cada pedido escribe la mitad de las fichas.
+      maxTokens: body.parte ? 12000 : 22000,
       // Sólo la prosa: nombres, cargos, urls, señales y contactos en común se copian de LinkedIn.
       editorialPaths: FICHAS_EDITORIAL_PATHS,
     });
