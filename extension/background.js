@@ -681,15 +681,74 @@ chrome.permissions.onRemoved.addListener(syncLauncherQuietly);
 function fromLauncher(sender) {
   if (sender.id !== chrome.runtime.id || !sender.tab || !sender.tab.id || sender.frameId !== 0) return false;
   try {
-    return !!self.MARU_ATS.atsDomain(new URL(sender.tab.url).hostname);
+    const { hostname, origin } = new URL(sender.tab.url);
+    // En los portales con permiso, o en una pestaña donde la persona tocó el ícono de Maru (0.8.4).
+    return !!self.MARU_ATS.atsDomain(hostname) || summoned.get(sender.tab.id) === origin;
   } catch {
     return false;
   }
 }
 
+/* ---------- El ícono de Maru abre el panel (0.8.4) ---------- */
+
+// Antes el ícono abría un menú aparte del panel de la derecha. Desde la 0.8.4 abre (o cierra) el mismo panel en la
+// pestaña, con todo: activar los portales, el CV, tus datos, contactos y el seguimiento. El menú (popup.html) queda
+// para lo que Chrome sólo deja hacer desde ahí con un clic (dar permisos, cargar el CV) y para las páginas donde no se
+// puede mostrar el panel (las de Chrome, la Web Store).
+
+/** Pestañas donde la persona abrió el panel con el ícono: tabId → origen (activeTab vale para ese origen). */
+const summoned = new Map();
+const sessionStore = chrome.storage.session;
+const summonedReady = sessionStore
+  ? sessionStore
+      .get("summoned")
+      .then(({ summoned: saved }) => {
+        for (const [id, origin] of Object.entries(saved || {})) summoned.set(Number(id), origin);
+      })
+      .catch(() => {})
+  : Promise.resolve();
+const saveSummoned = () => (sessionStore ? sessionStore.set({ summoned: Object.fromEntries(summoned) }).catch(() => {}) : Promise.resolve());
+
+/** Abre el menú de Maru. `motivo` le dice qué mostrar primero (activar, cv, contactos). */
+async function openMenu(tab, motivo = "") {
+  const popup = `popup.html${motivo ? `?motivo=${encodeURIComponent(motivo)}` : ""}`;
+  try {
+    await chrome.action.setPopup({ tabId: tab.id, popup });
+    await chrome.action.openPopup(tab.windowId ? { windowId: tab.windowId } : undefined);
+  } catch {
+    // Chrome anterior a la 127 o sin ventana con foco: el menú como página.
+    const extra = `pagina=1${tab.id ? `&tab=${tab.id}` : ""}`;
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`${popup}${motivo ? "&" : "?"}${extra}`), ...(typeof tab.index === "number" ? { index: tab.index + 1 } : {}) });
+  } finally {
+    // Así el próximo clic en el ícono vuelve a abrir el panel.
+    chrome.action.setPopup({ tabId: tab.id, popup: "" }).catch(() => {});
+  }
+  return { ok: true, menu: true };
+}
+
+chrome.action?.onClicked?.addListener(async (tab) => {
+  if (!tab || !tab.id || !/^https?:/.test(tab.url || "")) return openMenu(tab || {});
+  try {
+    await summonedReady;
+    summoned.set(tab.id, new URL(tab.url).origin);
+    saveSummoned();
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["launcher.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.__maruLauncher && window.__maruLauncher.summon() });
+  } catch {
+    // Páginas donde Chrome no deja correr extensiones (la Web Store, por ejemplo).
+    summoned.delete(tab.id);
+    saveSummoned();
+    openMenu(tab);
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (summoned.delete(tabId)) saveSummoned();
+});
+
 /* ---------- Panel de Maru en los portales (launcher.js, 0.7.2; rediseñado en la 0.8.0) ---------- */
 
-const PANEL_MESSAGES = new Set(["panel-state", "preview-tab", "focus-field", "view-cv", "open-maru", "open-datos", "applied-tab"]);
+const PANEL_MESSAGES = new Set(["panel-state", "preview-tab", "focus-field", "view-cv", "open-maru", "open-datos", "applied-tab", "open-menu"]);
 
 const fmtDay = (t) => (t ? new Date(t).toLocaleDateString("es-AR", { day: "numeric", month: "short" }) : "");
 const extOf = (name) => (String(name || "").match(/\.(\w{2,4})$/) || [, "pdf"])[1].toUpperCase();
@@ -728,7 +787,13 @@ async function panelState(tab, page) {
   const post = ctx.post;
   const { quota } = await chrome.storage.local.get("quota");
   const datos = ctx.datos || (ctx.extras ? self.MARU_DATOS.fromExtras(ctx.extras) : null);
+  // Para el inicio del panel (0.8.4): portales activos, quién sos y el atajo de teclado.
+  const { origins = [] } = await chrome.permissions.getAll().catch(() => ({}));
+  const [cmd] = await chrome.commands.getAll().catch(() => []);
   return {
+    portales: { activos: self.MARU_ATS.launcherMatches(origins).length, total: self.MARU_ATS.ATS_DOMAINS.length },
+    persona: ctx.profile ? { nombre: String(ctx.profile.nombre || ""), titulo: String(ctx.profile.titulo || "") } : null,
+    atajo: (cmd && cmd.shortcut) || "",
     profile: !!ctx.profile,
     match: post && typeof post.match === "number" ? post.match : null,
     quota: quota && quota.day === today() && typeof quota.remaining === "number" ? quota.remaining : null,
@@ -856,6 +921,7 @@ async function markAppliedFromPanel(tab, page) {
 
 async function panelMessage(msg, tab) {
   if (msg.type === "panel-state") return panelState(tab, msg.page && typeof msg.page === "object" ? cleanPage(msg.page) : null);
+  if (msg.type === "open-menu") return openMenu(tab, ["activar", "cv", "contactos"].includes(msg.motivo) ? msg.motivo : "");
   if (msg.type === "preview-tab") return previewTab(tab);
   if (msg.type === "focus-field") {
     const id = String(msg.id || "");
@@ -917,33 +983,29 @@ function cleanPostulaciones(list) {
   }));
 }
 
+/** Lo que pide el panel (launcher.js). */
+async function launcherMessage(msg, sender) {
+  if (PANEL_MESSAGES.has(msg.type)) return panelMessage(msg, sender.tab);
+  if (msg.type === "fill-tab") return fillActiveTab(sender.tab, !!msg.panel);
+  // El permiso para LinkedIn sólo se puede pedir con un clic en el menú: sin permiso (0.8.4), se abre ahí.
+  if (!(await chrome.permissions.contains({ origins: [LINKEDIN] }))) return openMenu(sender.tab, "contactos");
+  return startContacts(sender.tab);
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "fill") {
     fillActiveTab().then(sendResponse);
     return true;
   }
-  if (PANEL_MESSAGES.has(msg.type) && fromLauncher(sender)) {
-    panelMessage(msg, sender.tab).then(sendResponse, (err) => {
-      if (!(err instanceof UserError)) console.error(err);
-      sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
-    });
-    return true;
-  }
-  if ((msg.type === "fill-tab" || msg.type === "contacts-tab") && fromLauncher(sender)) {
-    const work =
-      msg.type === "fill-tab"
-        ? fillActiveTab(sender.tab, !!msg.panel)
-        : (async () => {
-            // El permiso para LinkedIn sólo se puede pedir con un clic en el popup.
-            if (!(await chrome.permissions.contains({ origins: [LINKEDIN] }))) {
-              throw new UserError("Para buscar contactos, tocá el ícono de Maru y después «Contactos de esta vacante en LinkedIn»: Chrome te va a pedir permiso para LinkedIn una sola vez.");
-            }
-            return startContacts(sender.tab);
-          })();
-    work.then(sendResponse, (err) => {
-      if (!(err instanceof UserError)) console.error(err);
-      sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
+  if (PANEL_MESSAGES.has(msg.type) || msg.type === "fill-tab" || msg.type === "contacts-tab") {
+    // Si el service worker se reinició, primero se recuperan las pestañas donde se abrió el panel con el ícono.
+    summonedReady.then(() => {
+      if (!fromLauncher(sender)) return sendResponse(null);
+      launcherMessage(msg, sender).then(sendResponse, (err) => {
+        if (!(err instanceof UserError)) console.error(err);
+        sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
+      });
     });
     return true;
   }
@@ -955,8 +1017,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then((ctx) => sendResponse(cvInfo(ctx)), () => sendResponse(null));
     return true;
   }
-  if (msg.type === "contacts" && sender.id === chrome.runtime.id && !sender.tab) {
-    startContacts().then(sendResponse, (err) => {
+  // Desde el menú; si Chrome no pudo abrirlo y quedó como página (0.8.4), con la pestaña del aviso en `tabId`.
+  const fromMenu = sender.id === chrome.runtime.id && (!sender.tab || (sender.url || "").startsWith(chrome.runtime.getURL("popup.html")));
+  if (msg.type === "contacts" && fromMenu) {
+    const target = typeof msg.tabId === "number" ? chrome.tabs.get(msg.tabId).catch(() => undefined) : Promise.resolve(undefined);
+    target.then(startContacts).then(sendResponse, (err) => {
       if (!(err instanceof UserError)) console.error(err);
       sendResponse({ error: err instanceof UserError ? err.message : "Algo salió mal. Recargá la página y probá de nuevo." });
     });

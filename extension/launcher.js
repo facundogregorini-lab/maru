@@ -5,7 +5,7 @@
 // la persona lo cierra, queda una pestaña fija en el borde. No lee el formulario ni manda nada hasta un clic: la vista
 // previa se arma con lo que hay en la página, sin gastar un uso.
 (() => {
-  const VERSION = "0.8.3";
+  const VERSION = "0.8.4";
   if (window !== window.top || window.__maruLauncher?.version === VERSION) return;
   if (window.__maruLauncher && typeof window.__maruLauncher.destroy === "function") window.__maruLauncher.destroy();
 
@@ -139,7 +139,8 @@
 
   let host = null;
   let root = null;
-  const state = { open: false, view: "aviso", info: null, preview: null, result: null, error: "", progress: "", busy: false, note: "", focusMsg: "" };
+  // `summoned`: la persona abrió el panel con el ícono de Maru (0.8.4); se queda aunque la página no sea un aviso.
+  const state = { open: false, view: "aviso", info: null, preview: null, result: null, error: "", progress: "", busy: false, note: "", focusMsg: "", summoned: false };
 
   const ICON = (() => {
     try {
@@ -276,6 +277,8 @@
     datos: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18"/></svg>',
     cv: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg>',
     carta: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+    portales: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>',
+    seguimiento: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
     gente: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.7 2.5 3 5.2"/></svg>',
   };
 
@@ -302,13 +305,47 @@
     `<button class="row" data-a="datos">${ICONS.datos}<span class="row-text"><span class="row-title">Tus datos para formularios</span><span class="row-sub ${datos.ok ? "ok" : "warn"}">${esc(datos.text)}</span></span><span class="link" aria-hidden="true">Editar ›</span></button>`;
   const datosRow = () => `<div class="list">${datosButton((state.info || {}).datos || { ok: false, text: "Revisalos antes de completar" })}</div>`;
 
+  /** Maru en los portales: el permiso se da desde el menú de Maru (Chrome sólo lo pide ahí, con un clic). */
+  function portalesRow() {
+    const p = (state.info || {}).portales;
+    if (!p) return "";
+    const all = p.activos >= p.total;
+    return all
+      ? `<div class="row">${ICONS.portales}<span class="row-text"><span class="row-title">Maru en los portales</span><span class="row-sub ok">✓ Activa en ${p.total} portales</span></span></div>`
+      : `<button class="row" data-a="menu" data-motivo="activar">${ICONS.portales}<span class="row-text"><span class="row-title">Activá Maru en los portales</span><span class="row-sub warn">Aparece sola en cada aviso de Greenhouse, Lever, Ashby, Workday y más</span></span><span class="link" aria-hidden="true">Activar ›</span></button>`;
+  }
+  const seguimientoRow = () =>
+    `<button class="row" data-a="tracker">${ICONS.seguimiento}<span class="row-text"><span class="row-title">Tu seguimiento</span><span class="row-sub">Postulaciones, entrevistas y contactos, en Maru</span></span><span class="chev" aria-hidden="true">›</span></button>`;
+  const cambiarCv = `<button class="link" data-a="menu" data-motivo="cv">Cambiar</button>`;
+
+  /** Inicio (0.8.4): con el ícono, en una página que no es un aviso. Todo lo de Maru en un lugar. */
+  function homeView() {
+    const info = state.info || {};
+    const p = info.persona;
+    const cv = info.cv;
+    const atajo = info.atajo ? `<p class="small-center">Para completar un formulario: <b>${esc(info.atajo)}</b> o el botón de Maru en el formulario.</p>` : "";
+    if (!info.profile) {
+      return `<div class="jobcard"><div style="min-width:0;flex:1"><p class="job-title">Cargá tu CV una vez</p><p class="job-sub">Maru lo lee y después completa los formularios por vos.</p></div></div>
+        <button class="btn neon" data-a="menu" data-motivo="cv">Cargar mi CV</button><div class="list">${portalesRow()}${seguimientoRow()}</div>`;
+    }
+    return `<div class="jobcard"><div style="min-width:0;flex:1"><p class="job-title">${esc(p && p.nombre ? `Hola, ${p.nombre.split(" ")[0]}` : "Tu Maru")}</p><p class="job-sub">${esc((p && p.titulo) || "Tu CV está listo para completar postulaciones")}</p></div></div>
+      <div class="list">
+        ${portalesRow()}
+        ${cv ? `<div class="row">${ICONS.cv}<span class="row-text"><span class="row-title">CV</span><span class="row-sub" title="${esc(cv.title)}">${esc(cv.title)}</span></span>${cv.canView ? `<button class="link" data-a="view-cv">Ver</button>` : ""}${cambiarCv}</div>` : ""}
+        ${datosButton(info.datos || { ok: false, text: "Revisalos antes de completar" })}
+        ${seguimientoRow()}
+      </div>
+      <p class="note">Abrí un aviso o un formulario de postulación: Maru te muestra qué va a completar y busca a quien decide.</p>
+      ${atajo}`;
+  }
+
   function needsList() {
     const info = state.info || {};
     const datos = info.datos || { ok: false, text: "Revisalos antes de completar" };
     const cv = info.cv;
     const tailored = cv && cv.kind === "tailored";
     const cvRow = cv
-      ? `<div class="row stack"><div class="row-top">${ICONS.cv}<span class="row-text"><span class="row-title">CV</span><span class="row-sub" title="${esc(cv.title)}">${esc(cv.title)}</span></span>${cv.canView ? `<button class="link" data-a="view-cv">Ver</button>` : ""}</div>
+      ? `<div class="row stack"><div class="row-top">${ICONS.cv}<span class="row-text"><span class="row-title">CV</span><span class="row-sub" title="${esc(cv.title)}">${esc(cv.title)}</span></span>${cv.canView ? `<button class="link" data-a="view-cv">Ver</button>` : ""}${cambiarCv}</div>
         ${tailored ? `<span class="row-extra row-sub ok">✓ ${esc(cv.sub.replace(/^Armado en Maru/, "Armado para este aviso"))}</span>` : cv.tailorUrl ? `<a class="link row-extra" href="${esc(cv.tailorUrl)}" target="_blank" rel="noopener" style="align-self:flex-start">Adaptar a este aviso ↗</a>` : ""}</div>`
       : "";
     return `<div class="list">
@@ -317,6 +354,8 @@
       <div class="row stack"><div class="row-top">${ICONS.carta}<span class="row-text"><span class="row-title">Carta de presentación</span><span class="row-sub">${asksCoverLetter() ? "Este formulario la pide" : "Para este aviso, con tu CV"}</span></span></div>
         <button class="soft" data-a="carta">Escribir la carta con Maru</button></div>
       <button class="row" data-a="contacts">${ICONS.gente}<span class="row-text"><span class="row-title">Quién decide</span><span class="row-sub">Buscar en LinkedIn a quien lidera y a quien recluta</span></span><span class="chev" aria-hidden="true">›</span></button>
+      ${seguimientoRow()}
+      ${(info.portales && info.portales.activos < info.portales.total) ? portalesRow() : ""}
     </div>`;
   }
 
@@ -364,8 +403,10 @@
     if (state.view === "error") {
       return `${jobHeader("")}<div class="alert" role="alert">${esc(state.error)}</div><button class="btn ghost" data-a="back">Volver</button>`;
     }
+    if (state.view === "inicio") return homeView();
     if (!info.profile) {
-      return `${jobHeader("Maru reconoció este aviso")}<div class="note">Para completar postulaciones, cargá tu CV una vez: tocá el ícono de Maru en la barra de Chrome.</div>
+      return `${jobHeader("Maru reconoció este aviso")}<div class="note">Para completar postulaciones, cargá tu CV una vez.</div>
+        <button class="btn neon" data-a="menu" data-motivo="cv">Cargar mi CV</button>
         <button class="btn ghost" data-a="contacts">Buscar a quien decide en LinkedIn</button>`;
     }
     if (state.view === "preview" && state.preview) {
@@ -495,6 +536,12 @@
     } else if (a === "close") {
       state.open = false;
       session.set(closedKey(), "1");
+      // Abierto con el ícono en una página que no es un aviso: se cierra del todo (el ícono lo vuelve a abrir).
+      if (state.view === "inicio" && host) {
+        state.summoned = false;
+        host.remove();
+        return;
+      }
       render();
     } else if (a === "go") goToForm();
     else if (a === "fill") fill();
@@ -511,6 +558,7 @@
       }
     }
     else if (a === "view-cv") send({ type: "view-cv" });
+    else if (a === "menu") send({ type: "open-menu", motivo: el.getAttribute("data-motivo") || "" });
     else if (a === "tracker") send({ type: "open-maru", path: "/seguimiento" });
     else if (a === "carta") send({ type: "open-maru", path: "/carta" });
     else if (a === "datos") send({ type: "open-datos", section: state.info && state.info.datos && /países/.test(state.info.datos.text) ? "trabajo" : "preferencias" });
@@ -561,12 +609,24 @@
   function check() {
     const form = applicationForm();
     if (!form && !jobPage()) {
+      if (state.summoned) {
+        // Abierto con el ícono: el inicio, aunque la página no sea un aviso.
+        if (shownFor !== "inicio") {
+          shownFor = "inicio";
+          state.view = "inicio";
+          state.info = null;
+          render();
+          loadInfo();
+        } else if (!host || !host.isConnected) render();
+        return true;
+      }
       if (host) host.remove();
       shownFor = "";
       return false;
     }
     const key = jobPath();
     if (shownFor !== key) {
+      state.summoned = false;
       shownFor = key;
       state.info = null;
       state.preview = null;
@@ -621,8 +681,30 @@
     if (host) host.remove();
   }
 
+  /** El ícono de Maru (0.8.4): abre el panel o, si ya está abierto, lo minimiza. */
+  function summon() {
+    if (host && host.isConnected && state.open) {
+      state.open = false;
+      if (state.view === "inicio") {
+        state.summoned = false;
+        host.remove();
+      } else render();
+      return false;
+    }
+    session.set(closedKey(), null);
+    if (!check()) {
+      state.summoned = true;
+      check();
+    }
+    state.open = true;
+    render();
+    if (!state.info) loadInfo();
+    return true;
+  }
+
   window.__maruLauncher = {
     version: VERSION,
+    summon,
     applicationForm,
     jobPage,
     requiredStatus,

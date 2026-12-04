@@ -2,6 +2,19 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.8.4 (04/12/2026)
+
+Parte 3 de la propuesta de la 0.8.2: un solo panel, como en Jobright.
+
+- **El ícono de Maru abre el panel de la derecha** (o lo cierra), en cualquier página. Antes abría un menú aparte, distinto del panel.
+- **Inicio del panel**, cuando la página no es un aviso: tu nombre, «Activá Maru en los portales», tu CV con «Ver» y «Cambiar», «Tus datos para formularios» con «Editar», tu seguimiento y el atajo de teclado.
+- En el aviso suman «Cambiar» en el CV, «Tu seguimiento» y, si faltan, «Activá Maru en los portales».
+- Lo que Chrome sólo deja hacer desde el menú con un clic (dar permiso a los portales o a LinkedIn, cargar el CV) abre el menú de Maru en ese paso. Cambiar el CV ya no borra el anterior hasta que Maru lee el nuevo.
+- En las páginas de Chrome y en la Web Store, donde no se puede mostrar el panel, el ícono abre el menú.
+- El logo del panel se puede cargar en cualquier página (`web_accessible_resources`), no sólo en los portales.
+
+Permisos: no cambian.
+
 ## 0.8.3 (04/12/2026)
 
 Arreglos que salieron de probar la 0.8.2 con la vacante de OpenAI: LinkedIn tardó 14 minutos y las fichas de quién decide fallaron con «No pudimos conectar con Maru» (en los logs, el servidor las había terminado).

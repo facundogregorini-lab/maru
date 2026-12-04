@@ -62,12 +62,13 @@ export default function PrivacidadPage() {
           formulario. No se envían a Maru ni a su proveedor de IA.
         </li>
         <li>Si autorizás los portales de empleo (Greenhouse, Lever, Ashby y otros), en sus formularios aparece el botón «Completar con Maru». No lee ni envía nada hasta que lo tocás, y podés quitar ese permiso desde la extensión.</li>
+        <li>Cuando tocás el ícono de Maru en Chrome, el panel de Maru se abre en la pestaña que estás viendo. Mira la página para saber si es un aviso o un formulario, pero no envía nada hasta que tocás una acción.</li>
         <li>
           Si preparaste esa postulación en Maru, la extensión la lee desde el sitio de Maru en este mismo navegador (no desde nuestros servidores) y usa tu CV personalizado, tu motivación y las respuestas
           sugeridas. Para adjuntar el CV personalizado, se lo pide a Maru como PDF con tu sesión: Maru lo arma y no lo guarda.
         </li>
         <li>
-          Contactos de la vacante (opcional): si tocás «Contactos de esta vacante en LinkedIn» y aceptás el permiso para linkedin.com, la extensión envía a Maru y a su proveedor de IA el texto de la
+          Contactos de la vacante (opcional): si tocás «Quién decide» en el panel (o «Contactos de esta vacante en LinkedIn» en el menú) y aceptás el permiso para linkedin.com, la extensión envía a Maru y a su proveedor de IA el texto de la
           vacante para saber qué buscar, hace hasta cinco búsquedas de personas y dos de posts recientes en tu LinkedIn, con tu sesión, en tu navegador y con pausas, abre hasta diez perfiles de
           esa empresa y, para los referidos internos, hasta cuatro listas de tus contactos que conocen a quienes deciden o reclutan. Envía a Maru lo que se ve en esos resultados y perfiles (nombre,
           cargo, ubicación, experiencia, educación, actividad pública y contactos en común) y en esos posts, junto con

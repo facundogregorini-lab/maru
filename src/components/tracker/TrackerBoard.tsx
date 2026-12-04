@@ -488,7 +488,7 @@ function ContactsGuide({ jobUrl }: { jobUrl: string }) {
         </a>
       ) : undefined,
     },
-    { title: "Tocá el ícono de Maru", detail: "Elegí «Contactos de esta vacante». Busca en tu LinkedIn a quien lidera el equipo y a quien recluta." },
+    { title: "Tocá el ícono de Maru", detail: "En el panel, tocá «Quién decide». Busca en tu LinkedIn a quien lidera el equipo y a quien recluta." },
     { title: "Mandá las invitaciones", detail: "Maru te deja cada una escrita en LinkedIn. Vos la revisás y tocás «Enviar»." },
   ];
   return (
