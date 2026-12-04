@@ -2,7 +2,7 @@
 // Lee los campos del formulario (scan) y los completa con las respuestas de Maru (apply).
 // No envía nada: el botón de enviar lo aprieta la persona.
 (() => {
-  const VERSION = "0.8.1";
+  const VERSION = "0.8.2";
   if (window.__maru?.version === VERSION) return;
 
   const ATTR = "data-maru-id";
@@ -555,13 +555,32 @@
   }
 
   /** Lleva la vista al campo (desde la lista del panel) y le da foco, sin cambiar su valor. */
-  function focusField(id) {
-    const els = registry.get(id);
-    if (!els || !els[0].isConnected) return false;
-    const target = outlineTarget(els) || els[0];
+  /**
+   * Lleva la vista al campo (desde la lista del panel) y le da foco, sin cambiar su valor. Si el portal redibujó el
+   * formulario después de completarlo (pasa en Ashby), el elemento guardado ya no está: se busca por la marca de Maru
+   * y, si no, por la etiqueta (0.8.2). Devuelve si lo encontró.
+   */
+  function focusField(id, label) {
+    let els = registry.get(id);
+    if (!els || !els[0].isConnected) {
+      const marked = [...document.querySelectorAll(`[${ATTR}="${CSS.escape(String(id))}"]`)];
+      els = marked.length ? marked : null;
+    }
+    let target = els ? outlineTarget(els) || els[0] : null;
+    let control = els ? els[0] : null;
+    if (!target && label) {
+      const norm = (t) => clean(t).toLowerCase().replace(/\s*\*$/, "");
+      const want = norm(label);
+      const hit = want && [...document.querySelectorAll("label, legend, [role='heading'], h2, h3, h4, h5, p, span, div")].find((el) => el.children.length < 4 && norm(el.textContent) === want);
+      if (hit) {
+        target = hit;
+        control = hit.control || (hit.getAttribute("for") && document.getElementById(hit.getAttribute("for"))) || hit.parentElement?.querySelector("input, textarea, select, [contenteditable='true']") || null;
+      }
+    }
+    if (!target) return false;
     target.scrollIntoView({ block: "center", behavior: "smooth" });
     try {
-      els[0].focus({ preventScroll: true });
+      if (control) control.focus({ preventScroll: true });
     } catch {
       // un control que no admite foco
     }

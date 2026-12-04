@@ -5,7 +5,7 @@
 // la persona lo cierra, queda una pestaña fija en el borde. No lee el formulario ni manda nada hasta un clic: la vista
 // previa se arma con lo que hay en la página, sin gastar un uso.
 (() => {
-  const VERSION = "0.8.1";
+  const VERSION = "0.8.2";
   if (window !== window.top || window.__maruLauncher?.version === VERSION) return;
   if (window.__maruLauncher && typeof window.__maruLauncher.destroy === "function") window.__maruLauncher.destroy();
 
@@ -139,7 +139,7 @@
 
   let host = null;
   let root = null;
-  const state = { open: false, view: "aviso", info: null, preview: null, result: null, error: "", progress: "", busy: false, note: "" };
+  const state = { open: false, view: "aviso", info: null, preview: null, result: null, error: "", progress: "", busy: false, note: "", focusMsg: "" };
 
   const ICON = (() => {
     try {
@@ -297,6 +297,11 @@
   }
 
   /** Lo que hace falta para esta postulación: tus datos, el CV, la carta y quién decide. */
+  /** «Tus datos para formularios», con qué falta y «Editar» (también en el resultado, desde la 0.8.2). */
+  const datosButton = (datos) =>
+    `<button class="row" data-a="datos">${ICONS.datos}<span class="row-text"><span class="row-title">Tus datos para formularios</span><span class="row-sub ${datos.ok ? "ok" : "warn"}">${esc(datos.text)}</span></span><span class="link" aria-hidden="true">Editar ›</span></button>`;
+  const datosRow = () => `<div class="list">${datosButton((state.info || {}).datos || { ok: false, text: "Revisalos antes de completar" })}</div>`;
+
   function needsList() {
     const info = state.info || {};
     const datos = info.datos || { ok: false, text: "Revisalos antes de completar" };
@@ -307,7 +312,7 @@
         ${tailored ? `<span class="row-extra row-sub ok">✓ ${esc(cv.sub.replace(/^Armado en Maru/, "Armado para este aviso"))}</span>` : cv.tailorUrl ? `<a class="link row-extra" href="${esc(cv.tailorUrl)}" target="_blank" rel="noopener" style="align-self:flex-start">Adaptar a este aviso ↗</a>` : ""}</div>`
       : "";
     return `<div class="list">
-      <button class="row" data-a="datos">${ICONS.datos}<span class="row-text"><span class="row-title">Tus datos para formularios</span><span class="row-sub ${datos.ok ? "ok" : "warn"}">${esc(datos.text)}</span></span><span class="chev" aria-hidden="true">›</span></button>
+      ${datosButton(datos)}
       ${cvRow}
       <div class="row stack"><div class="row-top">${ICONS.carta}<span class="row-text"><span class="row-title">Carta de presentación</span><span class="row-sub">${asksCoverLetter() ? "Este formulario la pide" : "Para este aviso, con tu CV"}</span></span></div>
         <button class="soft" data-a="carta">Escribir la carta con Maru</button></div>
@@ -382,7 +387,7 @@
       const items = (r.items || [])
         .slice(0, 12)
         .map(
-          (i) => `<li><button class="item ${i.kind === "falta" ? "miss" : "warn"}" data-a="focus" data-id="${esc(i.id)}"><span class="d" aria-hidden="true">!</span>
+          (i) => `<li><button class="item ${i.kind === "falta" ? "miss" : "warn"}" data-a="focus" data-id="${esc(i.id)}" data-label="${esc(i.label)}"><span class="d" aria-hidden="true">!</span>
             <span class="txt"><span class="t">${esc(i.label)}${i.kind === "falta" ? " (obligatoria)" : ""}</span><span class="s">${esc(i.kind === "falta" ? "No está en tus datos. Completala vos." : i.nota || "Maru lo redactó o lo dedujo: revisalo.")}</span></span>
             <span class="go" aria-hidden="true">Ir ↓</span></button></li>`,
         )
@@ -392,6 +397,8 @@
         <div class="ring-row"><div class="ring" role="img" aria-label="${pct}% completo" style="background:conic-gradient(#00d795 0 ${pct}%, #f2f4f5 ${pct}% 100%)"><span>${pct}%</span></div>
         <div><p class="ring-title">${esc(title)}</p><p class="muted" style="margin-top:3px">${esc(sub)}</p></div></div>
         <ul class="items">${done ? `<li class="done"><span class="d" aria-hidden="true">✓</span><span>${done} ${done === 1 ? "completo" : "completos"}${r.tailored ? ", con tu CV a medida adjunto" : ""}</span></li>` : ""}${items}</ul>
+        ${state.focusMsg ? `<p class="note" role="status">${esc(state.focusMsg)}</p>` : ""}
+        ${datosRow()}
         ${state.note ? `<p class="note" role="status">${esc(state.note)}</p>` : `<button class="btn neon" data-a="applied">Ya la envié</button><p class="small-center">Pasa a Postuladas en tu seguimiento, con la fecha.</p>`}
         <button class="btn ghost" data-a="contacts">Buscar a quien decide en LinkedIn</button>`;
     }
@@ -494,7 +501,15 @@
     else if (a === "back") {
       state.view = state.result ? "resultado" : "aviso";
       render();
-    } else if (a === "focus") send({ type: "focus-field", id: el.getAttribute("data-id") });
+    } else if (a === "focus") {
+      const label = el.getAttribute("data-label") || "";
+      state.focusMsg = "";
+      const r = await send({ type: "focus-field", id: el.getAttribute("data-id"), label });
+      if (!r || !r.ok) {
+        state.focusMsg = `No pudimos llevarte a «${label}»: el portal volvió a dibujar el formulario. Buscalo a mano.`;
+        render();
+      }
+    }
     else if (a === "view-cv") send({ type: "view-cv" });
     else if (a === "tracker") send({ type: "open-maru", path: "/seguimiento" });
     else if (a === "carta") send({ type: "open-maru", path: "/carta" });

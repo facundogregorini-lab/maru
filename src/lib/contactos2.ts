@@ -383,7 +383,20 @@ export function preseleccionar(v: Vacante, tarjetas: CardV2[]): Preseleccion {
 export const PerfilLeidoSchema = z.object({ url: z.string().max(300), texto: z.string().max(6000) });
 export const PostLeidoSchema = z.object({ autor: z.string().max(200), autorUrl: z.string().max(300).optional(), texto: z.string().max(1200), antiguedad: z.string().max(60) });
 
+/**
+ * Las fichas se arman en dos pedidos en paralelo (0.8.2): quién decide y recruiting, y referidos internos. Cada uno
+ * escribe la mitad: tarda la mitad y, si uno falla, el otro queda. Cada parte elige sólo entre sus tarjetas; las
+ * demás van como contexto (para saber a quién conoce cada contacto). Sin `parte`, todo en uno, como antes.
+ */
+export const PARTES = {
+  decide: ["liderazgo", "recruiting", "recruiting_liderazgo"],
+  referidos: ["primer_grado", "equipo", "contacto_lider", "contacto_recruiting"],
+} as const satisfies Record<string, readonly Busqueda[]>;
+export type Parte = keyof typeof PARTES;
+const enParte = (parte: Parte | undefined, busqueda: Busqueda) => !parte || (PARTES[parte] as readonly Busqueda[]).includes(busqueda);
+
 export const FichasRequestSchema = z.object({
+  parte: z.enum(["decide", "referidos"]).optional(),
   vacante: VacanteSchema,
   textoVacante: z.string().max(MAX_PAGE_TEXT),
   /** Si el perfil guardado es de un formato viejo, se sigue sin él. */
@@ -476,7 +489,7 @@ export function fichasBlocks(body: FichasRequest): Block[] {
       const url = profileUrl(c.url) || c.url;
       const { idioma, variante } = idiomaDeContacto(c, perfilDe.get(url) || "", v);
       const conoce = (c.conoce || []).map((u) => nombres.get(u)).filter(Boolean);
-      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}${conoce.length ? ` conoce="${attr(conoce.join("; "))}"` : ""}>${oneLine(c.texto)}</tarjeta>`;
+      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}${conoce.length ? ` conoce="${attr(conoce.join("; "))}"` : ""}${enParte(body.parte, c.busqueda) ? "" : ' solo_contexto="si"'}>${oneLine(c.texto)}</tarjeta>`;
     })
     .join("\n");
   const perfiles = body.perfiles.map((p) => `<perfil url="${attr(profileUrl(p.url) || p.url)}">\n${p.texto.trim()}\n</perfil>`).join("\n");
@@ -490,7 +503,11 @@ export function fichasBlocks(body: FichasRequest): Block[] {
         `<tarjetas>\n${cards}\n</tarjetas>`,
         `<perfiles>\n${perfiles || "(no se abrieron perfiles)"}\n</perfiles>`,
         `<posts>\n${posts || "(no se encontraron posts)"}\n</posts>`,
-        "Elegí a quiénes contactar, armá las fichas, el contexto y las notas.",
+        body.parte === "decide"
+          ? "Esta vez armá sólo las fichas de quién decide y de recruiting (hasta 8 personas, sin las tarjetas solo_contexto), el contexto y las notas."
+          : body.parte === "referidos"
+            ? "Esta vez armá sólo las fichas de referidos internos (hasta 11 personas, sin las tarjetas solo_contexto), el contexto y las notas."
+            : "Elegí a quiénes contactar, armá las fichas, el contexto y las notas.",
       ].join("\n\n"),
     },
   ];
@@ -615,7 +632,7 @@ export type FichaFinal = Omit<Ficha, "pitch" | "cuerpo"> & {
  */
 export function finalizeFichas(
   fichas: Fichas,
-  body: Pick<FichasRequest, "tarjetas" | "perfiles" | "vacante">,
+  body: Pick<FichasRequest, "tarjetas" | "perfiles" | "vacante"> & { parte?: Parte },
   /** La extensión muestra referidos internos (0.8.1+). Las anteriores no conocen el rol «par»: les llega «equipo». */
   { referidos = true } = {},
 ): { contexto: Fichas["contexto"]; contactos: FichaFinal[] } {
@@ -627,7 +644,7 @@ export function finalizeFichas(
   for (const f of fichas.contactos) {
     const url = profileUrl(f.url);
     const card = cards.get(url);
-    if (!url || !card || seen.has(url)) continue;
+    if (!url || !card || seen.has(url) || !enParte(body.parte, card.busqueda)) continue;
     if (HR_NO_RECRUIT.test(`${card.texto} ${f.cargo}`) && !RECRUIT.test(`${card.texto} ${f.cargo}`) && !card.soloRrhh) continue;
     seen.add(url);
     const grado = gradoOf(card.texto);

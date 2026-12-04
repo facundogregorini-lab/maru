@@ -64,7 +64,7 @@ describe("permisos de la extensión", () => {
     expect(store.host_permissions).toEqual(["https://www.marucoach.com/*", "https://marucoach.com/*"]);
   });
   it("no hay código remoto ni evaluación de texto como código", () => {
-    for (const f of ["background.js", "content.js", "popup.js", "bridge.js", "jobkey.js", "ats.js", "linkedin.js", "contactos.js"]) {
+    for (const f of ["background.js", "content.js", "popup.js", "bridge.js", "jobkey.js", "ats.js", "linkedin.js", "contactos.js", "contactos-busqueda.js"]) {
       const src = readFileSync(new URL(`../extension/${f}`, import.meta.url), "utf8");
       expect(src).not.toMatch(/\beval\(|new Function\(|importScripts\([^)]*https?:|setTimeout\(\s*["'`]/);
     }

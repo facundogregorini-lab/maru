@@ -35,7 +35,7 @@ export type TrackItem = {
   updatedAt: number;
 };
 
-export type ContactStatus = "pendiente" | "enviada" | "respondio";
+export type ContactStatus = "pendiente" | "enviada" | "mensaje" | "respondio" | "descartado";
 export type TrackContact = {
   /** Link del perfil de LinkedIn (identifica al contacto). */
   url: string;
@@ -52,7 +52,9 @@ export type TrackContact = {
 export const CONTACT_STATUSES: readonly { id: ContactStatus; label: string }[] = [
   { id: "pendiente", label: "Sin contactar" },
   { id: "enviada", label: "Invitación enviada" },
+  { id: "mensaje", label: "Mensaje enviado" },
   { id: "respondio", label: "Respondió" },
+  { id: "descartado", label: "Descartado" },
 ];
 
 /** Rol de cada responsable, como lo clasifica la extensión (0.6.0+; los tres primeros son de la 0.5.x). */
@@ -71,11 +73,12 @@ export const CONTACT_KINDS: Record<string, string> = {
 };
 
 export const MAX_CONTACTS = 20;
-const CONTACT_RANK: Record<ContactStatus, number> = { pendiente: 0, enviada: 1, respondio: 2 };
+const CONTACT_RANK: Record<ContactStatus, number> = { pendiente: 0, enviada: 1, mensaje: 2, respondio: 3, descartado: 0 };
 
 /**
  * Suma los responsables que trae la extensión a los de la tarjeta, por link de perfil. Los datos (cargo, invitación)
- * se actualizan; el estado nunca retrocede: si la persona marcó «Respondió», una búsqueda nueva no lo pisa.
+ * se actualizan; el estado nunca retrocede: si la persona marcó «Respondió», una búsqueda nueva no lo pisa. Descartar
+ * (0.8.2) se decide en la extensión: «Descartado» y «Recuperar» siempre pasan.
  */
 export function mergeContacts(prev: TrackContact[] | undefined, incoming: TrackContact[]): TrackContact[] {
   const out = [...(prev ?? [])];
@@ -83,7 +86,8 @@ export function mergeContacts(prev: TrackContact[] | undefined, incoming: TrackC
     const i = out.findIndex((p) => p.url === c.url);
     if (i < 0) out.push(c);
     else {
-      const keep = CONTACT_RANK[out[i].status] >= CONTACT_RANK[c.status];
+      const descarte = c.status === "descartado" || out[i].status === "descartado";
+      const keep = descarte ? out[i].status === c.status : CONTACT_RANK[out[i].status] >= CONTACT_RANK[c.status];
       out[i] = { ...out[i], ...c, note: c.note || out[i].note, status: keep ? out[i].status : c.status, at: keep ? out[i].at : c.at };
     }
   }
@@ -286,7 +290,9 @@ export function setContactStatus(id: string, url: string, status: ContactStatus)
 }
 
 export const hasArtifact = (it: TrackItem, kind: ArtifactKind) => it.artifacts.some((a) => a.kind === kind);
-export const contactedCount = (it: TrackItem) => (it.contacts ?? []).filter((c) => c.status !== "pendiente").length;
+/** Responsables sin los descartados (0.8.2). */
+export const activeContacts = (it: TrackItem) => (it.contacts ?? []).filter((c) => c.status !== "descartado");
+export const contactedCount = (it: TrackItem) => activeContacts(it).filter((c) => c.status !== "pendiente").length;
 
 export type StepState = "hecho" | "pendiente" | "alerta";
 export type ManualStep = "cv" | "responsables";
@@ -307,7 +313,7 @@ export type NextAction =
 export function trackSteps(it: TrackItem): TrackStep[] {
   const sent = it.status !== "guardada";
   const n = contactedCount(it);
-  const total = it.contacts?.length ?? 0;
+  const total = activeContacts(it).length;
   const late = it.status === "entrevista" || it.status === "oferta" || it.status === "descartada";
   const manual = (step: ManualStep, real: boolean): TrackStep["toggle"] => (real ? undefined : isMarked(it, step) ? "deshacer" : "hacer");
   const steps: TrackStep[] = [

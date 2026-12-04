@@ -36,7 +36,20 @@ textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--ink); font: inherit; resize: vertical;
 }
 textarea:focus { outline: 2px solid var(--ink); outline-offset: 0; }
-.progress { display: flex; gap: 10px; align-items: center; background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.progress { background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+.progress p { margin: 6px 0 0; }
+.progress .row { align-items: center; gap: 10px; }
+.fases { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.fases li { color: var(--muted); padding-left: 24px; position: relative; }
+.fases li::before { content: ""; position: absolute; left: 0; top: 3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #c5cad1; }
+.fases li.hecho { color: var(--ink); }
+.fases li.hecho::before { content: "✓"; border-color: var(--green); background: var(--green); color: #fff; font-size: 10px; line-height: 12px; text-align: center; }
+.fases li.ahora { color: var(--ink); font-weight: 700; }
+.fases li.ahora::before { border-color: var(--green); }
+.barra { height: 6px; background: #e1e4e8; border-radius: 999px; overflow: hidden; }
+.barra span { display: block; height: 100%; width: 2%; background: var(--green); transition: width 0.4s; }
+.aviso { background: #fff7e0; border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
+.aviso p { margin: 0 0 8px; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #c5cad1; border-top-color: var(--green); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { background: #fdecea; color: #8f3519; border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
@@ -91,3 +104,25 @@ details .ghost { margin-top: 6px; }
 .camino { margin: 0; background: #effbe8; border-radius: 10px; padding: 8px 12px; }
 .camino button { border: 0; background: none; padding: 0; color: var(--green-dark); font-weight: 700; text-decoration: underline; margin-left: 6px; }
 .rol.puede_presentarte { background: #ddeeff; color: #134a85; }
+
+/* Embudo por contacto (0.8.2). */
+.pie { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.embudo { display: flex; flex-wrap: wrap; gap: 0; }
+.embudo button { border: 1px solid var(--line); background: #fff; padding: 6px 12px 6px 18px; font-size: 13px; color: var(--muted); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); margin-right: -4px; }
+.embudo button:first-child { padding-left: 12px; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); border-radius: 8px 0 0 8px; }
+.embudo button.hecho { background: #e4f7d4; color: var(--green-dark); border-color: #e4f7d4; }
+.embudo button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; border-color: var(--green); }
+.pie .link, .descarte .link { margin: 0; font-size: 13px; color: var(--muted); }
+.motivos { background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+.motivos .row { margin-top: 6px; }
+.motivos button { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 5px 12px; font-size: 13px; }
+.motivos button:hover { border-color: var(--ink); }
+.descarte { margin: 0; color: var(--muted); }
+.contact.descartado { opacity: 0.75; }
+.totales { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; }
+.totales button { border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 6px 12px; font-size: 13px; }
+.totales button strong { margin-left: 4px; }
+.totales button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.descartados { margin: 22px 0 0; }
+.descartados summary { font-weight: 700; color: var(--muted); }
+.descartados .list { margin-top: 12px; }

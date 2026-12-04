@@ -12,6 +12,12 @@ type Api = {
   toJson(set: object): string;
   comunesASBuscar(t: Card[], comunes: Record<string, string>): { tipo: string; de: string; url: string }[];
   sumarComunes(t: Card[], nuevas: { url: string; texto: string }[], tipo: string, de: string, max?: number): Card[];
+  unirFichas(a: object | undefined, b: object | undefined): { contexto: Record<string, string>; contactos: { url: string; presentadores?: object[] }[] };
+  partesCon(t: Card[]): string[];
+  etapaOf(c: object): string;
+  embudoOf(c: object): { id: string; label: string }[];
+  totales(c: object[]): Record<string, number>;
+  ESTADO_DE_ETAPA: Record<string, string>;
 };
 const sandbox: { self?: unknown; URL: typeof URL; MARU_CONTACTOS?: Api } = { URL };
 sandbox.self = sandbox;
@@ -109,5 +115,45 @@ describe("referidos internos (0.8.1)", () => {
     expect(X.pestanaOf({ tipo: "recruiter" })).toBe("recruiting");
     expect(X.grupoOf({ rol: "equipo" })).toBe("pares");
     expect(X.rolLabel({ rol: "puede_presentarte" })).toBe("Puede presentarte");
+  });
+});
+
+describe("fichas en dos partes (0.8.2)", () => {
+  const u = (s: string) => `https://www.linkedin.com/in/${s}/`;
+  it("junta las partes, una persona una vez, y recalcula quién te puede presentar", () => {
+    const decide = { contexto: { antiguedad: "Nueva", posts: "", caminos: "c1", orden_notas: "Primero Lía" }, contactos: [{ url: u("lia") }, { url: u("rita") }], promptVersion: "v" };
+    const referidos = { contexto: { antiguedad: "", posts: "Post", caminos: "Por Ana", orden_notas: "" }, contactos: [{ url: u("ana"), nombre: "Ana", conoce: [{ url: u("lia"), nombre: "Lía" }] }, { url: u("rita") }] };
+    const out = X.unirFichas(decide, referidos);
+    expect(out.contactos.map((c) => c.url)).toEqual([u("lia"), u("rita"), u("ana")]);
+    expect(out.contactos[0].presentadores).toEqual([{ nombre: "Ana", url: u("ana") }]);
+    expect(out.contexto).toEqual({ antiguedad: "Nueva", posts: "Post", caminos: "Por Ana", orden_notas: "Primero Lía" });
+    expect(X.unirFichas(undefined, referidos).contactos).toHaveLength(2);
+  });
+  it("sólo pide las partes que tienen tarjetas", () => {
+    expect(X.partesCon([{ url: "a", busqueda: "liderazgo" }])).toEqual(["decide"]);
+    expect(X.partesCon([{ url: "a", busqueda: "liderazgo" }, { url: "b", busqueda: "contacto_lider" }])).toEqual(["decide", "referidos"]);
+  });
+});
+
+describe("embudo por contacto (0.8.2)", () => {
+  it("invitación pendiente → enviada → mensaje; a tus contactos, sólo el mensaje", () => {
+    expect(X.embudoOf({ grado: "2" }).map((e) => e.label)).toEqual(["Invitación pendiente", "Invitación enviada", "Mensaje enviado"]);
+    expect(X.embudoOf({ grado: "1" }).map((e) => e.label)).toEqual(["Mensaje pendiente", "Mensaje enviado"]);
+    expect(X.etapaOf({ estado: "preparada" })).toBe("pendiente");
+    expect(X.etapaOf({ estado: "invitado" })).toBe("enviada");
+    expect(X.etapaOf({ estado: "conectado", grado: "1" })).toBe("pendiente");
+    expect(X.etapaOf({ estado: "mensaje" })).toBe("mensaje");
+    expect(X.ESTADO_DE_ETAPA).toEqual({ pendiente: "sugerido", enviada: "invitado", mensaje: "mensaje" });
+  });
+  it("cuenta cada etapa y los descartados no se copian", () => {
+    const contactos = [
+      { ...ficha("Ana"), estado: "sugerido" },
+      { ...ficha("Beto"), estado: "invitado" },
+      { ...ficha("Caro"), estado: "descartado", descarte: { motivo: "Ya no trabaja ahí" } },
+    ];
+    expect(X.totales(contactos)).toEqual({ pendiente: 1, enviada: 1, mensaje: 0, descartado: 1 });
+    const md = X.toMarkdown({ puesto: "Growth", empresa: "Acme", contactos });
+    expect(md).toContain("Seguimiento: Invitación enviada");
+    expect(md).not.toContain("Caro");
   });
 });

@@ -173,11 +173,25 @@ describe("panel de Maru en los portales (launcher.js)", () => {
     expect(text(win)).toContain("Expected compensation");
     expect(text(win)).toContain("Earliest start date (obligatoria)");
     (shadow(win)!.querySelector('[data-id="0:f9"]') as HTMLElement).click();
-    expect(win.__sent.at(-1)).toEqual({ type: "focus-field", id: "0:f9" });
+    expect(win.__sent.at(-1)).toEqual({ type: "focus-field", id: "0:f9", label: "Earliest start date" });
+    // «Tus datos» también se editan desde el resultado (0.8.2).
+    expect(text(win)).toContain("Tus datos para formularios");
     click(win, "applied");
     await tick();
     expect(win.__sent.some((m) => m.type === "applied-tab")).toBe(true);
     expect(text(win)).toContain("Guardada en tu seguimiento como Postulada.");
+  });
+
+  it("si no encuentra el campo, avisa en vez de no hacer nada (0.8.2)", async () => {
+    const win = load(FORM, undefined, { "focus-field": { ok: false } });
+    await tick();
+    click(win, "go");
+    await tick();
+    click(win, "fill");
+    await tick();
+    (shadow(win)!.querySelector('[data-id="0:f9"]') as HTMLElement).click();
+    await tick();
+    expect(text(win)).toContain("No pudimos llevarte a «Earliest start date»");
   });
 
   it("en el aviso, «Ir al formulario» abre la pestaña Application y, cuando aparece el formulario, la vista previa", async () => {

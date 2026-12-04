@@ -2,6 +2,31 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.8.2 (04/12/2026, parte 1 de 3)
+
+Propuesta aprobada por el dueño (canvas «Maru en los portales», filas de la 0.8.2) después de probar la 0.8.1.
+
+**Contactos: más rápido y sin romperse al final.**
+- La búsqueda corre en segundo plano (`contactos-busqueda.js`, cargado por `background.js`) y no en la página de contactos. Con la página de fondo, Chrome frenaba sus temporizadores a uno por minuto y una búsqueda de 3 a 5 minutos tardaba 40. Ahora se puede cambiar de pestaña o cerrar la página.
+- Cada paso queda guardado. Si algo se corta (Chrome se reinició, se cerró la pestaña de LinkedIn, falló un pedido), «Retomar desde donde quedó» sigue desde ahí sin usar otra búsqueda del cupo. Un perfil o una búsqueda que LinkedIn no dibujó se saltea y la búsqueda sigue.
+- Las fichas se arman en dos partes en paralelo (quién decide y recruiting; referidos internos), cada una con un reintento. Si una falla, la otra se muestra igual, con «Reintentar las fichas que faltan».
+- La página muestra las fases, una barra y el tiempo; los errores dicen el detalle y ofrecen reintentar sin cupo o empezar de cero.
+
+**Panel.**
+- «Ir ↓» en lo que hay que revisar: si el portal volvió a dibujar el formulario, busca el campo por la pregunta; si no lo encuentra, lo dice.
+- «Tus datos para formularios» con «Editar» también en el resultado del autocompletado.
+
+**Embudo por contacto (parte 2).**
+- Cada ficha tiene abajo su embudo: «Invitación pendiente → Invitación enviada → Mensaje enviado». A tus contactos (1.er grado), «Mensaje pendiente → Mensaje enviado». Se toca una etapa para marcarla (y para volver atrás).
+- Con la invitación enviada, el botón pasa a «Copiar mensaje y abrir su perfil» y el mensaje queda a la vista.
+- «Descartar» pide un motivo (No es del área, Ya no trabaja ahí, Otra sede o equipo, Otro motivo). Los descartados salen de las pestañas y quedan abajo, en «Descartados», con «Recuperar».
+- Arriba, cuántos hay en cada etapa; tocar una filtra la lista.
+- En el seguimiento de Maru, los contactos suman «Mensaje enviado» y «Descartado» (los descartados no cuentan como responsables).
+
+**Tus datos.** Los botones Sí/No de autorización de trabajo a veces no respondían (la página guardaba una copia y los botones seguían editando la vieja). Arreglado.
+
+Permisos: no cambian.
+
 ## 0.8.1 (03/12/2026)
 
 Propuesta aprobada por el dueño (canvas «Maru en los portales», fila «Propuesta 0.8.1: contactos en tres partes, con referidos internos»). Incluye la 0.8.0, que no llegó a publicarse.

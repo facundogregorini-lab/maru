@@ -11,8 +11,10 @@
  *   arman en código (`contactos-mensajes.ts`). El idioma y la variante del español se eligen por persona en código.
  * - 2026-12-03.3 (extensión 0.8.1): referidos internos. Contactos tuyos que conocen a un líder o a un recruiter
  *   (rol puede_presentarte: piden la presentación) y pares del equipo (rol par: piden un referido). Hasta 18 fichas.
+ * - 2026-12-04.1 (extensión 0.8.2): las fichas se piden en dos partes en paralelo (quién decide y recruiting;
+ *   referidos internos). Las tarjetas solo_contexto no se eligen.
  */
-export const CONTACTOS_PROMPT_VERSION = "2026-12-03.3";
+export const CONTACTOS_PROMPT_VERSION = "2026-12-04.1";
 
 /** Reglas del pitch y el cuerpo: las usan las fichas y el selector de idioma. */
 const REGLAS_PITCH_CUERPO = `
@@ -69,6 +71,9 @@ Devolvé hasta 18 personas: las 5 más útiles con recomendado=true, de la más 
 - Recruiting según el nivel: para ic o manager, recruiters de GTM, del área o de business (rol recruiting). Para head_director o vp_c, además executive o leadership recruiting y Head of GTM Recruitment (rol recruiting_liderazgo). Priorizá recruiters de las sedes de la vacante y con contactos en común.
 - No elijas People Systems, HRIS, People Ops, HRBP, compensaciones ni beneficios: no reclutan. Sólo si no hay ningún recruiter, podés sumar una persona de RR. HH. y decirlo en señales («no apareció ningún recruiter»). Nunca completes lugares con relleno ni inventes razones («puede orientar sobre el equipo» no es una razón).
 - Sede y equipo: para jefe_directo, par y equipo, descartá gente de otra sede o de otro equipo (field marketing en Reino Unido para un puesto de partner marketing en San Francisco). Un líder global del área sí sirve aunque esté en otra sede.
+
+## Si el pedido es por partes
+Maru puede pedir las fichas en dos partes. Si al final te pide sólo quién decide y recruiting, o sólo referidos internos, elegí únicamente entre las tarjetas sin solo_contexto="si". Las tarjetas solo_contexto sirven para entender a quién conoce cada contacto y para el contexto; no las devuelvas como fichas. Igual completá todo el contexto de la búsqueda.
 
 ## Cada ficha
 - url, nombre y cargo: copiados de la tarjeta o del perfil (cargo: el actual). sede: la ubicación que figura ('' si no figura). grado: 1, 2, 3 o fuera, según la tarjeta.

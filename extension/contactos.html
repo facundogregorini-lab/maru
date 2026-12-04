@@ -20,17 +20,26 @@
       <p id="subtitle" class="muted"></p>
 
       <!-- Buscando: lo que está haciendo Maru en este momento. -->
+      <!-- 0.8.2: la búsqueda corre en segundo plano; acá se ven las fases, la barra y el tiempo. -->
       <div id="progress" class="progress" role="status" hidden>
-        <span class="spinner" aria-hidden="true"></span>
-        <span id="step"></span>
+        <ol id="fases" class="fases"></ol>
+        <div class="barra" aria-hidden="true"><span id="bar"></span></div>
+        <p class="row"><span class="spinner" aria-hidden="true"></span> <span id="step"></span></p>
+        <p id="elapsed" class="muted small"></p>
+        <p class="muted small">Podés cambiar de pestaña o cerrar esta: Maru sigue buscando en segundo plano y lo que lee queda guardado.</p>
       </div>
 
       <div id="error" class="error" role="alert" hidden>
         <p id="error-text"></p>
+        <p id="error-detail" class="muted small" hidden></p>
         <div id="error-actions" class="row"></div>
       </div>
 
       <section id="results" hidden>
+        <div id="faltan" class="aviso" role="status" hidden>
+          <p id="faltan-text"></p>
+          <button id="faltan-retry" class="ghost">Reintentar las fichas que faltan</button>
+        </div>
         <div class="row toolbar">
           <button id="copy-all" class="ghost">Copiar todo</button>
           <button id="export-json" class="ghost">Exportar JSON</button>
@@ -50,8 +59,14 @@
           </p>
         </div>
         <!-- 0.8.1: tres pestañas. Referidos internos tiene cuatro grupos, en orden de prioridad. -->
+        <!-- 0.8.2: cuántos hay en cada etapa del embudo; tocar una filtra la lista. -->
+        <div id="totales" class="totales" role="group" aria-label="Seguimiento de los contactos"></div>
         <div id="tabs" class="tabs" role="tablist" aria-label="Contactos"></div>
         <div id="panel" class="panel" role="tabpanel"></div>
+        <details id="descartados" class="descartados" hidden>
+          <summary></summary>
+          <ol class="list"></ol>
+        </details>
         <p id="stats" class="muted small" hidden></p>
         <p id="quota" class="muted small" hidden></p>
         <button id="again" class="link">Buscar de nuevo (usa una búsqueda de tu cupo)</button>
@@ -105,10 +120,21 @@
           </div>
         </details>
         <p class="state small" role="status"></p>
+        <!-- 0.8.2: el embudo de este contacto. Tocar una etapa la marca; «Descartar» pide un motivo. -->
+        <div class="pie">
+          <div class="embudo" role="group" aria-label="Seguimiento"></div>
+          <button type="button" class="link descartar">Descartar</button>
+        </div>
+        <div class="motivos" hidden>
+          <span class="small">¿Por qué lo descartás?</span>
+          <div class="row"></div>
+        </div>
+        <p class="descarte small" hidden><span></span> <button type="button" class="link recuperar">Recuperar</button></p>
       </li>
     </template>
 
     <script src="contactos-export.js"></script>
+    <script src="contactos-busqueda.js"></script>
     <script src="contactos.js"></script>
   </body>
 </html>

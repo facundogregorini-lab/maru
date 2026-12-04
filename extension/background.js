@@ -4,7 +4,7 @@
 // y, si el formulario está embebido desde un ATS, ese dominio, con permiso pedido en el momento.
 // Desde la 0.6.0, en los portales con permiso se carga solo launcher.js, el botón «Completar con Maru».
 
-importScripts("jobkey.js", "ats.js", "datos-lib.js");
+importScripts("jobkey.js", "ats.js", "datos-lib.js", "contactos-export.js", "contactos-busqueda.js");
 
 const DEFAULT_SERVER = "https://www.marucoach.com";
 /** Sitios de Maru: sólo desde ahí el puente (bridge.js) puede pasar postulaciones a la extensión. */
@@ -484,7 +484,8 @@ function trackFilled(page, post) {
 }
 
 /** Invitado o conectado en LinkedIn = invitación enviada en el seguimiento. «Respondió» lo marca la persona en Maru. */
-const CONTACT_STATUS = { invitado: "enviada", conectado: "enviada" };
+/** Embudo de la página de contactos (0.8.2) → estado en el seguimiento. */
+const CONTACT_STATUS = { invitado: "enviada", conectado: "enviada", mensaje: "mensaje", descartado: "descartado" };
 
 /** Lo que va al seguimiento de un set de contactos: nombre, cargo, rol, link, invitación y estado. Nada más. */
 function contactsPayload(set) {
@@ -638,7 +639,8 @@ async function markInvited(url) {
   const changed = new Set();
   for (const set of sets) {
     for (const c of set.contactos || []) {
-      if (c.url === target && c.estado !== "invitado") {
+      // Sólo avanza: si ya le mandó el mensaje, no vuelve a «Invitación enviada».
+      if (c.url === target && (!c.estado || c.estado === "sugerido" || c.estado === "preparada")) {
         c.estado = "invitado";
         changed.add(set.key);
       }
@@ -722,7 +724,7 @@ async function panelState(tab, page) {
   const applied = (await appliedJobs())[self.maruJobKey(ctx.url)];
   const set = (await contactSets()).find((s) => s.key === key && s.estado === "listo");
   const contacts = set ? set.contactos || [] : [];
-  const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado").length;
+  const invited = contacts.filter((c) => c.estado === "invitado" || c.estado === "conectado" || c.estado === "mensaje").length;
   const post = ctx.post;
   const { quota } = await chrome.storage.local.get("quota");
   const datos = ctx.datos || (ctx.extras ? self.MARU_DATOS.fromExtras(ctx.extras) : null);
@@ -736,7 +738,7 @@ async function panelState(tab, page) {
     steps: [
       { label: "CV a medida", done: !!(post && post.cvHtml) },
       { label: applied ? `Postulación enviada el ${fmtDay(applied)}` : "Postulación sin enviar", done: !!applied },
-      { label: invited ? `Responsables contactados: ${invited} de ${contacts.length}` : "Responsables sin contactar", done: invited > 0 },
+      { label: invited ? `Responsables contactados: ${invited} de ${contacts.filter((c) => c.estado !== "descartado").length}` : "Responsables sin contactar", done: invited > 0 },
     ],
   };
 }
@@ -859,8 +861,13 @@ async function panelMessage(msg, tab) {
     const id = String(msg.id || "");
     const frame = Number(id.split(":")[0]);
     if (!Number.isInteger(frame) || !id.includes(":")) return { ok: false };
-    await run(tab.id, (fid) => window.__maru && window.__maru.focusField(fid), [id.slice(id.indexOf(":") + 1)], [frame]).catch(() => {});
-    return { ok: true };
+    const label = String(msg.label || "").slice(0, 200);
+    const fid = id.slice(id.indexOf(":") + 1);
+    const go = (frames) => run(tab.id, (f, l) => !!(window.__maru && window.__maru.focusField(f, l)), [fid, label], frames).catch(() => []);
+    // Si el iframe se recargó y perdió el campo, se prueba en la página principal por la etiqueta.
+    let found = (await go([frame])).some((r) => r.result);
+    if (!found && frame !== 0) found = (await go([0])).some((r) => r.result);
+    return { ok: found };
   }
   if (msg.type === "view-cv") return viewCv(tab);
   if (msg.type === "open-maru") {
@@ -957,6 +964,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "contact-invited" && sender.id === chrome.runtime.id && sender.tab && /^https:\/\/([a-z]+\.)?linkedin\.com\//.test(sender.tab.url || "")) {
     markInvited(msg.url || sender.tab.url);
+    return;
+  }
+  if (msg.type === "contacts-search" && sender.id === chrome.runtime.id && (sender.url || "").startsWith(chrome.runtime.getURL("contactos.html")) && typeof msg.key === "string") {
+    // La búsqueda corre acá y no en la página (0.8.2): Chrome frena las pestañas ocultas y la búsqueda tardaba 40 minutos.
+    const modo = ["nuevo", "retomar", "fichas"].includes(msg.modo) ? msg.modo : "nuevo";
+    const t = sender.tab || {};
+    const run = self.MARU_BUSQUEDA.buscar(msg.key, modo, { windowId: t.windowId, index: t.index, tabId: t.id });
+    run.then((r) => {
+      if (r && r.ok) syncContacts(msg.key).catch(() => {});
+    });
+    sendResponse({ ok: true });
     return;
   }
   if (msg.type === "sync-contacts" && sender.id === chrome.runtime.id && (sender.url || "").startsWith(chrome.runtime.getURL("contactos.html")) && typeof msg.key === "string") {

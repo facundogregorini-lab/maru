@@ -12,7 +12,7 @@ const Contact = z.object({
   role: z.string().max(200).default(""),
   kind: z.string().max(40).default(""),
   note: z.string().max(600).optional(),
-  status: z.enum(["pendiente", "enviada", "respondio"]).default("pendiente"),
+  status: z.enum(["pendiente", "enviada", "mensaje", "respondio", "descartado"]).default("pendiente"),
 });
 
 const Body = z.object({
