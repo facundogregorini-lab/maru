@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T18:30:50.772Z",
+  "generatedAt": "2026-12-06T18:13:00.419Z",
   "boards": [
     {
       "name": "1Password",
@@ -470,7 +470,7 @@
       "region": "us"
     },
     {
-      "name": "Anthropic",
+      "name": "anthropic",
       "sourceId": "greenhouse",
       "slug": "anthropic",
       "region": "us"
