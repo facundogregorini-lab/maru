@@ -6,21 +6,6 @@
       "call": "google_jobs",
       "params": {
         "engine": "google_jobs",
-        "q": "recursos humanos Bariloche",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 7,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
         "q": "logística Bariloche",
         "location": "Argentina",
         "gl": "ar",
@@ -20285,6 +20270,22 @@
       "consumed": null,
       "quota": {},
       "error": "El proveedor no respondió a tiempo. No se reintentó la consulta."
+    },
+    {
+      "at": "2026-12-07T10:27:06.334Z",
+      "provider": "serpapi",
+      "call": "account",
+      "params": {},
+      "rows": 0,
+      "consumed": 0,
+      "quota": {
+        "plan_name": "Free Plan",
+        "plan_searches_left": 0,
+        "total_searches_left": 0,
+        "searches_per_month": 250,
+        "this_month_usage": 250,
+        "plan_monthly_price": 0
+      }
     }
   ]
 }
