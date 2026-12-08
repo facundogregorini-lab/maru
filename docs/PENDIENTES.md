@@ -14,13 +14,24 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - detecta conflictos: fechas faltantes, invertidas o futuras, cargos duplicados y datos incompletos.
 
   `cifrasSinRespaldo` separa una cifra inventada de una de otra empresa. `aniosInflados` detecta «15+ years» cuando el cálculo da menos. Tests: `tests/cv2-evidencia.test.ts`. Todavía no la usa ninguna ruta.
-- [ ] Etapa 2, lectura de la vacante (requisitos con tipo y peso, elegibilidad aparte).
-- [ ] Etapa 3, cruce requisito ↔ evidencia y puntajes separados (encaje, comunicación, riesgo de elegibilidad).
+- [x] **Etapa 2, lectura de la vacante.** `/api/analyze` pide con `AnalysisIASchema`:
+  - `requisitos`: tipo obligatorio o deseable, categoría, importancia, si es explícito o inferido, términos ATS y cita;
+  - `elegibilidad`: permisos, ciudadanía, ubicación, títulos habilitantes, clearance;
+  - `nivel_esperado` y `prioridades`.
+
+  `normalizarAnalisis` (`src/lib/cv2/vacante.ts`) saca los repetidos, pasa a elegibilidad lo que es un permiso, asigna ids `R1…Rn` y pesos que suman exactamente 100 (mayor resto) y mantiene `requisitos_clave` para lo que ya lo usa. Las sesiones viejas siguen andando: todo lo de V2 es opcional en `Analysis`.
+- [x] **Etapa 3, cruce requisito ↔ evidencia** (`src/lib/cv2/cruce.ts`, `src/lib/cv2/servidor.ts`, `CRUCE_SYSTEM`). Una llamada con Haiku clasifica cada requisito como `cumple`, `parcial`, `desconocido` (puede tenerlo, pero no está escrito) o `no_demostrado`, con los ids de evidencia que lo respaldan. Las respuestas a las preguntas son evidencia confirmada (`P1…`). El código corrige lo que la IA propone:
+  - descarta ids que no existen;
+  - un «cumple» sin evidencia pasa a «desconocido», y uno respaldado sólo por un CV de Maru, a «parcial»;
+  - los «X+ años» se comparan con los años calculados por fechas.
+
+  Después calcula tres cosas separadas: el **encaje** (Σ peso × estado), los **obligatorios** (cumplidos y faltantes, fuera del puntaje) y el **riesgo** de quedar afuera (alto, medio o bajo, con motivos). Además, ordena las preguntas por impacto y suma las contradicciones del perfil. Todavía no lo llama ninguna ruta: entra con la etapa 4.
 - [ ] Etapa 4, estrategia y redacción citando evidencia, con control de hechos.
 - [ ] Etapa 5, tres revisores (Haiku) y hasta 2 ciclos con control de regresión.
 - [ ] Etapa 6, resultado para la persona (matriz, brechas, preguntas, estrategia; «Compatibilidad ATS» pasa a «Términos de la vacante cubiertos»).
 - [ ] Etapa 7, PDF validado contra el texto del CV.
 - [ ] Etapa 8, fixtures y evaluaciones de regresión.
+
 ## Radar: Google DeepMind y DeepSeek sin búsquedas (08/12/2026)
 
 Pedido del dueño (08/12/2026): DeepMind, DeepSeek y Meta, en P1 de IA, no traían búsquedas.

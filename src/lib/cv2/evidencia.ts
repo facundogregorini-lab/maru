@@ -9,7 +9,7 @@ import type { Profile } from "../schemas";
 export type Fuente = "linkedin" | "cv" | "texto" | "respuesta" | "cv_de_maru";
 /** reportado: lo dice la fuente; confirmado: lo dijo la persona en una respuesta; inferido: lo dedujo Maru. */
 export type EstadoEvidencia = "reportado" | "confirmado" | "corroborado" | "inferido" | "en_conflicto" | "faltante";
-export type TipoEvidencia = "cargo" | "descripcion" | "logro" | "aptitud" | "educacion" | "certificacion" | "idioma" | "resumen";
+export type TipoEvidencia = "cargo" | "descripcion" | "logro" | "aptitud" | "educacion" | "certificacion" | "idioma" | "resumen" | "respuesta";
 
 export type UnidadMetrica = "porcentaje" | "multiplicador" | "moneda" | "personas" | "mercados" | "cantidad";
 
@@ -211,7 +211,10 @@ function alcanceDe(textos: string[]): Alcance {
 /** Marca que `applyGapAnswers` agrega a los datos que completó la persona. */
 const RESPUESTA = /\(dato aportado por la persona[^)]*\)\s*$/;
 
-export function construirEvidencia(profile: Profile, opts: { fuente?: Fuente; hoy?: Date } = {}): CareerProfile {
+/** Una respuesta de la persona a una pregunta de la postulación: cuenta como evidencia confirmada. */
+export type RespuestaPersona = { pregunta: string; respuesta: string };
+
+export function construirEvidencia(profile: Profile, opts: { fuente?: Fuente; hoy?: Date; respuestas?: RespuestaPersona[] } = {}): CareerProfile {
   const fuente = opts.fuente ?? "cv";
   const hoy = opts.hoy ?? new Date();
   const base = fuente === "cv_de_maru" ? "inferido" : "reportado";
@@ -270,6 +273,13 @@ export function construirEvidencia(profile: Profile, opts: { fuente?: Fuente; ho
   for (const c of profile.certificaciones) evidencias.push({ id: cert(), tipo: "certificacion", experiencia: null, empresa: c.emisor, periodo: c.anio, texto: [c.nombre, c.emisor].filter(Boolean).join(", "), metricas: [], fuente, estado: base });
   const idi = n("I");
   for (const l of profile.idiomas) evidencias.push({ id: idi(), tipo: "idioma", experiencia: null, empresa: "", periodo: "", texto: l.nivel ? `${l.idioma} (${l.nivel})` : l.idioma, metricas: [], fuente, estado: base });
+
+  const resp = n("P");
+  for (const r of opts.respuestas ?? []) {
+    const texto = r.respuesta.trim();
+    // Las respuestas rápidas tipo «No», «Necesito sponsor» también cuentan: dicen algo de la persona.
+    if (texto) evidencias.push({ id: resp(), tipo: "respuesta", experiencia: null, empresa: "", periodo: "", texto: `${r.pregunta.trim()} → ${texto}`.slice(0, 1600), metricas: extraerMetricas(texto), fuente: "respuesta", estado: "confirmado" });
+  }
 
   const intervalo = (x: ExperienciaEvidencia): Intervalo | null => {
     if (x.meses === null) return null;
