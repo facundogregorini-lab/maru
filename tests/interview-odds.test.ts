@@ -370,7 +370,7 @@ describe("eventos y calibración", () => {
 describe("encaje de tarjetas guardadas antes de la estimación", () => {
   const mk = (over: Partial<TrackItem>): TrackItem => ({ id: "abc123def", title: "Head of Growth", company: "ARQ", jobUrl: "", status: "guardada", artifacts: [], notes: "", createdAt: 0, updatedAt: 0, ...over });
 
-  it("pide sólo las de Match, activas, sin encaje y sin intento reciente", async () => {
+  it("busca las activas sin encaje y sin intento reciente, tengan o no id del inventario", async () => {
     const { pendingFit, RETRY_MS } = await import("@/lib/odds/backfill");
     const items = [
       mk({}),
@@ -381,8 +381,8 @@ describe("encaje de tarjetas guardadas antes de la estimación", () => {
       mk({ id: "eee333fff" }),
     ];
     const attempts = { ccc222ddd: { at: 1000, found: false }, eee333fff: { at: 1000, found: true } };
-    expect(pendingFit(items, attempts, 2000).map((i) => i.id)).toEqual(["abc123def"]);
-    expect(pendingFit(items, attempts, 2000 + RETRY_MS).map((i) => i.id)).toEqual(["abc123def", "ccc222ddd"]);
+    expect(pendingFit(items, attempts, 2000).map((i) => i.id)).toEqual(["abc123def", "t1a2b3c4"]);
+    expect(pendingFit(items, attempts, 2000 + RETRY_MS).map((i) => i.id)).toEqual(["abc123def", "t1a2b3c4", "ccc222ddd"]);
   });
 
   it("une por id y, si el inventario agrupó copias, por puesto y empresa", async () => {
@@ -398,11 +398,24 @@ describe("encaje de tarjetas guardadas antes de la estimación", () => {
   it("explica por qué no hay estimación", async () => {
     const { hintFor } = await import("@/lib/odds/backfill");
     const st = { hasProfile: true, running: false, attempts: {} };
-    expect(hintFor(mk({ id: "t1a2b3c4" }), st)).toBe("sin_origen");
-    expect(hintFor(mk({}), { ...st, hasProfile: false })).toBe("sin_perfil");
+    expect(hintFor(mk({}), st)).toBeUndefined();
+    expect(hintFor(mk({}), { ...st, hasProfile: false, attempts: { abc123def: { at: 1, found: false } } })).toBe("sin_perfil");
     expect(hintFor(mk({}), { ...st, attempts: { abc123def: { at: 1, found: false } } })).toBe("no_esta");
     expect(hintFor(mk({}), { ...st, running: true })).toBe("midiendo");
     expect(hintFor(mk({ fit: { score: 70, source: "match", at: 0 } }), st)).toBeUndefined();
+  });
+
+  it("encuentra la tarjeta por link o por puesto y empresa, en Match o en el Radar", async () => {
+    const { findFit } = await import("@/lib/odds/backfill");
+    const bd = { rol: { puntos: 32, max: 40, razon: "" }, seniority: { puntos: 20, max: 25, razon: "" }, requisitos: { puntos: 15, max: 20, razon: "" }, preferencias: { puntos: 0, max: 15, razon: "" } };
+    const m = { id: "999999aaa", title: "Head of Performance Marketing", company: "OpenAI", breakdown: bd, eligibility: { status: "elegible", evidence: [] }, sources: [{ url: "https://jobs.ashbyhq.com/openai/123", applyUrl: "" }] } as unknown as RankedItem;
+    const radarJob = { url: "https://arq.com/careers/head-growth", title: "Head of Growth - Argentina", companyName: "ARQ", match: { score: 70, eligibility: "eligible" as const, eligibilityEvidence: [], breakdown: [{ id: "experiencia", known: true, score: 72, weight: 40 }] } };
+    const src = { saved: new Map(), match: [m], radar: [radarJob] };
+    // Por link (aunque cambie el formato) y sin id del inventario.
+    expect(findFit(mk({ id: "t9", title: "Otro título", company: "X", jobUrl: "https://jobs.ashbyhq.com/openai/123/?utm_source=li" }), src)?.fit).toEqual({ score: 79, source: "match" });
+    // Por puesto y empresa en el Radar.
+    expect(findFit(mk({ id: "t8", title: "Head of Growth - Argentina", company: "arq" }), src)?.fit).toEqual({ score: 72, source: "radar" });
+    expect(findFit(mk({ id: "t7", title: "Nada", company: "Nadie" }), src)).toBeNull();
   });
 
   it("setFit guarda el encaje medido y la estimación aparece", () => {

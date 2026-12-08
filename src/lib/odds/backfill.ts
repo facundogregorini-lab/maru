@@ -1,28 +1,31 @@
 import type { RankedItem } from "../match/ranking";
-import type { TrackItem } from "../tracker";
+import { normalizeUrl, type TrackInput, type TrackItem } from "../tracker";
+import { trackFitFromMatch, trackFitFromRadar } from "./fit";
 
 /**
- * Tarjetas guardadas antes de la estimación de entrevista: no tienen encaje. Las que vinieron de Match (su id es el
- * del inventario) se vuelven a puntuar con el mismo ranking por reglas, sin IA, como si estuvieran guardadas.
- * Las demás (link pegado en Postular, Radar viejo) no tienen de dónde sacarlo.
+ * Tarjetas guardadas antes de la estimación de entrevista: no tienen encaje. Se busca la misma búsqueda en Match
+ * (ranking por reglas, sin IA) y en el Radar de la persona: por id del inventario, por link o por puesto y empresa.
+ * Muchas tarjetas no tienen el id del inventario aunque vengan de Match (guardadas desde Oportunidades del Radar o
+ * desde la extensión), así que el id no alcanza.
  */
 
 /** Id del inventario de Match (el mismo criterio que usa el tablero para buscar el texto del aviso). */
 export const isInventoryId = (id: string) => /^[a-f0-9]{6,40}$/.test(id);
 
 /** Cómo está el encaje de una tarjeta que no lo tiene, para explicarlo en el módulo. */
-export type FitHint = "midiendo" | "sin_perfil" | "no_esta" | "sin_origen";
+export type FitHint = "midiendo" | "sin_perfil" | "no_esta";
 
-export const ATTEMPTS_KEY = "maru:tracker:encaje:v1";
+// v2: desde que también se busca por link y por puesto + empresa, se reintenta lo que la v1 no encontró.
+export const ATTEMPTS_KEY = "maru:tracker:encaje:v2";
 /** Una búsqueda que no apareció se vuelve a probar a la semana (el inventario cambia). */
 export const RETRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Attempts = Record<string, { at: number; found: boolean }>;
 
-/** Tarjetas sin encaje que vale la pena pedir ahora: activas, de Match y sin un intento reciente. */
+/** Tarjetas sin encaje que vale la pena buscar ahora: activas y sin un intento reciente. */
 export function pendingFit(items: TrackItem[], attempts: Attempts, now: number): TrackItem[] {
   return items.filter((it) => {
-    if (it.fit || !isInventoryId(it.id)) return false;
+    if (it.fit) return false;
     if (it.status !== "guardada" && it.status !== "postulada") return false;
     const a = attempts[it.id];
     return !a || (!a.found && now - a.at > RETRY_MS);
@@ -63,11 +66,45 @@ export function matchBack(cards: TrackItem[], saved: RankedItem[]): Map<string, 
   return out;
 }
 
+/** Vacante del Radar con su evaluación (lo que devuelve /api/radar/oportunidades). */
+export type RadarJobLike = { url: string; title: string; companyName: string; match: Parameters<typeof trackFitFromRadar>[0] };
+
+const nameKey = (title: string, company: string) => `${fold(title)}|${fold(company)}`;
+const matchUrls = (m: RankedItem) => (m.sources ?? []).flatMap((s) => [s.applyUrl, s.url]).filter((u): u is string => !!u && !u.startsWith("maru:")).map(normalizeUrl);
+
+/**
+ * El encaje de una tarjeta, buscándola en orden: id del inventario, link (Match y Radar) y puesto + empresa
+ * (Match y Radar). Sólo vale una vacante del Radar ya evaluada. null: no está en ningún lado.
+ */
+export function findFit(card: TrackItem, src: { saved: Map<string, RankedItem>; match: RankedItem[]; radar: RadarJobLike[] }): Pick<TrackInput, "fit" | "eligibility"> | null {
+  const fromMatch = (m: RankedItem | undefined) => {
+    if (!m) return null;
+    const r = trackFitFromMatch(m);
+    return r.fit ? r : null;
+  };
+  const fromRadar = (j: RadarJobLike | undefined) => {
+    if (!j?.match) return null;
+    const r = trackFitFromRadar(j.match);
+    return r.fit ? r : null;
+  };
+  const byId = fromMatch(src.saved.get(card.id));
+  if (byId) return byId;
+  const url = normalizeUrl(card.jobUrl);
+  if (url) {
+    const m = fromMatch(src.match.find((x) => matchUrls(x).includes(url)));
+    if (m) return m;
+    const r = fromRadar(src.radar.find((j) => normalizeUrl(j.url) === url));
+    if (r) return r;
+  }
+  if (!card.title || !card.company) return null;
+  const key = nameKey(card.title, card.company);
+  return fromMatch(src.match.find((x) => nameKey(x.title, x.company) === key)) ?? fromRadar(src.radar.find((j) => nameKey(j.title, j.companyName) === key));
+}
+
 /** El texto que explica por qué una tarjeta no tiene estimación. */
 export function hintFor(it: TrackItem, state: { hasProfile: boolean; running: boolean; attempts: Attempts }): FitHint | undefined {
   if (it.fit) return undefined;
-  if (!isInventoryId(it.id)) return "sin_origen";
-  if (!state.hasProfile) return "sin_perfil";
-  if (state.attempts[it.id]?.found === false) return "no_esta";
-  return state.running ? "midiendo" : undefined;
+  if (state.running) return "midiendo";
+  if (state.attempts[it.id]?.found === false) return state.hasProfile ? "no_esta" : "sin_perfil";
+  return undefined;
 }
