@@ -4,8 +4,8 @@
 
 Pedido del dueño: en cada tarjeta del Seguimiento, la probabilidad estimada de una primera entrevista, el potencial y lo que suma la próxima acción, con un modelo determinístico y versionado. Detalle, decisiones y calibración: `docs/PROB-ENTREVISTA.md`.
 
-- [x] **Modelo, encaje, tarjeta, eventos y calibración** (rama `claude/compassionate-carson-66ny8v`, PR abierta). `src/lib/odds/*`, `src/components/tracker/InterviewOdds.tsx`; Match, Radar y la postulación pasan el encaje (rol + nivel + requisitos, sin preferencias) y la elegibilidad a la tarjeta. Tests: `tests/interview-odds.test.ts`. Capturas: `docs/capturas/prob-entrevista/`.
-- [ ] **Aprobación del dueño para mergear** (mergear a `main` despliega a producción).
+- [x] **Modelo, encaje, tarjeta, eventos y calibración** (PR #311, mergeada a `main` el 08/12/2026 con aprobación del dueño). `src/lib/odds/*`, `src/components/tracker/InterviewOdds.tsx`; Match, Radar y la postulación pasan el encaje (rol + nivel + requisitos, sin preferencias) y la elegibilidad a la tarjeta. Tests: `tests/interview-odds.test.ts`. Capturas: `docs/capturas/prob-entrevista/`.
+- [ ] Confirmar en producción el módulo en tarjetas reales y que lleguen los eventos `prob_*` a PostHog.
 - [ ] Sumar seniority y lugar a la foto de la predicción para cortar la calibración por segmento.
 - [ ] Con 400 resultados y 30 entrevistas: primera recalibración (ver el doc).
 
