@@ -220,7 +220,7 @@ Sin Apify (20/11/2026) los avisos locales se van cerrando: al 07/12 quedaban abi
 - `match-weekly` tiene el paso **«Apify Argentina (tope mensual)»**: Bumeran y Computrabajo, 10 palabras por fuente (Computrabajo tiene 6), 100 filas por búsqueda, 3 en paralelo, con `--budget-source=account`.
 - **Está apagado** hasta que el dueño cargue la variable del repo `APIFY_MENSUAL_USD` (Settings → Secrets and variables → Actions → Variables). Es el tope del mes en dólares (0 a 35), comparado contra el uso real de la cuenta: la corrida frena antes de pasarlo. Sin la variable, en 0, o sin el secret `APIFY_TOKEN`, el paso no hace nada.
 - Peor caso por semana: Bumeran 10 × (US$0,02 + 100 × 0,001) ≈ US$1,20 y Computrabajo 6 × (US$0,02 + 100 × 0,0015) ≈ US$1,02: unos **US$2,2 por semana, US$9 por mes**. Con un tope menor, la última semana del mes corre menos o nada.
-- **Hace falta la aprobación del dueño del monto** antes de cargar la variable (regla de topes de este documento).
+- **Decisión del dueño (08/12/2026): gasto 0.** La variable no se carga. Activarlo requiere una aprobación nueva del monto.
 
 ## SerpApi: búsquedas agotadas fuera de Maru (07/12/2026)
 

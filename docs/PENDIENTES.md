@@ -6,7 +6,7 @@ Pedido del dueño: revisar cómo se actualiza la base. Al 07/12: 12.613 búsqued
 
 - [x] Sync diaria con 35 minutos de presupuesto (antes 20: quedaban ~76 bolsas sin leer por corrida). `match-sync.yml`.
 - [x] Paso semanal de Apify Argentina (Bumeran + Computrabajo) con tope mensual, **apagado** hasta que el dueño cargue `APIFY_MENSUAL_USD`. Ver `docs/IMPORTACIONES.md`.
-- [ ] **Dueño:** aprobar el monto y cargar la variable `APIFY_MENSUAL_USD` (peor caso ≈ US$9/mes).
+- [x] Apify: el dueño decidió el 08/12/2026 **no gastar** (tope 0). La variable `APIFY_MENSUAL_USD` queda sin cargar y el paso no corre.
 - [ ] **Dueño:** revisar en el panel de SerpApi quién usó ~205 búsquedas entre el 30/11 y el 07/12 (Maru no las registró). Se renuevan con el ciclo mensual de la cuenta.
 
 ## Seguimiento: probabilidad estimada de entrevista (plan en curso, desde 08/12/2026)
