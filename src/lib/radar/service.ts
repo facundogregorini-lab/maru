@@ -323,7 +323,7 @@ export async function readSettings(uid: string): Promise<RadarSettings> {
 
 /* ---------- Vacantes detectadas ---------- */
 
-const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, workable: 0, smartrecruiters: 0, teamtailor: 0, recruitee: 0, personio: 0, bamboohr: 0, workday: 0, jsonld: 1, careers: 2 };
+const PROVIDER_RANK: Record<SourceProvider, number> = { greenhouse: 0, lever: 0, ashby: 0, workable: 0, smartrecruiters: 0, teamtailor: 0, recruitee: 0, personio: 0, bamboohr: 0, workday: 0, googlecareers: 0, jsonld: 1, embedded: 1, careers: 2 };
 
 /**
  * Duplicados entre fuentes de una misma empresa: misma URL canónica = misma vacante (gana la del ATS).

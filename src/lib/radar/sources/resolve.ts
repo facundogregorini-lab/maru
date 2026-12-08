@@ -1,7 +1,7 @@
 import { load } from "cheerio";
 import { companyDomain, fold, hostOf } from "../identity";
 import type { CompanySource, SourceProvider } from "../types";
-import { parseJsonLdJobs, robotsAllowed } from "./adapters";
+import { findEmbeddedJobs, googleCareersQuery, looksLikeAppShell, parseJsonLdJobs, robotsAllowed } from "./adapters";
 import { NetError, assertSafeUrl, explainError, safeGet, safeGetJson, safeGetPrefix, sanitizeError, type NetOptions } from "./net";
 
 /**
@@ -11,10 +11,11 @@ import { NetError, assertSafeUrl, explainError, safeGet, safeGetJson, safeGetPre
  *    scripts embebidos, llamadas a las APIs de los ATS y job ids de Greenhouse (gh_jid);
  * 3. antes de rendirse, se prueban los ATS conocidos con boards candidatos sacados del dominio, del subdominio y del
  *    nombre (feverup, openai, spacex…), y se acepta sólo si la API pública responde con vacantes;
- * 4. si no hay ATS y robots lo permite, JSON-LD JobPosting; 5. si nada, `manual`.
+ * 4. si no hay ATS y robots lo permite, JSON-LD JobPosting; 5. si la página se arma con JavaScript, búsquedas
+ *    embebidas en su código (`embedded`); 6. si nada, `manual`. Google Careers cuenta como ATS (`googlecareers`).
  */
 
-export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday">;
+export type AtsProvider = Extract<SourceProvider, "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday" | "googlecareers">;
 export type AtsRef = { provider: AtsProvider; boardId: string; region?: "us" | "eu" };
 
 const BAD_SLUGS = new Set(["embed", "jobs", "job_board", "v1", "v3", "api", "posting-api", "careers", "js", "www", "apply", "j", "widget", "accounts", "postings", "job-board", "static", "assets", "cdn"]);
@@ -28,6 +29,8 @@ export function atsFromUrl(raw: string): AtsRef | null {
   } catch {
     return null;
   }
+  const google = googleCareersQuery(u.toString());
+  if (google) return { provider: "googlecareers", boardId: google };
   const host = u.hostname.toLowerCase();
   const parts = u.pathname.split("/").filter(Boolean);
   const eu = host.includes(".eu.") ? "eu" : "us";
@@ -84,6 +87,7 @@ const INLINE: RegExp[] = [
   /https?:\\?\/\\?\/[a-z0-9-]+\.jobs\.personio\.(?:de|com)/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.bamboohr\.com/g,
   /https?:\\?\/\\?\/[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com(?:\\?\/[A-Za-z]{2}-[A-Z]{2})?\\?\/[A-Za-z0-9_-]+/g,
+  /https?:\\?\/\\?\/(?:www\.)?google\.com\\?\/about\\?\/careers\\?\/applications\\?\/jobs\\?\/results\\?\/?\?[^"'\s<>\\]+/g,
 ];
 
 /** Busca un ATS en el HTML (links, iframes, scripts y su código). Devuelve el más frecuente. */
@@ -91,7 +95,7 @@ export function atsInHtml(html: string, baseUrl: string): AtsRef | null {
   const $ = load(html);
   const counts = new Map<string, { ref: AtsRef; n: number }>();
   const add = (abs: string) => {
-    const ref = atsFromUrl(abs.replace(/\\\//g, "/"));
+    const ref = atsFromUrl(abs.replace(/\\\//g, "/").replace(/&amp;/g, "&"));
     if (!ref) return;
     const k = `${ref.provider}:${ref.boardId.toLowerCase()}`;
     const cur = counts.get(k) ?? { ref, n: 0 };
@@ -259,6 +263,11 @@ export async function resolveSource(careersUrl: string, net: NetOptions = {}, op
     const probed = await probe(ids);
     if (probed) return found(probed, page.url, ids.length ? "Board de Greenhouse confirmado por los avisos de la página" : "Board encontrado probando los ATS y confirmado por su API", attempts);
     if (parseJsonLdJobs(page.text, page.url).length) return { provider: "jsonld", externalBoardId: null, resolvedUrl: page.url, status: "pending", statusNote: "La página publica JobPosting (JSON-LD)", attempts };
+    // Páginas que se arman con JavaScript (talent.deepseek.com): las búsquedas pueden venir en su propio código.
+    if (looksLikeAppShell(page.text)) {
+      const emb = await findEmbeddedJobs(page.text, page.url, counted).catch(() => null);
+      if (emb) return { provider: "embedded", externalBoardId: null, resolvedUrl: page.url, status: "pending", statusNote: `La página trae ${emb.doc.jobs.length} búsquedas en su código`, attempts };
+    }
     const other = unsupportedAts(page.text);
     return { provider: "careers", externalBoardId: null, resolvedUrl: page.url, status: "manual", statusNote: other ? `Usa ${other}, que Radar todavía no lee. Si conocés otro link de empleos, agregalo.` : "No encontramos un ATS público ni avisos en la página. Si conocés el link de Greenhouse, Lever, Ashby u otro ATS, agregalo.", attempts };
   }

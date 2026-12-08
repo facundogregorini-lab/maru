@@ -77,7 +77,7 @@ export type RadarJobsCompany = { key: string; name: string; jobs: RadarJobEntry[
 export type RadarJobsFile = { generatedAt: string; companies: RadarJobsCompany[] };
 
 /** Proveedores del Radar cuyos avisos se pasan tal cual: Match no tiene conector para ellos. */
-export const RADAR_ONLY_PROVIDERS = new Set(["personio", "workable", "jsonld", "careers"]);
+export const RADAR_ONLY_PROVIDERS = new Set(["personio", "workable", "googlecareers", "jsonld", "embedded", "careers"]);
 
 /** Si una fuente del Radar aporta sus avisos ya leídos (en vez de que Match lea su bolsa). */
 export function radarOnlySource(s: CompanySource): boolean {

@@ -14,7 +14,7 @@ import { resolveSource } from "./resolve";
  * "Revisar ahora", el script `scripts/radar-monitor.ts` o la ruta protegida /api/radar/worker.
  */
 
-export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, workable: 1, smartrecruiters: 2, teamtailor: 2, recruitee: 2, personio: 2, bamboohr: 2, workday: 1, jsonld: 1, careers: 2 };
+export const CONCURRENCY: Record<SourceProvider, number> = { greenhouse: 3, lever: 2, ashby: 2, workable: 1, smartrecruiters: 2, teamtailor: 2, recruitee: 2, personio: 2, bamboohr: 2, workday: 1, googlecareers: 1, jsonld: 1, embedded: 1, careers: 2 };
 
 export type WorkerOptions = {
   companyIds?: string[];
@@ -70,7 +70,7 @@ export async function checkSource(source: CompanySource, opts: { net: NetOptions
   const net: NetOptions = { ...opts.net, onAttempt: () => { item.attempts++; opts.net.onAttempt?.(); } };
   let s: CompanySource = { ...source, lastAttemptAt: opts.now().toISOString() };
 
-  if (opts.reresolve || s.provider === "careers" || (s.provider !== "jsonld" && !s.externalBoardId)) {
+  if (opts.reresolve || s.provider === "careers" || (s.provider !== "jsonld" && s.provider !== "embedded" && !s.externalBoardId)) {
     const [company] = await repos.companies.getMany([s.companyId]);
     const r = await resolveSource(s.careersUrl, net, { companyName: company?.name, companyDomain: company?.canonicalDomain });
     s = { ...s, provider: r.provider, externalBoardId: r.externalBoardId, region: r.region, resolvedUrl: r.resolvedUrl, status: r.status, statusNote: r.statusNote, resolvedAt: opts.now().toISOString() };

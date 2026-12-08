@@ -94,7 +94,7 @@ export async function weeklySuggestions(uid: string, now = new Date()): Promise<
     const role = roles.get(ids[i]);
     const parts = [shared.length ? `Es de ${shared.join(" y ")}, como ${n === 1 ? "1 empresa" : `${n} empresas`} que seguís` : ""];
     if (role) parts.push(`tiene ${role.count === 1 ? "1 vacante abierta" : `${role.count} vacantes abiertas`} de ${[...families].map((f) => FAMILY_LABEL[f]).join(" o ")}`);
-    const signals: Signal[] = role ? [{ text: `${role.count} ${role.count === 1 ? "vacante abierta" : "vacantes abiertas"} de tu área`, source: role.provider === "jsonld" ? "Página de Careers (JSON-LD)" : `ATS oficial (${role.provider})`, date: role.at.slice(0, 10) }] : [];
+    const signals: Signal[] = role ? [{ text: `${role.count} ${role.count === 1 ? "vacante abierta" : "vacantes abiertas"} de tu área`, source: role.provider === "jsonld" ? "Página de Careers (JSON-LD)" : role.provider === "embedded" ? "Página de Careers" : `ATS oficial (${role.provider})`, date: role.at.slice(0, 10) }] : [];
     const src = (sources[ids[i]] ?? [])[0];
     items.push({ company: c, reason: parts.filter(Boolean).join(" y ") + ".", signals, careersUrl: src?.careersUrl ?? null, pendingVerification: !signals.length });
   });
