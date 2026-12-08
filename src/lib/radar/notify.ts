@@ -1,4 +1,5 @@
 import { signValue, verifySignedValue } from "../auth";
+import { resendAccepted } from "../resend";
 import { SITE_URL } from "../site";
 import { radarRepos } from "./repo";
 import { digestDue } from "./schedule";
@@ -179,6 +180,6 @@ export const resendRadarSender: Sender = async (m) => {
       headers: { "List-Unsubscribe": `<${m.unsubscribe}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     }),
     signal: AbortSignal.timeout(10_000),
-  });
-  return res.ok;
+  }).catch(() => null);
+  return resendAccepted(res, "radar");
 };

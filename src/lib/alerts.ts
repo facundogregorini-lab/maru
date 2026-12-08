@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_ALERT_SCORE, MIN_ALERT_SCORE, type AlertView } from "./alertsShared";
 import { signValue, verifySignedValue } from "./auth";
+import { resendAccepted } from "./resend";
 import { getManyJson, setAdd, setJson, setMembers, setRemove } from "./db";
 import { FiltersSchema, InteractionsSchema, MatchPrefsSchema, MatchProfileSchema } from "./match/api-schemas";
 import { rankOpportunities, type Filters, type RankedItem } from "./match/ranking";
@@ -162,8 +163,8 @@ export const resendSender: Sender = async (m) => {
       headers: { "List-Unsubscribe": `<${m.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     }),
     signal: AbortSignal.timeout(15_000),
-  });
-  return res.ok;
+  }).catch(() => null);
+  return resendAccepted(res, "alertas");
 };
 
 export type RunSummary = { alertas: number; conPlan: number; conBusquedas: number; enviadas: number; fallidas: number; sinClave: boolean };
