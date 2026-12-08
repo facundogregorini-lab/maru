@@ -36,4 +36,5 @@ jobs:
           npx --yes tsx@4 scripts/cv-eval.ts "--max-usd=${MAX_USD}" 2>&1 | grep -v MARU_IA_USO | tee cv-eval.txt
       - name: Resumen
         if: always()
-        run: { echo '```'; cat cv-eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          { echo '```'; cat cv-eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
