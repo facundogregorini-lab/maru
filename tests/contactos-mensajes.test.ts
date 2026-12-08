@@ -19,7 +19,7 @@ const LARGO = "Led growth at Mercado Libre (fintech), Fever (global events), Rap
 describe("nota de invitación (estructura fija)", () => {
   it("saludo + ya apliqué con el título exacto + pitch + cierre fijo, en inglés", () => {
     const { nota, excede } = armarNota("en", "Brandon McGraw", "Head of Performance Marketing", "Led growth at Mercado Libre & Fever.");
-    expect(nota).toBe("Hi Brandon, I just applied to Head of Performance Marketing. Led growth at Mercado Libre & Fever. Anything else I can share to help the process, happy to!");
+    expect(nota).toBe("Hi Brandon, I just applied for the Head of Performance Marketing role. Led growth at Mercado Libre & Fever. Happy to help the process however I can.");
     expect(excede).toBe(false);
   });
   it("con un pitch largo se acorta sólo el pitch: nunca el cierre ni el «ya apliqué»", () => {
@@ -28,7 +28,7 @@ describe("nota de invitación (estructura fija)", () => {
       expect(nota.length).toBeLessThanOrEqual(NOTA_MAX);
       expect(excede).toBe(false);
       expect(nota.endsWith(CIERRE_NOTA[idioma])).toBe(true);
-      expect(nota).toContain("Marketing Manager, Tech Partnerships.");
+      expect(nota).toContain(idioma === "en" ? "Marketing Manager, Tech Partnerships role." : "Marketing Manager, Tech Partnerships.");
       expect(pitch.length).toBeLessThan(LARGO.length);
       expect(nota).toContain(pitch);
     }

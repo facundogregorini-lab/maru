@@ -2,9 +2,12 @@
 // los tests. «Copiar todo» arma un texto en markdown con el contexto, las fichas, las notas y los mensajes.
 // 0.8.1: tres pestañas (quién decide, recruiting y referidos internos, con cuatro grupos) y `comunesASBuscar`, que
 // elige a qué líderes y recruiters mirarles los contactos en común.
+// 0.8.6: rol «Probable hiring manager», las 6 mejores fichas al juntar las dos partes (`elegirContactos`, igual que en
+// src/lib/contactos2.ts) y los requisitos del aviso que la persona no cumple (`bloqueosDe`).
 (function (root) {
   const ROLES = {
     puede_referirte: "Puede referirte",
+    hiring_manager: "Probable hiring manager",
     lider_area: "Líder del área",
     jefe_directo: "Probable jefe directo",
     equipo: "Equipo",
@@ -40,7 +43,7 @@
     if (rol === "puede_presentarte") return "conoce_lider";
     if (rol === "puede_referirte") return "en_empresa";
     if (rol === "recruiting" || rol === "recruiting_liderazgo") return "recruiting";
-    if (rol === "lider_area" || rol === "jefe_directo") return "decide";
+    if (rol === "hiring_manager" || rol === "lider_area" || rol === "jefe_directo") return "decide";
     return "pares";
   }
   const pestanaOf = (c) => PESTANAS.find((p) => p.grupos.includes(grupoOf(c))).id;
@@ -72,7 +75,7 @@
         n++;
       }
     };
-    pick(["liderazgo"], "contacto_lider");
+    pick(["hiring_manager", "liderazgo"], "contacto_lider");
     pick(["recruiting_liderazgo", "recruiting"], "contacto_recruiting");
     return out;
   }
@@ -98,26 +101,54 @@
   }
   /** Las dos partes de las fichas (0.8.2), con las mismas búsquedas que `PARTES` en src/lib/contactos2.ts. */
   const PARTES = {
-    decide: ["liderazgo", "recruiting", "recruiting_liderazgo"],
+    decide: ["hiring_manager", "liderazgo", "recruiting", "recruiting_liderazgo"],
     referidos: ["primer_grado", "equipo", "contacto_lider", "contacto_recruiting"],
   };
   /** Qué partes tienen tarjetas para armar fichas. */
   const partesCon = (tarjetas) => Object.keys(PARTES).filter((p) => (tarjetas || []).some((t) => PARTES[p].includes(t.busqueda)));
 
+  /** Las 6 mejores, con el mismo criterio que `elegirContactos` de src/lib/contactos2.ts. */
+  const MAX_CONTACTOS = 6;
+  const MAX_RECOMENDADOS = 3;
+  const TOPE_GRUPO = { decide: 3, recruiting: 2, referidos: 3 };
+  /**
+   * Por puntaje: primero hasta 3 de quién decide, 2 de recruiting y 3 de referidos; después se completa con las que
+   * siguen. Las no verificadas entran sólo si quedan menos de 4. Las fichas sin puntaje (servidor anterior al
+   * 08/12/2026) quedan todas, en su orden.
+   */
+  function elegirContactos(lista, max = MAX_CONTACTOS) {
+    if (!lista.some((c) => typeof c.puntaje === "number")) return lista;
+    const orden = lista.map((c, i) => ({ c, i })).sort((a, b) => (b.c.puntaje || 0) - (a.c.puntaje || 0) || a.i - b.i).map(({ c }) => c);
+    const out = [];
+    const usados = {};
+    for (const c of orden) {
+      if (out.length >= max || c.verificado === false) continue;
+      const p = pestanaOf(c);
+      if ((usados[p] || 0) >= TOPE_GRUPO[p]) continue;
+      usados[p] = (usados[p] || 0) + 1;
+      out.push(c);
+    }
+    for (const c of orden) if (out.length < max && c.verificado !== false && !out.includes(c)) out.push(c);
+    for (const c of orden) if (out.length < 4 && !out.includes(c)) out.push(c);
+    return out.sort((a, b) => (b.puntaje || 0) - (a.puntaje || 0)).map((c, i) => ({ ...c, recomendado: i < MAX_RECOMENDADOS }));
+  }
+
   /**
    * Junta las fichas de las dos partes (0.8.2): primero quién decide y recruiting, después referidos internos; cada
-   * persona una vez. Los «te puede presentar» se recalculan con la lista completa (cada parte sólo veía la suya). Del
-   * contexto, los caminos para que te presenten salen de la parte de referidos; el resto, de la otra.
+   * persona una vez, y desde la 0.8.6 sólo las 6 mejores. Los «te puede presentar» se recalculan con la lista final
+   * (cada parte sólo veía la suya). Del contexto, los caminos para que te presenten salen de la parte de referidos; el
+   * resto, de la otra.
    */
   function unirFichas(decide, referidos) {
     const seen = new Set();
-    const contactos = [];
+    const todos = [];
     for (const c of [...((decide && decide.contactos) || []), ...((referidos && referidos.contactos) || [])]) {
       if (!c || !c.url || seen.has(c.url)) continue;
       seen.add(c.url);
       const { presentadores, ...resto } = c;
-      contactos.push(resto);
+      todos.push(resto);
     }
+    const contactos = elegirContactos(todos);
     for (const c of contactos) {
       const presentadores = contactos.filter((x) => (x.conoce || []).some((p) => p.url === c.url)).map((x) => ({ nombre: x.nombre, url: x.url }));
       if (presentadores.length) c.presentadores = presentadores;
@@ -166,6 +197,52 @@
     return out;
   }
 
+  /* ---------- Requisitos que dejan afuera (0.8.6) ---------- */
+
+  const NOMBRE_PAIS = { US: "EE. UU." };
+  const PAIS_DE_EMPRESA = [[/estados unidos|united states|ee\.? ?uu/i, "US"]];
+  /** País de un requisito: el que dice, o el de la empresa. */
+  function paisDe(r, vacante) {
+    if (r.pais) return r.pais;
+    const hit = PAIS_DE_EMPRESA.find(([re]) => re.test(String((vacante && vacante.pais_empresa) || "")));
+    return hit ? hit[1] : "";
+  }
+
+  /**
+   * Requisitos del aviso (ciudadanía, residencia, ITAR, clearance, sin sponsorship) que la persona no cumple según
+   * «Tus datos para formularios», o que no se pueden saber porque no los cargó. Se muestran antes de los contactos.
+   * Devuelve [{ tipo, estado: "no_cumple" | "revisar" | "sin_datos", texto, cita }]. `datos`: lo guardado en `datos`.
+   */
+  function bloqueosDe(vacante, datos) {
+    const out = [];
+    for (const r of (vacante && vacante.requisitos) || []) {
+      const pais = paisDe(r, vacante);
+      const lugar = NOMBRE_PAIS[pais] || pais || "el país del puesto";
+      const p = (datos && datos.paises && datos.paises[pais]) || {};
+      const cita = one(r.texto);
+      const add = (estado, texto) => out.push({ tipo: r.tipo, estado, texto, cita });
+      const faltan = `No cargaste tu situación en ${lugar} en «Tus datos para formularios»: revisala antes de escribirle a nadie.`;
+      if (r.tipo === "ciudadania") {
+        if (p.ciudadano === "si") continue;
+        if (p.ciudadano === "no") add("no_cumple", `El aviso pide ciudadanía de ${lugar} y según tus datos no la tenés: es probable que este requisito te deje afuera.`);
+        else add("sin_datos", `El aviso pide ciudadanía de ${lugar}. ${faltan}`);
+      } else if (r.tipo === "itar" || r.tipo === "residencia") {
+        const que = r.tipo === "itar" ? `ciudadanía o residencia permanente de ${lugar} (ITAR, controles de exportación)` : `ciudadanía o residencia permanente de ${lugar}`;
+        if (p.ciudadano === "si") continue;
+        if (p.ciudadano === "no" && p.permiso === "si") add("revisar", `El aviso pide ${que}. Tenés permiso de trabajo allá: confirmá que sea residencia permanente antes de escribirle a nadie.`);
+        else if (p.ciudadano === "no" || p.permiso === "no") add("no_cumple", `El aviso pide ${que} y según tus datos no la tenés: es probable que este requisito te deje afuera.`);
+        else add("sin_datos", `El aviso pide ${que}. ${faltan}`);
+      } else if (r.tipo === "clearance") {
+        add("revisar", `El aviso pide una habilitación de seguridad (clearance) de ${lugar}. Si no la tenés, es probable que te deje afuera.`);
+      } else if (r.tipo === "sin_sponsorship") {
+        if (p.ciudadano === "si" || p.sponsor === "no") continue;
+        if (p.sponsor === "si") add("no_cumple", `El aviso dice que no patrocinan visa y según tus datos necesitás sponsorship en ${lugar}.`);
+        else if (pais) add("sin_datos", `El aviso dice que no patrocinan visa. ${faltan}`);
+      }
+    }
+    return out;
+  }
+
   const rolLabel = (c) => ROLES[rolOf(c)] || "";
   const gradoLabel = (c) => GRADO[c.grado] || "";
   const confianzaLabel = (c) => CONFIANZA[c.confianza] || "";
@@ -176,6 +253,8 @@
     const lines = [`#### ${i + 1}. ${one(c.nombre)}: ${one(c.cargo)}`, head, [one(c.sede), c.url].filter(Boolean).join(" · ")];
     const etapa = etapaOf(c);
     if (etapa !== "pendiente") lines.push(`Seguimiento: ${embudoOf(c).find((e) => e.id === etapa).label}`);
+    if (c.porque) lines.push(`Por qué: ${one(c.porque)}`);
+    if (c.verificado === false) lines.push("No verificado: no pudimos confirmar que trabaje en la unidad del puesto.");
     if ((c.conoce || []).length) lines.push(`Te puede presentar a: ${c.conoce.map((p) => one(p.nombre)).join(", ")}`);
     if ((c.presentadores || []).length) lines.push(`Te puede presentar: ${c.presentadores.map((p) => one(p.nombre)).join(", ")} (tu contacto)`);
     const senales = (c.senales || []).map(one).filter(Boolean);
@@ -240,5 +319,5 @@
     );
   }
 
-  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, PARTES, partesCon, unirFichas, EMBUDO, MOTIVOS, embudoOf, etapaOf, ESTADO_DE_ETAPA, totales, toMarkdown, toJson };
+  root.MARU_CONTACTOS = { ROLES, PESTANAS, GRUPOS, rolOf, rolLabel, grupoOf, pestanaOf, gradoLabel, confianzaLabel, comunesASBuscar, sumarComunes, PARTES, partesCon, elegirContactos, unirFichas, bloqueosDe, EMBUDO, MOTIVOS, embudoOf, etapaOf, ESTADO_DE_ETAPA, totales, toMarkdown, toJson };
 })(typeof self !== "undefined" ? self : globalThis);

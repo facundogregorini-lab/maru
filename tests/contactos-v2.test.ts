@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTENSION_VERSION } from "@/lib/extensionVersion";
-import { CIERRE_NOTA, CIERRE_PRESENTAR, LISTO_PARA_REFERIR, NOTA_MAX } from "@/lib/contactos-mensajes";
+import { CIERRES_NOTA, CIERRE_PRESENTAR, CIERRES_MENSAJE, NOTA_MAX, tipoDeRol } from "@/lib/contactos-mensajes";
 import {
   COMPANY_ID_TOKEN,
   EXECUTIVE_RECRUITING,
@@ -209,15 +209,13 @@ describe("fichas (caso B: OpenAI)", () => {
     },
     body,
   );
-  it("el 1.er grado va arriba de todo como «Puede referirte», aunque la IA diga otra cosa", () => {
-    expect(out.contactos[0].url).toBe("https://www.linkedin.com/in/taylor-knaack/");
-    expect(out.contactos[0].rol).toBe("puede_referirte");
-    expect(out.contactos[0].grado).toBe("1");
-    expect(out.contactos[0].recomendado).toBe(true);
+  it("el 1.er grado es «Puede referirte», aunque la IA diga otra cosa, y queda entre los recomendados", () => {
+    const taylor = out.contactos.find((x) => x.url.includes("taylor-knaack"))!;
+    expect(taylor).toMatchObject({ rol: "puede_referirte", grado: "1", recomendado: true });
   });
   it("sin señales no hay «jefe directo»: pasa a los pares con confianza baja", () => {
-    const james = out.contactos.find((x) => x.url.includes("james"))!;
-    expect(james).toMatchObject({ rol: "par", grupo: "pares", confianza: "baja" });
+    const solo = finalizeFichas({ contexto, contactos: [ficha("james-bradicich", { rol: "jefe_directo", senales: [] })] }, body);
+    expect(solo.contactos[0]).toMatchObject({ rol: "par", grupo: "pares", confianza: "baja" });
     expect(out.contactos.find((x) => x.url.includes("brandon"))!.rol).toBe("lider_area");
   });
   it("saca al HRBP, a quien no estaba en las tarjetas y los contactos en común inventados", () => {
@@ -225,10 +223,12 @@ describe("fichas (caso B: OpenAI)", () => {
     expect(out.contactos.map((x) => x.url)).not.toContain("https://www.linkedin.com/in/nadie-inventado/");
     expect(out.contactos.find((x) => x.url.includes("micah"))!.contactos_en_comun).toEqual(["Ana Ruiz", "Leo Paz"]);
   });
-  it("notas dentro del límite y como mucho 5 recomendados", () => {
-    expect(out.contactos.every((x) => x.nota.length <= NOTA_MAX && x.nota.endsWith(CIERRE_NOTA.en))).toBe(true);
-    expect(out.contactos.every((x) => x.nota.includes("I just applied to Head of Performance Marketing."))).toBe(true);
-    expect(out.contactos.filter((x) => x.recomendado).length).toBeLessThanOrEqual(5);
+  it("notas dentro del límite, con el cierre de su tipo de contacto, como mucho 6 fichas y 3 recomendadas", () => {
+    expect(out.contactos.every((x) => x.nota.length <= NOTA_MAX && x.nota.endsWith(CIERRES_NOTA[tipoDeRol(x.rol)].en))).toBe(true);
+    expect(out.contactos.every((x) => x.nota.includes("I just applied for the Head of Performance Marketing role."))).toBe(true);
+    expect(out.contactos.length).toBeLessThanOrEqual(6);
+    expect(out.contactos.filter((x) => x.recomendado).length).toBeLessThanOrEqual(3);
+    expect(out.contactos.every((x) => x.porque.length > 0)).toBe(true);
   });
 });
 
@@ -340,9 +340,12 @@ describe("referidos internos", () => {
     const equipo = buildSearchesV2(openai).busquedas.find((b) => b.tipo === "equipo")!;
     expect(new URL(equipo.urlEmpresa).searchParams.get("network")).toBe('["S","O"]');
   });
-  it("reparte en grupos, en el orden de prioridad", () => {
-    expect(out.contactos.slice(0, 3).map((x) => x.grupo)).toEqual(["conoce_lider", "conoce_recruiting", "en_empresa"]);
+  it("reparte en grupos, con como mucho 6 fichas ordenadas por puntaje", () => {
+    expect(out.contactos.length).toBe(6);
+    const puntajes = out.contactos.map((x) => x.puntaje);
+    expect(puntajes).toEqual([...puntajes].sort((a, b) => b - a));
     expect(by("lucia-f")).toMatchObject({ rol: "puede_presentarte", conoce: [{ url: brandon, nombre: "Brandon McGraw" }] });
+    expect(by("lucia-f").porque).toBe("Contacto tuyo que conoce a Brandon McGraw");
     expect(by("martin-g")).toMatchObject({ rol: "puede_presentarte", grupo: "conoce_recruiting" });
     expect(by("taylor-knaack")).toMatchObject({ rol: "puede_referirte", grupo: "en_empresa" });
     expect(by("brandon-mcgraw").grupo).toBe("decide");
@@ -352,12 +355,15 @@ describe("referidos internos", () => {
     expect(by("brandon-mcgraw").presentadores!.map((p) => p.url)).toEqual(["https://www.linkedin.com/in/lucia-f/"]);
     expect(by("viivi-reinikainen").presentadores![0].url).toBe("https://www.linkedin.com/in/martin-g/");
   });
-  it("pares: nunca un Director, y 2.º grado antes que 3.º", () => {
-    expect(by("julia-w")).toMatchObject({ grupo: "decide", rol: "equipo" });
-    const pares = out.contactos.filter((x) => x.grupo === "pares").map((x) => x.url);
+  it("pares: nunca un Director, y 2.º grado antes que 3.º; el mensaje pide una charla o un referido", () => {
+    const equipo = finalizeFichas({ contexto, contactos: fichas.contactos.filter((f) => /sofia|tomas|julia/.test(f.url)) }, body);
+    const de = (slug: string) => equipo.contactos.find((x) => x.url.includes(slug))!;
+    expect(de("julia-w")).toMatchObject({ grupo: "decide", rol: "equipo" });
+    const pares = equipo.contactos.filter((x) => x.grupo === "pares").map((x) => x.url);
     expect(pares).toEqual(["https://www.linkedin.com/in/tomas-b/", "https://www.linkedin.com/in/sofia-k/"]);
-    expect(by("sofia-k").rol).toBe("par");
-    expect(by("sofia-k").mensaje).toContain(LISTO_PARA_REFERIR.en);
+    expect(de("sofia-k").rol).toBe("par");
+    expect(de("sofia-k").mensaje.endsWith(CIERRES_MENSAJE.par.en)).toBe(true);
+    expect(de("sofia-k").nota.endsWith(CIERRES_NOTA.par.en)).toBe(true);
   });
   it("descarta contactos en común que no son de 1.er grado o que no conocen a nadie de la empresa", () => {
     expect(out.contactos.map((x) => x.url).join()).not.toMatch(/no-es-contacto|conoce-a-nadie/);
@@ -380,8 +386,9 @@ describe("referidos internos", () => {
     expect(refs.contactos.map((x) => x.grupo)).toContain("conoce_lider");
     // Un Director que salió de la búsqueda del equipo pasa a «Quién decide» aunque lo arme la parte de referidos.
     expect(refs.contactos.find((x) => x.url.includes("julia-w"))?.grupo).toBe("decide");
-    const urls = (o: typeof out) => o.contactos.map((x) => x.url).sort();
-    expect([...urls(decide), ...urls(refs)].sort()).toEqual(urls(out));
+    // Cada parte deja sus 6 mejores; la extensión junta las dos y vuelve a quedarse con 6 (unirFichas).
+    const urls = (o: typeof out) => o.contactos.map((x) => x.url);
+    expect(urls(out).every((u) => urls(decide).includes(u) || urls(refs).includes(u))).toBe(true);
     const text = (fichasBlocks({ ...body, parte: "referidos", textoVacante: "x", profile: undefined, posts: [] }) as { text?: string }[]).map((b) => b.text || "").join("\n");
     expect(text).toContain("sólo las fichas de referidos internos");
     expect(text).toMatch(/busqueda="liderazgo"[^>]*solo_contexto="si"/);

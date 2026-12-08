@@ -8,6 +8,8 @@
 // 5. «Preparar invitación»: abre el perfil, toca «Conectar» y deja la nota. La persona aprieta «Enviar».
 // Desde la 0.8.2 los pasos 1 a 4 corren en background.js (contactos-busqueda.js) y esta página muestra el avance, que
 // queda guardado paso a paso: si algo se corta, «Retomar» sigue desde ahí sin usar el cupo.
+// 0.8.6: arriba, los requisitos del aviso que la persona no cumple según «Tus datos para formularios» (ITAR,
+// ciudadanía, visa); en cada ficha, por qué Maru la recomienda y si no se pudo verificar.
 
 const NOTE_MAX = 200;
 const MSG_MIN = 400;
@@ -163,6 +165,10 @@ function renderContact(c) {
   const rol = item.querySelector(".rol");
   rol.textContent = X.rolLabel(c);
   rol.classList.add(X.rolOf(c));
+  item.querySelector(".sin-verificar").hidden = c.verificado !== false;
+  const porque = item.querySelector(".porque");
+  porque.hidden = !c.porque;
+  porque.querySelector("span").textContent = c.porque || "";
   const conf = item.querySelector(".confianza");
   conf.textContent = c.confianza ? `Confianza ${X.confianzaLabel(c).toLowerCase()}` : "";
   conf.hidden = !c.confianza;
@@ -517,6 +523,7 @@ function render(set) {
   $("title").textContent = empresa ? `Contactos en ${empresa}` : "Contactos de la vacante";
   $("subtitle").textContent = puesto || "";
   document.title = `${empresa || "Contactos"} · Maru`;
+  renderBloqueos(set);
   if (set.estado === "buscando" && cortada(set)) {
     showError("La búsqueda se frenó antes de terminar (se cerró Chrome o se reinició la extensión). Lo que ya se leyó quedó guardado.", []);
     retryButtons(set.progreso && set.progreso.plan ? (set.progreso.listoLinkedIn ? "fichas" : "retomar") : "nuevo");
@@ -559,10 +566,35 @@ $("export-json").addEventListener("click", async () => {
 });
 
 $("again").addEventListener("click", () => search("nuevo"));
+$("bloqueos-datos").addEventListener("click", () => chrome.runtime.sendMessage({ type: "open-datos", section: "trabajo" }).catch(() => {}));
+
+/** «Tus datos para formularios» (países y permisos), para avisar los requisitos que dejan afuera. */
+let datos = null;
+const loadDatos = async () => {
+  datos = (await chrome.storage.local.get("datos")).datos || null;
+};
+
+/** Requisitos del aviso que no cumplís (o que no se pueden saber sin tus datos), arriba de todo. */
+function renderBloqueos(set) {
+  const lista = set && set.vacante ? X.bloqueosDe(set.vacante, datos) : [];
+  $("bloqueos").hidden = !lista.length;
+  $("bloqueos-list").replaceChildren(
+    ...lista.map((b) => {
+      const li = document.createElement("li");
+      li.textContent = b.texto;
+      if (b.cita) li.append(Object.assign(document.createElement("span"), { className: "cita", textContent: `Dice el aviso: «${b.cita}»` }));
+      return li;
+    }),
+  );
+}
 
 // El avance de la búsqueda y los cambios desde otra parte (por ejemplo, la persona envió una invitación en LinkedIn).
 // Con resultados, no se redibuja mientras escribe.
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.datos) {
+    datos = changes.datos.newValue || null;
+    getSet().then((set) => set && renderBloqueos(set));
+  }
   if (area !== "local" || !changes.contactSets) return;
   getSet().then((set) => {
     if (set && set.estado === "listo" && document.activeElement && document.activeElement.tagName === "TEXTAREA") return;
@@ -577,6 +609,7 @@ setInterval(async () => {
 }, 15000);
 
 (async () => {
+  await loadDatos();
   const set = await getSet();
   if (set && set.estado === "nuevo") return search("nuevo");
   render(set);
