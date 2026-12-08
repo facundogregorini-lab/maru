@@ -9,7 +9,7 @@
 // prepareInvite: en un perfil, toca «Conectar», agrega la nota y resalta «Enviar». Nunca envía la invitación:
 // el botón lo aprieta la persona.
 (() => {
-  const VERSION = "0.8.1";
+  const VERSION = "0.8.7";
   if (window.__maruLinkedIn?.version === VERSION) return;
 
   const GREEN = "#1c8c4c";
@@ -137,12 +137,25 @@
   }
 
   /** LinkedIn dibuja las secciones del perfil a medida que se baja: se baja de a poco, como una persona. */
-  async function scrollThrough(steps = 6) {
+  /**
+   * Lo que se desplaza en la página: desde diciembre de 2026 el perfil se desplaza dentro de `main`, no en la ventana,
+   * y las secciones de abajo (Experiencia, Educación) sólo se dibujan al pasar por ellas.
+   */
+  function scroller() {
+    const main = document.querySelector("main");
+    if (main && main.scrollHeight > main.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(main).overflowY)) return main;
+    return document.scrollingElement || document.documentElement;
+  }
+
+  /** Baja de a poco hasta el final (o `steps` pasos), para que LinkedIn dibuje las secciones, y vuelve arriba. */
+  async function scrollThrough(steps = 16) {
+    const el = scroller();
     for (let i = 0; i < steps; i++) {
-      window.scrollBy(0, Math.max(400, (window.innerHeight || 800) * 0.8));
-      await sleep(350 + Math.random() * 250);
+      el.scrollTop += Math.max(400, (el.clientHeight || window.innerHeight || 800) * 0.8);
+      await sleep(450 + Math.random() * 250);
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 10) break;
     }
-    window.scrollTo(0, 0);
+    el.scrollTop = 0;
   }
 
   /**
@@ -152,7 +165,7 @@
    */
   async function readProfile(ms = 10000) {
     if (loginWall()) return { login: true, texto: "" };
-    const top = await waitFor(() => (document.querySelector("main h1") ? topCard() : null), ms);
+    const top = await waitFor(topCard, ms);
     if (!top) return { login: loginWall(), texto: "", timeout: true, ...(limitWall() ? { limit: true } : {}) };
     await scrollThrough();
     const parts = [linesOf(top, 900)];
@@ -230,7 +243,8 @@
 
   const label = (el) => clean(el.getAttribute("aria-label") || (typeof el.innerText === "string" && el.innerText) || el.textContent);
   const CONNECT_TEXT = /^(conectar|connect)$/i;
-  const CONNECT_LABEL = /(invitar|invite)\b.*\b(conectar|connect)/i;
+  // «Invitar a X a conectar», «Invite X to connect» y, desde diciembre de 2026, «Invita a X a conectar».
+  const CONNECT_LABEL = /\b(invitar|invita|invite)\b.*\b(conectar|connect)/i;
   const PENDING = /^(pendiente|pending)\b/i;
   const MESSAGE = /^(enviar mensaje|mensaje|message)\b/i;
   const MORE = /^(más|more)( acciones| actions)?$/i;
@@ -252,7 +266,27 @@
   };
 
   /** La tarjeta de arriba del perfil: la sección con el nombre (h1). */
-  const topCard = () => [...document.querySelectorAll("main section")].find((s) => s.querySelector("h1")) || document.querySelector("main");
+  /**
+   * La tarjeta de arriba del perfil, o null si LinkedIn todavía no la dibujó. Hasta noviembre de 2026 el nombre era el
+   * único h1 de la página; desde diciembre (visto el 08/12/2026) es un h2 dentro de la sección de arriba y no hay h1.
+   * Se busca la sección más chica con el nombre del título de la pestaña («Paulo Pachi | LinkedIn») o, si no, la que
+   * tiene «Información de contacto» o el link de contactos en común.
+   */
+  function topCard() {
+    const main = document.querySelector("main");
+    if (!main) return null;
+    const h1 = main.querySelector("h1");
+    if (h1) return h1.closest("section") || main;
+    const name = clean(document.title.replace(/^\(\d+\)\s*/, "").split("|")[0]);
+    const heads = [...main.querySelectorAll("section h2")];
+    const head =
+      heads.find((h) => name && clean(h.textContent) === name) ||
+      heads.find((h) => {
+        const s = h.closest("section");
+        return s && s.querySelector('a[href*="overlay/contact-info"], a[href*="onnectionOf"]');
+      });
+    return head ? head.closest("section") : null;
+  }
 
   const dialog = () => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(isShown) || null;
 
@@ -302,7 +336,7 @@
    */
   async function prepareInvite(note, ms = 10000) {
     if (loginWall()) return { estado: "login" };
-    const top = await waitFor(() => (document.querySelector("main h1") ? topCard() : null), ms);
+    const top = await waitFor(topCard, ms);
     if (!top) return { estado: "sin_boton" };
 
     if (find(top, (l) => PENDING.test(l))) return { estado: "pendiente" };

@@ -104,8 +104,29 @@
     decide: ["hiring_manager", "liderazgo", "recruiting", "recruiting_liderazgo"],
     referidos: ["primer_grado", "equipo", "contacto_lider", "contacto_recruiting"],
   };
+  /** Cargos de quien decide, igual que `SENIOR_TITLE` de src/lib/contactos2.ts. */
+  const SENIOR = /\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp|head|director|directora|general manager|gerente general|founder|co-founder|cofounder|fundador[a]?|cofundador[a]?)\b/i;
+  /** «Javier, Tomás y 28 contactos más en común» → 28 (alcanza para saber si son muchos). */
+  const comunesDe = (texto) => {
+    const m = String(texto || "").match(/(\d+)\s+(?:otros?\s+)?(?:contactos?|conexiones|mutual connections?|other mutual connections?)/i);
+    return m ? Number(m[1]) : 0;
+  };
+  /**
+   * En qué partes se puede elegir una tarjeta (0.8.7), como `partesDeTarjeta` de src/lib/contactos2.ts: un cargo senior
+   * del equipo también va a «quién decide», alguien de liderazgo sin cargo senior también puede ser par, y quien tiene
+   * 15 contactos en común o más siempre puede ser referido.
+   */
+  function partesDe(t) {
+    const out = new Set(Object.keys(PARTES).filter((p) => PARTES[p].includes(t.busqueda)));
+    if (["primer_grado", "contacto_lider", "contacto_recruiting"].includes(t.busqueda)) return [...out];
+    const recruiting = t.busqueda === "recruiting" || t.busqueda === "recruiting_liderazgo";
+    if (t.busqueda === "equipo" && SENIOR.test(t.texto || "")) out.add("decide");
+    if ((t.busqueda === "hiring_manager" || t.busqueda === "liderazgo") && !SENIOR.test(t.texto || "")) out.add("referidos");
+    if (!recruiting && comunesDe(t.texto) >= 15) out.add("referidos");
+    return Object.keys(PARTES).filter((p) => out.has(p));
+  }
   /** Qué partes tienen tarjetas para armar fichas. */
-  const partesCon = (tarjetas) => Object.keys(PARTES).filter((p) => (tarjetas || []).some((t) => PARTES[p].includes(t.busqueda)));
+  const partesCon = (tarjetas) => Object.keys(PARTES).filter((p) => (tarjetas || []).some((t) => partesDe(t).includes(p)));
 
   /** Las 6 mejores, con el mismo criterio que `elegirContactos` de src/lib/contactos2.ts. */
   const MAX_CONTACTOS = 6;

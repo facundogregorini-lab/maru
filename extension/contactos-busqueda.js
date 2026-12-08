@@ -603,6 +603,8 @@
           leer: () => read(url, "readProfile", [], { fase: "perfiles", paso: `Leyendo perfiles (${i + 1} de ${p.abrir.length})…` }),
           sumar: (r) => {
             stats.perfiles++;
+            // 0.8.7: un perfil que LinkedIn no dibujó ya no pasa callado (en la 0.8.6 no se leía ninguno).
+            if (!r.texto) stats.perfilesSinLeer = (stats.perfilesSinLeer || 0) + 1;
             if (r.texto && !p.perfiles.some((x) => x.url === url)) p.perfiles.push({ url, texto: r.texto });
             if (r.comunesUrl) p.comunes[url] = r.comunesUrl;
           },

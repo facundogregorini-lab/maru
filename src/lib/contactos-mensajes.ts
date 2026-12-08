@@ -43,17 +43,17 @@ export const CIERRES_NOTA: Record<TipoMensaje, Record<Idioma, string>> = {
     pt: "Se ajudar, compartilho o que mais for útil para o processo.",
   },
   decide: {
-    en: "Open to a quick 15-min chat? Happy to help the process.",
+    en: "Open to a quick 15-min chat? Happy to help with the process.",
     es: "¿Charlamos 15 minutos? Feliz de aportar al proceso.",
     pt: "Topa uma conversa de 15 min? Fico feliz em ajudar no processo.",
   },
   par: {
-    en: "Up for a quick chat, or a referral if it fits? Happy to help the process.",
+    en: "Up for a quick chat, or a referral if it fits? Happy to help with the process.",
     es: "¿Charlamos un rato, o me referirías si encaja? Feliz de aportar al proceso.",
     pt: "Topa um papo rápido, ou me indicaria se fizer sentido? Fico feliz em ajudar no processo.",
   },
   general: {
-    en: "Happy to help the process however I can.",
+    en: "Happy to help with the process however I can.",
     es: "Si puedo aportar algo más al proceso, ¡con gusto!",
     pt: "Se puder ajudar com algo mais no processo, conte comigo!",
   },
@@ -74,12 +74,12 @@ export const CIERRES_MENSAJE: Record<TipoMensaje, Record<Idioma, string>> = {
     pt: "Já me candidatei pelo site. Topa uma conversa de 15 minutos nesta semana ou na próxima? E se eu puder compartilhar algo para o processo, conte comigo.",
   },
   par: {
-    en: "I've already applied through the site. Would you be up for a 15-minute chat about the team, or to refer me if you think it fits? I have a 3-line summary + CV ready so it takes you 30 seconds. Happy to help the process however is useful.",
+    en: "I've already applied through the site. Would you be up for a 15-minute chat about the team, or to refer me if you think it fits? I have a 3-line summary + CV ready so it takes you 30 seconds. Happy to help with the process however I can.",
     es: "Ya me postulé por la web. ¿Charlamos 15 minutos sobre el equipo, o me referirías si te parece que encaja? Tengo listo un resumen de 3 líneas + CV para que te lleve 30 segundos. Feliz de aportar al proceso como sirva.",
     pt: "Já me candidatei pelo site. Topa uma conversa de 15 minutos sobre o time, ou me indicaria se achar que faz sentido? Tenho pronto um resumo de 3 linhas + CV para te tomar só 30 segundos. Fico feliz em ajudar no processo como for útil.",
   },
   general: {
-    en: "I've already applied through the site, so this is just to put a face to the name. If there's anything else I can share (references, a case study, a quick call), happy to help the process however is most useful.",
+    en: "I've already applied through the site, so this is just to put a face to the name. If there's anything else I can share (references, a case study, a quick call), happy to help with the process however I can.",
     es: "Ya me postulé por la web; te escribo solo para ponerle cara al nombre. Si hay algo más que pueda compartir de mi lado (referencias, un caso, una llamada corta), feliz de aportar al proceso como sea más útil.",
     pt: "Já me candidatei pelo site; escrevo só para me apresentar. Se houver algo mais que eu possa compartilhar (referências, um case, uma ligação rápida), fico feliz em ajudar no processo como for mais útil.",
   },
@@ -149,6 +149,43 @@ function armar(idioma: Idioma, nombre: string, puesto: string, pitch: string, ti
 /** Termina el pitch con punto (o el signo que traiga). */
 const conPunto = (s: string) => (s && !/[.!?…]$/.test(s) ? `${s}.` : s);
 
+/** Palabras que no pueden cerrar una frase: preposiciones, artículos y conectores («…a 70+ person team at.»). */
+const COLGANTES = new Set(
+  "at in on with for of to from by the a an and or & as en de del con para por la el los las un una y o e em do da dos das no na com pelo pela".split(" "),
+);
+const empiezaConMayuscula = (w: string) => /^[\p{Lu}\d]/u.test(w || "");
+
+/** Cierra un paréntesis abierto al acortar por partes («Ex-founder (Tucán» → «Ex-founder (Tucán)»). */
+function cerrarParentesis(s: string): string {
+  return (s.match(/\(/g) || []).length > (s.match(/\)/g) || []).length ? `${s.replace(/[\s,;:&–-]+$/, "")})` : s;
+}
+
+/**
+ * Corta el pitch en `room` caracteres sin dejarlo roto (2026-12-08, casos «…attribution at Mercado.» y «…team at.»):
+ * en una palabra entera, sin partir un nombre propio de varias palabras («Mercado | Libre»), sin terminar en una
+ * preposición o un artículo y sin un paréntesis abierto. Si no queda nada con sentido, "".
+ */
+export function cortarPitch(pitch: string, room: number): string {
+  const tokens = one(pitch).replace(/[.!?…]+$/, "").split(" ");
+  const words: string[] = [];
+  for (const t of tokens) {
+    if ([...words, t].join(" ").length > room) break;
+    words.push(t);
+  }
+  if (words.length === tokens.length) return conPunto(words.join(" "));
+  let next = tokens[words.length];
+  // Un nombre propio partido al medio se saca entero.
+  while (words.length && empiezaConMayuscula(next) && empiezaConMayuscula(words[words.length - 1]) && !/[,;:)]$/.test(words[words.length - 1])) {
+    next = words.pop() as string;
+  }
+  // Un paréntesis que quedaría abierto se saca entero.
+  const abierto = words.findLastIndex((w) => w.includes("(") && !w.includes(")"));
+  if (abierto >= 0 && !words.slice(abierto + 1).some((w) => w.includes(")"))) words.splice(abierto);
+  while (words.length && COLGANTES.has(words[words.length - 1].toLowerCase().replace(/[,;:]+$/, ""))) words.pop();
+  const out = words.join(" ").replace(/[\s,;:&–-]+$/, "").trim();
+  return out.length >= 10 ? conPunto(out) : "";
+}
+
 /**
  * La nota con sus cuatro partes. Si pasa de 200 caracteres, se acorta sólo el pitch: abreviaturas, después se sacan
  * partes desde el final («, », « & », « · ») y, si hace falta, se corta en una palabra. Nunca se tocan el aviso de que
@@ -165,12 +202,11 @@ export function armarNota(idioma: Idioma, nombre: string, puesto: string, pitchR
     }
   }
   while (!fits(pitch) && /,|&| · |;/.test(pitch)) {
-    pitch = conPunto(pitch.replace(/\s*(,|&| · |;)[^,&·;]*$/, "").trim());
+    pitch = conPunto(cerrarParentesis(pitch.replace(/\s*(,|&| · |;)[^,&·;]*$/, "").trim()));
   }
   if (!fits(pitch)) {
     const room = NOTA_MAX - armar(idioma, pila, puesto, "", tipo).length - 2;
-    const cut = room > 10 ? pitch.slice(0, room) : "";
-    pitch = cut ? conPunto(cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).replace(/[,;:&–-]+$/, "").trim()) : "";
+    pitch = room > 10 ? cortarPitch(pitch, room) : "";
   }
   const nota = armar(idioma, pila, puesto, pitch, tipo);
   return { nota, excede: nota.length > NOTA_MAX, pitch };

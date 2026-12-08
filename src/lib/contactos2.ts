@@ -440,6 +440,16 @@ export function recrutaOtraArea(texto: string, v: Vacante): boolean {
   return suyas.length > 0 && !suyas.some((f) => puesto.includes(f));
 }
 
+/**
+ * Puntos por contactos en común (2026-12-08): crecen con el logaritmo y sin el tope de 10 de antes, que dejaba igual a
+ * quien tenía 97 que a quien tenía 10 (caso ARQ). 1 → 4, 5 → 10, 10 → 14, 20 → 18, 30 → 20, 97 → 25. Con tope en 25
+ * para que muchos contactos en común no pasen por encima de quien tiene el cargo al que reporta el puesto.
+ */
+export const puntosComunes = (n: number) => (n > 0 ? Math.min(25, Math.round(4 * Math.log2(1 + n))) : 0);
+
+/** Desde cuántos contactos en común alguien sirve para pedir un referido aunque sea de otra área o sede. */
+export const MUCHOS_COMUNES = 15;
+
 /** Contactos en común de una tarjeta o un perfil: «Ana, Leo y 8 contactos más en común» → 10. */
 export function contactosEnComun(texto: string): number {
   const m = texto.match(/(\d+)\s+(?:otros?\s+)?(?:contactos?|conexiones|mutual connections?|other mutual connections?)(?:\s+m[aá]s)?(?:\s+en\s+com[uú]n)?/i);
@@ -451,7 +461,7 @@ export function contactosEnComun(texto: string): number {
 }
 
 const SENIORITY: [RegExp, number][] = [
-  [/\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp)\b/i, 40],
+  [/\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp|founder|co-founder|cofounder|fundador[a]?|cofundador[a]?)\b/i, 40],
   [/\b(head|director|directora|global lead|general manager|gerente general)\b/i, 30],
   [/\binterim\b/i, 5],
   [/\b(lead|leader|manager|gerente|jef[ea]|principal)\b/i, 15],
@@ -496,7 +506,7 @@ export function scoreCard(card: CardV2, v: Vacante): number {
     if (familiasDe(t).some((f) => familiasDelPuesto(v).includes(f))) score += 15;
     if (senior(v.nivel) && /executive|leadership|head of .*recruit/i.test(t)) score += 20;
   }
-  score += Math.min(10, contactosEnComun(t));
+  score += puntosComunes(contactosEnComun(t));
   if (!validarEmpresaSegura(card, v)) score -= 15;
   return score;
 }
@@ -604,7 +614,23 @@ export const PARTES = {
   referidos: ["primer_grado", "equipo", "contacto_lider", "contacto_recruiting"],
 } as const satisfies Record<string, readonly Busqueda[]>;
 export type Parte = keyof typeof PARTES;
-const enParte = (parte: Parte | undefined, busqueda: Busqueda) => !parte || (PARTES[parte] as readonly Busqueda[]).includes(busqueda);
+/**
+ * En qué partes se puede elegir una tarjeta (2026-12-08). Además de su búsqueda: un fundador o un Head que salió de la
+ * búsqueda del equipo también puede ser de «quién decide»; alguien de liderazgo sin cargo senior («Growth Lead»)
+ * también puede ser par; y quien tiene muchos contactos en común con la persona (97 en el caso ARQ) siempre puede
+ * ser referido. Antes esas tarjetas sólo eran contexto en la otra parte y nadie las elegía.
+ */
+export function partesDeTarjeta(card: Pick<CardV2, "busqueda" | "texto">): Parte[] {
+  const out = new Set<Parte>((Object.keys(PARTES) as Parte[]).filter((p) => (PARTES[p] as readonly Busqueda[]).includes(card.busqueda)));
+  if (BUSQUEDAS_COMUNES.includes(card.busqueda) || card.busqueda === "primer_grado") return [...out];
+  const titular = partesTarjeta(card.texto).titular || card.texto;
+  const recruiting = card.busqueda === "recruiting" || card.busqueda === "recruiting_liderazgo";
+  if (card.busqueda === "equipo" && SENIOR_TITLE.test(titular)) out.add("decide");
+  if ((card.busqueda === "hiring_manager" || card.busqueda === "liderazgo") && !SENIOR_TITLE.test(titular)) out.add("referidos");
+  if (!recruiting && contactosEnComun(card.texto) >= MUCHOS_COMUNES) out.add("referidos");
+  return (Object.keys(PARTES) as Parte[]).filter((p) => out.has(p));
+}
+const enParte = (parte: Parte | undefined, card: Pick<CardV2, "busqueda" | "texto">) => !parte || partesDeTarjeta(card).includes(parte);
 
 export const FichasRequestSchema = z.object({
   parte: z.enum(["decide", "referidos"]).optional(),
@@ -702,7 +728,7 @@ export function fichasBlocks(body: FichasEntrada): Block[] {
       const url = profileUrl(c.url) || c.url;
       const { idioma, variante } = idiomaDeContacto(c, perfilDe.get(url) || "", v);
       const conoce = (c.conoce || []).map((u) => nombres.get(u)).filter(Boolean);
-      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}${conoce.length ? ` conoce="${attr(conoce.join("; "))}"` : ""}${enParte(body.parte, c.busqueda) ? "" : ' solo_contexto="si"'}>${oneLine(c.texto)}</tarjeta>`;
+      return `<tarjeta url="${attr(url)}" busqueda="${c.busqueda}" grado="${gradoOf(c.texto)}" idioma="${idioma}"${variante ? ` variante="${variante}"` : ""}${c.empresaActual ? ' empresa_actual="si"' : ""}${c.soloRrhh ? ' solo_rrhh="si"' : ""}${conoce.length ? ` conoce="${attr(conoce.join("; "))}"` : ""}${enParte(body.parte, c) ? "" : ' solo_contexto="si"'}>${oneLine(c.texto)}</tarjeta>`;
     })
     .join("\n");
   const perfiles = body.perfiles.map((p) => `<perfil url="${attr(profileUrl(p.url) || p.url)}">\n${p.texto.trim()}\n</perfil>`).join("\n");
@@ -805,7 +831,7 @@ export const GRUPOS = ["conoce_lider", "conoce_recruiting", "en_empresa", "decid
 export type Grupo = (typeof GRUPOS)[number];
 
 /** Cargos de quien decide: nunca son «pares». */
-const SENIOR_TITLE = /\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp|head|director|directora|general manager|gerente general)\b/i;
+const SENIOR_TITLE = /\b(chief|cmo|cro|coo|ceo|cto|cpo|c-level|vp|vice president|vicepresident[ea]|svp|evp|head|director|directora|general manager|gerente general|founder|co-founder|cofounder|fundador[a]?|cofundador[a]?)\b/i;
 
 export function grupoDe(busqueda: Busqueda, grado: Grado, rol: Rol, cargo: string): Grupo {
   if (busqueda === "contacto_lider") return "conoce_lider";
@@ -910,14 +936,16 @@ export function puntaje(
   }
   if ((v.palabras_area || []).some((w) => nombra(texto, w)) || areaWords(v).some((w) => texto.toLowerCase().includes(w))) p += 10;
   if (enSede(texto, v)) {
-    p += 8;
+    // Para un referido, estar en la sede del puesto pesa más (2026-12-08, caso ARQ: el par de Buenos Aires quedaba
+    // detrás de los de Londres).
+    p += c.rol === "par" || c.rol === "equipo" || c.rol === "puede_referirte" ? 15 : 8;
     motivos.push(oneLine(v.ciudad || "") || "en la sede del puesto");
   }
   for (const [re, pts] of SENIORITY) if (re.test(c.cargo)) p += Math.round(pts / 4);
   const comunes = contactosEnComun(texto);
   if (c.grado === "1") p += 20;
   if (c.grado === "2") p += 8;
-  p += Math.min(10, comunes);
+  p += puntosComunes(comunes);
   const cercania = [c.grado === "2" ? "2.º grado" : "", comunes ? `${comunes} ${comunes === 1 ? "contacto" : "contactos"} en común` : ""].filter(Boolean).join(", ");
   if (cercania && c.grado !== "1") motivos.push(cercania);
   if (c.confianza === "alta") p += 5;
@@ -976,7 +1004,7 @@ export function finalizeFichas(
   for (const f of fichas.contactos) {
     const url = profileUrl(f.url);
     const card = cards.get(url);
-    if (!url || !card || seen.has(url) || !enParte(body.parte, card.busqueda)) continue;
+    if (!url || !card || seen.has(url) || !enParte(body.parte, card)) continue;
     if (HR_NO_RECRUIT.test(`${card.texto} ${f.cargo}`) && !RECRUIT.test(`${card.texto} ${f.cargo}`) && !card.soloRrhh) continue;
     seen.add(url);
     const comun = BUSQUEDAS_COMUNES.includes(card.busqueda);
