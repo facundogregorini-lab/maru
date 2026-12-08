@@ -54,7 +54,7 @@ export type VisaSignal = "sponsorship_offered" | "sponsorship_excluded" | "us_pe
 export type VisaVerdict = { status: "offered" | "probable" | "excluded" | "us_person" | "unknown"; evidence: string; key: string };
 
 /** careers = página propia sin ATS reconocido (todavía sin resolver); jsonld = la página publica JobPosting. */
-export type SourceProvider = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday" | "jsonld" | "careers";
+export type SourceProvider = "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "teamtailor" | "recruitee" | "personio" | "bamboohr" | "workday" | "googlecareers" | "jsonld" | "embedded" | "careers";
 /**
  * pending: registrada, sin revisar. success: snapshot completo con vacantes. verified_empty: completo y sin vacantes.
  * partial: se leyó, pero incompleto o sospechoso (nunca cierra vacantes). error: falló la última vez. manual: no se puede leer sola.

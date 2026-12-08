@@ -93,6 +93,8 @@ export const LIMITS = {
   bamboohr: { maxBytes: 5 * 1024 * 1024, timeoutMs: 30_000 },
   workday: { maxBytes: 1024 * 1024, timeoutMs: 20_000 },
   page: { maxBytes: 5 * 1024 * 1024, timeoutMs: 20_000 },
+  googlecareers: { maxBytes: 6 * 1024 * 1024, timeoutMs: 25_000 },
+  script: { maxBytes: 6 * 1024 * 1024, timeoutMs: 20_000 },
   detail: { maxBytes: 3 * 1024 * 1024, timeoutMs: 15_000 },
 } as const;
 
@@ -597,7 +599,267 @@ export const workday: Adapter = async (source, net) => {
   return { jobs: out.filter((j) => j.title && j.externalId), complete, received: out.length };
 };
 
-export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, bamboohr, workday, jsonld };
+/* ---------- Google Careers (búsqueda pública de google.com/about/careers: Google, DeepMind…) ---------- */
+
+export const GOOGLE_CAREERS_RESULTS = "https://www.google.com/about/careers/applications/jobs/results";
+const GOOGLE_PARAMS = ["company", "q", "location", "target_level", "employment_type", "degree", "skills", "has_remote", "sort_by"] as const;
+
+/**
+ * Link de una búsqueda de Google Careers → filtros canónicos («company=DeepMind»), o null si no es una búsqueda.
+ * Se quedan sólo los filtros (nada de utm ni page): el robots.txt de Google no deja paginar los resultados,
+ * así que cada fuente es una búsqueda filtrada de la que se lee la primera página.
+ */
+export function googleCareersQuery(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  const path = u.pathname.replace(/\/+$/, "");
+  const ok = ((host === "www.google.com" || host === "google.com") && path === "/about/careers/applications/jobs/results") || (host === "careers.google.com" && path === "/jobs/results");
+  if (!ok) return null;
+  const out = new URLSearchParams();
+  for (const k of GOOGLE_PARAMS) {
+    for (const v of u.searchParams.getAll(k)) {
+      const t = v.trim();
+      if (t && t.length <= 100) out.append(k, t);
+    }
+  }
+  if (!out.has("company") && !out.has("q")) return null;
+  out.sort();
+  return out.toString();
+}
+
+const GOOGLE_MORE = /^\s*;?\s*\+\s*\d+\s+more\s*$/i;
+
+/** Tarjetas de la página de resultados (HTML no confiable: sólo texto). `total` sale de «Showing 1 to 20 of 142». */
+export function parseGoogleCareers(html: string, pageUrl: string): { jobs: RadarPosting[]; total: number | null } {
+  const $ = load(html);
+  let base = pageUrl;
+  const declared = $("base[href]").attr("href");
+  if (declared) {
+    try {
+      base = new URL(declared, pageUrl).toString();
+    } catch {
+      // <base> inválida: se usa la URL de la página
+    }
+  }
+  const jobs: RadarPosting[] = [];
+  const seen = new Set<string>();
+  $('a[href*="jobs/results/"]').each((_, a) => {
+    const href = $(a).attr("href") ?? "";
+    const m = href.match(/jobs\/results\/(\d{6,})/);
+    if (!m || seen.has(m[1])) return;
+    let url: URL;
+    try {
+      url = new URL(href, base);
+    } catch {
+      return;
+    }
+    if (url.protocol !== "https:" || !/(^|\.)google\.com$/.test(url.hostname)) return;
+    url.search = "";
+    url.hash = "";
+    const card = $(a).closest("li");
+    const title = clip(card.find("h3").first().text() || ($(a).attr("aria-label") ?? "").replace(/^learn more about\s+/i, ""), 200);
+    if (!title) return;
+    // Ubicaciones: los textos junto al ícono «place» («Mountain View, CA, USA», «; London, UK», sin los «+2 more»).
+    const place = card.find("i").filter((_, i) => $(i).text().trim() === "place").first().parent();
+    const location = clip(
+      place
+        .children("span")
+        .map((_, s) => $(s).text())
+        .get()
+        .filter((t) => !GOOGLE_MORE.test(t))
+        .join("")
+        .replace(/^\s*;\s*/, ""),
+      200,
+    );
+    seen.add(m[1]);
+    jobs.push({ externalId: m[1], title, url: url.toString(), location, remoteType: remoteTypeFrom({ location }), department: "", publishedAt: null, description: "" });
+  });
+  const shown = html.match(/Showing\s+[\d,.]+\s+to\s+[\d,.]+\s+of\s+([\d,.]+)/i);
+  const total = shown ? Number(shown[1].replace(/[,.]/g, "")) : NaN;
+  return { jobs, total: Number.isFinite(total) ? total : null };
+}
+
+/** Lee la primera página de la búsqueda, ordenada por fecha (las más nuevas). Completa sólo si entran todas. */
+export const googlecareers: Adapter = async (source, net) => {
+  const q = googleCareersQuery(`${GOOGLE_CAREERS_RESULTS}?${source.externalBoardId ?? ""}`);
+  if (!q) throw new NetError("Búsqueda de Google Careers inválida", "invalid");
+  const params = new URLSearchParams(q);
+  if (!params.has("sort_by")) params.set("sort_by", "date");
+  const url = `${GOOGLE_CAREERS_RESULTS}?${params.toString()}`;
+  if (!(await robotsAllowed(url, net))) throw new NetError("robots.txt no permite leer la página", "blocked");
+  const page = await safeGet(url, { accept: "text/html", headers: { "Accept-Language": "en-US,en;q=0.8" }, ...withLimit(net, LIMITS.googlecareers) });
+  const { jobs, total } = parseGoogleCareers(page.text, page.url);
+  if (!jobs.length && total === null) throw new NetError("Google Careers respondió sin la lista de búsquedas", "invalid");
+  const complete = total !== null && jobs.length >= total;
+  return {
+    jobs,
+    complete,
+    received: jobs.length,
+    note: complete ? undefined : `Google Careers muestra ${jobs.length} de ${total ?? "?"} por página y no deja leer las siguientes: se toman las más nuevas (no cierra vacantes). Para cubrir más, agregá búsquedas con filtros (área o ubicación).`,
+  };
+};
+
+const GOOGLE_SECTIONS = /^(minimum qualifications|preferred qualifications|about the job|responsibilities)\b/i;
+
+/** Texto del aviso en la página de detalle de Google Careers: requisitos, «About the job» y responsabilidades. */
+export function googleCareersDescription(html: string): string {
+  const $ = load(html);
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  $("h2, h3, h4").each((_, h) => {
+    // En el listado los requisitos van dentro de cada tarjeta (<li>); en el detalle, no.
+    if (!GOOGLE_SECTIONS.test($(h).text().trim()) || $(h).closest("li").length) return;
+    const sec = $(h).parent();
+    const el = sec.get(0);
+    if (!el || seen.has(el)) return;
+    seen.add(el);
+    parts.push(htmlToText(sec.html() ?? "", MAX_DESC));
+  });
+  return parts.join("\n\n").slice(0, MAX_DESC);
+}
+
+/* ---------- Página de empleos con las búsquedas embebidas en su JavaScript (talent.deepseek.com) ---------- */
+
+const embeddedJob = z.looseObject({
+  id: z.union([z.string().min(1), z.number()]),
+  title: z.string().min(1),
+  functionName: z.string().optional().nullable(),
+  department: z.string().optional().nullable(),
+  locations: z.array(z.string()).optional().nullable(),
+  location: z.string().optional().nullable(),
+  descriptionHtml: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
+  detailUrl: z.string().optional().nullable(),
+  url: z.string().optional().nullable(),
+});
+const embeddedSchema = z.looseObject({ total: z.union([z.string(), z.number()]).optional().nullable(), jobs: z.array(embeddedJob).min(1).max(5000) });
+export type EmbeddedDoc = z.infer<typeof embeddedSchema>;
+
+/** Contenido de un literal de string de JavaScript ('…' o "…"), con sus escapes resueltos. */
+export function unescapeJsString(s: string): string {
+  const simple: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0", "\n": "", "\r\n": "" };
+  return s.replace(/\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g, (_, c: string) => {
+    if (c.startsWith("u{")) return String.fromCodePoint(parseInt(c.slice(2, -1), 16));
+    if (c[0] === "u" && c.length === 5) return String.fromCharCode(parseInt(c.slice(1), 16));
+    if (c[0] === "x" && c.length === 3) return String.fromCharCode(parseInt(c.slice(1), 16));
+    return simple[c] ?? c;
+  });
+}
+
+function jobsDoc(raw: string): EmbeddedDoc | null {
+  if (!/"jobs"\s*:\s*\[/.test(raw)) return null;
+  try {
+    const r = embeddedSchema.safeParse(JSON.parse(raw));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+
+const JSON_PARSE_LITERAL = /JSON\.parse\(\s*(['"])((?:\\[\s\S]|(?!\1)[^\\])*)\1\s*\)/g;
+
+/** Busca en un código (HTML o JS) un `JSON.parse('{… "jobs": [ … ] …}')` con búsquedas. Se queda con el más grande. */
+export function embeddedJobsIn(code: string): EmbeddedDoc | null {
+  let best: EmbeddedDoc | null = null;
+  for (const m of code.matchAll(JSON_PARSE_LITERAL)) {
+    if (!m[2].includes("jobs")) continue;
+    let doc: EmbeddedDoc | null = null;
+    try {
+      doc = jobsDoc(unescapeJsString(m[2]));
+    } catch {
+      doc = null;
+    }
+    if (doc && (!best || doc.jobs.length > best.jobs.length)) best = doc;
+  }
+  return best;
+}
+
+const MAX_SCRIPTS = 3;
+
+/**
+ * Búsquedas embebidas en una página que se arma en el navegador: bloques `application/json`, `JSON.parse('…')`
+ * en el HTML y, si no, en hasta 3 scripts del mismo sitio. Nada se ejecuta: sólo se lee texto.
+ */
+export async function findEmbeddedJobs(html: string, pageUrl: string, net: NetOptions): Promise<{ doc: EmbeddedDoc; from: string } | null> {
+  const $ = load(html);
+  for (const el of $('script[type="application/json"]').toArray()) {
+    const d = jobsDoc($(el).text());
+    if (d) return { doc: d, from: pageUrl };
+  }
+  const inline = embeddedJobsIn(html);
+  if (inline) return { doc: inline, from: pageUrl };
+  const host = new URL(pageUrl).hostname;
+  const srcs = [...new Set($("script[src]").toArray().map((el) => $(el).attr("src") ?? ""))]
+    .map((s) => {
+      try {
+        return new URL(s, pageUrl);
+      } catch {
+        return null;
+      }
+    })
+    .filter((u): u is URL => !!u && u.protocol === "https:" && u.hostname === host)
+    .slice(0, MAX_SCRIPTS);
+  for (const u of srcs) {
+    try {
+      const r = await safeGet(u.toString(), { accept: "application/javascript, text/javascript, */*", ...withLimit(net, LIMITS.script), retries: 1 });
+      const d = embeddedJobsIn(r.text);
+      if (d) return { doc: d, from: u.toString() };
+    } catch {
+      // script que no se pudo leer: se prueba el siguiente
+    }
+  }
+  return null;
+}
+
+/** Página casi vacía que se arma con JavaScript (SPA): la única en la que vale la pena mirar los scripts. */
+export function looksLikeAppShell(html: string): boolean {
+  const $ = load(html);
+  $("script, style, noscript").remove();
+  return $("body").text().replace(/\s+/g, " ").trim().length < 3000 && /<script[^>]+src=/i.test(html);
+}
+
+export function fromEmbedded(doc: EmbeddedDoc, pageUrl: string): RadarPosting[] {
+  const seen = new Set<string>();
+  const out: RadarPosting[] = [];
+  for (const j of doc.jobs) {
+    const id = clip(String(j.id), 120);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const location = clip((j.locations ?? []).filter(Boolean).join(" · ") || j.location || "", 200);
+    let url = pageUrl;
+    const link = j.detailUrl || j.url;
+    if (link) {
+      try {
+        const u = new URL(link, pageUrl);
+        if (u.protocol === "https:") url = u.toString();
+      } catch {
+        // link inválido: queda la página de empleos
+      }
+    }
+    out.push({ externalId: id, title: clip(j.title, 200), url, location, remoteType: remoteTypeFrom({ location }), department: clip(j.functionName ?? j.department, 120), publishedAt: null, description: htmlToText(j.descriptionHtml ?? j.description ?? "", MAX_DESC) });
+  }
+  return out;
+}
+
+export const embedded: Adapter = async (source, net) => {
+  const url = source.resolvedUrl || source.careersUrl;
+  if (!(await robotsAllowed(url, net))) throw new NetError("robots.txt no permite leer la página", "blocked");
+  const page = await safeGet(url, { accept: "text/html", ...withLimit(net, LIMITS.page) });
+  const found = await findEmbeddedJobs(page.text, page.url, net);
+  if (!found) throw new NetError("La página ya no trae las búsquedas en su código", "invalid");
+  const jobs = fromEmbedded(found.doc, page.url);
+  const total = Number(found.doc.total);
+  // Completa sólo si la página informa cuántas hay y vinieron todas (así puede cerrar las que ya no están).
+  const complete = Number.isFinite(total) && total > 0 && jobs.length >= total;
+  return { jobs, complete, received: jobs.length, note: complete ? undefined : "Búsquedas leídas del código de la página: lectura parcial (no cierra vacantes)" };
+};
+
+export const ADAPTERS: Partial<Record<SourceProvider, Adapter>> = { greenhouse, lever, ashby, workable, smartrecruiters, teamtailor, recruitee, personio, bamboohr, workday, jsonld, googlecareers, embedded };
 
 /* ---------- Descripción bajo demanda (al evaluar o analizar una vacante) ---------- */
 
@@ -642,6 +904,11 @@ export async function fetchDescription(source: Pick<CompanySource, "provider" | 
       return htmlToText(raw?.result?.jobOpening?.description ?? "", MAX_DESC);
     }
     if (!/^https:\/\//.test(job.url) || !(await robotsOk(job.url, net))) return "";
+    if (source.provider === "googlecareers") {
+      if (!/^https:\/\/(www\.)?google\.com\/about\/careers\/applications\/jobs\/results\/\d+/.test(job.url)) return "";
+      const page = await safeGet(job.url, { accept: "text/html", headers: { "Accept-Language": "en-US,en;q=0.8" }, ...lim });
+      return googleCareersDescription(page.text);
+    }
     const page = await safeGet(job.url, { accept: "text/html", ...lim });
     return parseJsonLdJobs(page.text, page.url)[0]?.description ?? "";
   } catch {

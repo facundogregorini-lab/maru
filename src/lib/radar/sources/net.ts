@@ -237,7 +237,7 @@ export async function safeGetPrefix(raw: string, bytes: number, opts: NetOptions
  * Mensaje para la persona: qué pasó y qué puede hacer. Nunca detalles técnicos crudos ni URLs.
  */
 export function explainError(err: unknown, ctx: { provider?: string; board?: string | null } = {}): string {
-  const where = ctx.provider && ctx.provider !== "careers" && ctx.provider !== "jsonld" ? `${PROVIDER_NAMES[ctx.provider] ?? ctx.provider}${ctx.board ? ` («${ctx.board}»)` : ""}` : "La página de empleos";
+  const where = ctx.provider && ctx.provider !== "careers" && ctx.provider !== "jsonld" && ctx.provider !== "embedded" ? `${PROVIDER_NAMES[ctx.provider] ?? ctx.provider}${ctx.board ? ` («${ctx.board}»)` : ""}` : "La página de empleos";
   if (err instanceof NetError) {
     switch (err.kind) {
       case "too_large":
@@ -261,4 +261,4 @@ export function explainError(err: unknown, ctx: { provider?: string; board?: str
   return "No pudimos leer la fuente. Probá «Reintentar verificación» o agregá el link del ATS.";
 }
 
-const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio", bamboohr: "BambooHR", workday: "Workday" };
+const PROVIDER_NAMES: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", smartrecruiters: "SmartRecruiters", teamtailor: "Teamtailor", recruitee: "Recruitee", personio: "Personio", bamboohr: "BambooHR", workday: "Workday", googlecareers: "Google Careers" };
