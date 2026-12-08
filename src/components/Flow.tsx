@@ -6,12 +6,14 @@ import { buildCvDoc } from "@/lib/cv";
 import { applyGapAnswers, findGaps } from "@/lib/gaps";
 import { takeHandoff, type Handoff, type HandoffMatch } from "@/lib/match/clientStore";
 import { saveProfile } from "@/lib/profileStore";
+import type { InformeV2 } from "@/lib/cv2/servidor";
 import { contextFromAnalysis, type Analysis, type CvDoc, type GapQuestion, type Generation, type Profile } from "@/lib/schemas";
 import { load, remove, save } from "@/lib/storage";
 import { savePostulacion } from "@/lib/postulaciones";
 import { normalizeUrl, upsertTracked } from "@/lib/tracker";
 import CopyButton from "./CopyButton";
 import CvEditor from "./cv/CvEditor";
+import DiagnosticoV2, { ResumenV2 } from "./cv/InformeV2";
 import CvSourceField, { useCvInput } from "./CvSourceField";
 import Questions from "./Questions";
 import ScoreRing from "./ScoreRing";
@@ -38,11 +40,12 @@ const LOADING_ANALYZE = [
   "Pensando qué preguntarte…",
 ];
 const LOADING_GENERATE = [
+  "Cruzando cada requisito con tu experiencia…",
   "Escribiendo tu CV para este rol…",
-  "Ordenando tus logros por relevancia…",
-  "Integrando las palabras clave con naturalidad…",
+  "Chequeando que cada cifra salga de tu experiencia…",
+  "Revisándolo como un ATS, una recruiter y quien contrata…",
+  "Aplicando las mejoras que tu experiencia respalda…",
   "Preparando cada respuesta del formulario…",
-  "Últimos retoques…",
 ];
 
 /** Lo que guardamos para no perder nada si se recarga la página. */
@@ -61,6 +64,8 @@ type Session = {
   match?: HandoffMatch | null;
   /** Match vuelto a medir con las respuestas, al armar la postulación. */
   medido?: Medido | null;
+  /** Diagnóstico del CV V2 (encaje, calidad, riesgo, matriz). */
+  informe?: InformeV2 | null;
 };
 
 type Medido = { match: HandoffMatch; resumen: string };
@@ -86,6 +91,7 @@ export default function Flow() {
   const [doc, setDocState] = useState<CvDoc | null>(null);
   const [match, setMatch] = useState<HandoffMatch | null>(null);
   const [medido, setMedido] = useState<Medido | null>(null);
+  const [informe, setInforme] = useState<InformeV2 | null>(null);
 
   const jobTextRef = useRef<HTMLTextAreaElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -136,13 +142,14 @@ export default function Flow() {
     setDocState(s.doc);
     setMatch(taken?.match ?? s.match ?? null);
     setMedido(s.medido ?? null);
+    setInforme(s.informe ?? null);
     setStage(s.doc && s.generation ? "resultado" : "preguntas");
   }, []);
 
   useEffect(() => {
     if (!analysis || !profile) return;
-    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido } satisfies Session);
-  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido]);
+    save(SESSION_KEY, { jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido, informe } satisfies Session);
+  }, [jobUrl, jobText, feedback, analysis, profile, gaps, answers, gapAnswers, generation, doc, match, medido, informe]);
 
   // La postulación terminada queda en este navegador por vacante: la extensión de Chrome la usa al completar
   // ese formulario (CV personalizado, motivación y respuestas). Se actualiza al editar el CV.
@@ -202,6 +209,7 @@ export default function Flow() {
       setAnswers({});
       setGapAnswers({});
       setGeneration(null);
+      setInforme(null);
       setDocState(null);
       setStage("preguntas");
     } catch (e) {
@@ -223,7 +231,7 @@ export default function Flow() {
     setStage("generando");
     try {
       const completed = applyGapAnswers(profile, gaps, gapAnswers);
-      const { generation: g } = await post<{ generation: Generation }>("/api/generate", {
+      const { generation: g, v2 } = await post<{ generation: Generation; v2?: InformeV2 }>("/api/generate", {
         ...job(),
         feedback,
         profile: completed,
@@ -234,6 +242,7 @@ export default function Flow() {
       // Si ya había una foto, la conservamos al regenerar.
       if (doc?.photo) Object.assign(next, { photo: doc.photo, showPhoto: doc.showPhoto });
       setGeneration(g);
+      setInforme(v2 ?? null);
       setDocState(next);
       setStage("resultado");
       // Con match de la búsqueda y alguna respuesta, se vuelve a medir (no frena el resultado; si falla, queda la estimación).
@@ -271,6 +280,7 @@ export default function Flow() {
     originRef.current = null;
     setMatch(null);
     setMedido(null);
+    setInforme(null);
     setStage("inicio");
     setAnalysis(null);
     setProfile(null);
@@ -350,7 +360,7 @@ export default function Flow() {
       )}
 
       {stage === "analizando" && <Loading messages={LOADING_ANALYZE} expected={35} />}
-      {stage === "generando" && <Loading messages={LOADING_GENERATE} expected={60} />}
+      {stage === "generando" && <Loading messages={LOADING_GENERATE} expected={120} note="Puede tardar dos o tres minutos: revisamos tu CV hasta dos veces." />}
 
       {stage === "preguntas" && analysis && (
         <Questions
@@ -377,7 +387,35 @@ export default function Flow() {
       )}
 
       {stage === "resultado" && doc && generation && analysis && (
-        <Results doc={doc} setDoc={setDoc} generation={generation} analysis={analysis} jobUrl={jobUrl.trim()} match={match} medido={medido} onRestart={restart} onBack={() => setStage("preguntas")} />
+        <Results
+          doc={doc}
+          setDoc={setDoc}
+          generation={generation}
+          analysis={analysis}
+          informe={informe}
+          jobUrl={jobUrl.trim()}
+          match={match}
+          medido={medido}
+          onRestart={restart}
+          onBack={() => setStage("preguntas")}
+          onPreguntas={(ps) => {
+            // Las preguntas del diagnóstico se suman a las de la postulación: la respuesta pasa a ser evidencia confirmada.
+            setAnalysis((a) =>
+              a
+                ? {
+                    ...a,
+                    preguntas: [
+                      ...a.preguntas,
+                      ...ps
+                        .filter((p) => !a.preguntas.some((q) => q.id === `v2-${p.requisito}`))
+                        .map((p) => ({ id: `v2-${p.requisito}`, pregunta: p.pregunta, por_que: "Puede mostrar un requisito que tu CV todavía no cuenta.", opciones_sugeridas: [], brechas: [], parte: "requisitos" as const, opciones_que_no_suman: [] })),
+                    ],
+                  }
+                : a,
+            );
+            setStage("preguntas");
+          }}
+        />
       )}
     </div>
   );
@@ -408,23 +446,27 @@ function Results({
   setDoc,
   generation,
   analysis,
+  informe,
   jobUrl,
   match,
   medido,
   onRestart,
   onBack,
+  onPreguntas,
 }: {
   doc: CvDoc;
   setDoc: (fn: (d: CvDoc) => CvDoc) => void;
   generation: Generation;
   analysis: Analysis;
+  informe: InformeV2 | null;
+  onPreguntas: (p: { requisito: string; pregunta: string }[]) => void;
   jobUrl: string;
   match: HandoffMatch | null;
   medido: Medido | null;
   onRestart: () => void;
   onBack: () => void;
 }) {
-  const [tab, setTab] = useState<"cv" | "form">("cv");
+  const [tab, setTab] = useState<"cv" | "diagnostico" | "form">("cv");
 
   return (
     <div className="animate-rise">
@@ -435,12 +477,15 @@ function Results({
 
       {match && medido && <MatchMedido inicial={match.score} medido={medido} />}
 
+      {informe && <ResumenV2 informe={informe} />}
+
       <NextSteps jobUrl={jobUrl.trim()} title={analysis.puesto} company={analysis.empresa} />
 
       <div className="mt-6 inline-flex rounded-full bg-white p-1 text-sm ring-1 ring-black/[0.08]">
         {(
           [
             ["cv", "CV optimizado"],
+            ...(informe ? ([["diagnostico", "Diagnóstico"]] as const) : []),
             ["form", `Formulario (${generation.recomendaciones_formulario.length})`],
           ] as const
         ).map(([key, label]) => (
@@ -456,6 +501,8 @@ function Results({
       </div>
 
       {tab === "cv" && <CvEditor doc={doc} setDoc={setDoc} context={contextFromAnalysis(analysis)} cambios={generation.cambios_clave} />}
+
+      {tab === "diagnostico" && informe && <DiagnosticoV2 informe={informe} onPreguntas={onPreguntas} />}
 
       {tab === "form" && (
         <div className="mt-6 space-y-4">

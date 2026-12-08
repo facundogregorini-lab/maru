@@ -38,10 +38,10 @@ export function PrimaryButton({ children, ...props }: React.ButtonHTMLAttributes
 }
 
 /** Espera de la IA. `expected`: segundos que suele tardar, para la barra de avance (estimada). */
-export function Loading({ messages, expected = 40 }: { messages: string[]; expected?: number }) {
+export function Loading({ messages, expected = 40, note = "Puede tardar un minuto. Vale la pena." }: { messages: string[]; expected?: number; note?: string }) {
   return (
     <div className="flex min-h-[60vh] items-center justify-center">
-      <MaruWorking title="Maru está trabajando" steps={messages} expected={expected} note="Puede tardar un minuto. Vale la pena." />
+      <MaruWorking title="Maru está trabajando" steps={messages} expected={expected} note={note} />
     </div>
   );
 }

@@ -173,7 +173,7 @@ export function AtsMock({ bare = false }: { bare?: boolean }) {
         <div className="rounded-2xl bg-white p-4 shadow-[0_24px_50px_-30px_rgba(0,0,0,0.35)]">
           <div className="flex items-center gap-3">
             <Ring value={86} size={56} />
-            <p className="min-w-0 text-xs font-semibold leading-tight">Compatibilidad ATS</p>
+            <p className="min-w-0 text-xs font-semibold leading-tight">Términos de la vacante</p>
           </div>
           <p className="mt-3 text-[10px] font-bold uppercase tracking-wide text-muted">Palabras clave · 5/7</p>
           <div className="mt-1.5 flex flex-wrap gap-1">
