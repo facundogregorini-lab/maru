@@ -123,4 +123,45 @@ describe("/api/generate", () => {
     expect(content[2].text).toContain("(sin responder)");
     expect(system).toContain("sin inventar entusiasmo");
   });
+
+  it("con la vacante leída por requisitos (V2): cruza, redacta citando evidencia y saca lo que no se respalda", async () => {
+    const v2Profile: Profile = {
+      ...profile,
+      experiencia: [{ ...profile.experiencia[0], logros: ["Crecí los usuarios 40% en 2 años", "Lideré un equipo de 8 personas"] }],
+    };
+    askStructured
+      .mockResolvedValueOnce({
+        requisitos: [{ id: "R1", estado: "cumple", evidencias: ["E1.1"], transferible: false, reciente: true, confianza: "alta", explicacion: "Creció usuarios en Tucán.", pregunta: "" }],
+        elegibilidad: [{ indice: 0, estado: "desconocido", explicacion: "" }],
+        contradicciones: [],
+      })
+      .mockResolvedValueOnce({
+        estrategia: { posicionamiento: "Growth con equipo a cargo", argumentos: [], conservar: ["E1.2"], paginas: 1, brechas: [] },
+        titular: "Head of Growth",
+        resumen: { texto: "Líder de growth con 15 años de experiencia. Crecí usuarios 40%.", evidencias: ["E1.1"] },
+        logros_clave: [{ texto: "Crecí los usuarios 40% en 2 años", evidencias: ["E1.1"] }],
+        habilidades: [{ texto: "Growth", evidencias: ["E1.1"] }, { texto: "Braze", evidencias: ["E1.1"] }],
+        experiencias: [{ indice: 0, incluir: true, logros: [{ texto: "Crecí los usuarios 40% en 2 años", evidencias: ["E1.1"] }, { texto: "Bajé el churn 30%", evidencias: ["E1.1"] }] }],
+        cambios_clave: ["Ordené por impacto."],
+        recomendaciones_formulario: [],
+      });
+    const analysis = {
+      puesto: "Head of Growth", empresa: "Acme", idioma_vacante: "es", palabras_clave_ats: ["Braze"], campos_formulario: [],
+      preguntas: [{ id: "q1", pregunta: "¿Qué destacarías?" }],
+      requisitos: [{ id: "R1", texto: "Crecimiento de usuarios", tipo: "obligatorio", categoria: "experiencia", importancia: 8, explicito: true, terminos: ["Braze"], cita: "", peso: 100 }],
+      elegibilidad: [{ tipo: "autorizacion_trabajo", texto: "Permiso para trabajar en EE. UU.", pais: "US", obligatorio: true, cita: "" }],
+    };
+    const res = await generatePOST(req({ jobUrl: "", profile: v2Profile, analysis, answers: { q1: "Lideré la expansión a Chile" } }));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(askStructured).toHaveBeenCalledTimes(2);
+    expect(askStructured.mock.calls[0][0].content[0].text).toContain("P1 | — | — | confirmado | ¿Qué destacarías? → Lideré la expansión a Chile");
+    expect(askStructured.mock.calls[1][0].nivel).toBe("redaccion");
+    expect(data.generation.resumen).toBe("Crecí usuarios 40%.");
+    expect(data.generation.habilidades).toEqual(["Growth"]);
+    expect(data.generation.experiencias[0].logros).toEqual(["Crecí los usuarios 40% en 2 años", "Lideré un equipo de 8 personas"]);
+    expect(data.v2.cruce.encaje.puntaje).toBe(100);
+    expect(data.v2.cruce.riesgo.nivel).toBe("medio");
+    expect(data.v2.control.quitados.map((q: { motivo: string }) => q.motivo).sort()).toEqual(["anios_inflados", "cifra_sin_respaldo", "habilidad_sin_respaldo"]);
+  });
 });
