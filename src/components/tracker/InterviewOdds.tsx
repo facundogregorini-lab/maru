@@ -59,9 +59,8 @@ const Value = ({ children, className = "" }: { children: string; className?: str
 
 const HINT_TEXT: Record<FitHint, string> = {
   midiendo: "Midiendo tu encaje con este aviso…",
-  sin_perfil: "Falta tu perfil de Match para medir tu encaje con este aviso.",
-  no_esta: "Esta búsqueda ya no está en Match, así que no hay cómo medir tu encaje con el aviso.",
-  sin_origen: "No vino de Match ni del Radar, así que Maru no midió tu encaje con este aviso.",
+  sin_perfil: "No la encontramos en tu Radar y falta tu perfil de Match para medir tu encaje con este aviso.",
+  no_esta: "No encontramos esta búsqueda en Match ni en tu Radar, así que no hay cómo medir tu encaje con el aviso.",
 };
 
 export default function InterviewOdds({ it, hint }: { it: TrackItem; hint?: FitHint }) {
