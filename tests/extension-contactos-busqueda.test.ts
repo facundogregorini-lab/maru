@@ -19,7 +19,7 @@ const CARDS: Record<string, { url: string; texto: string }[]> = {
 };
 const ficha = (url: string, grupo: string, extra: Json = {}) => ({ url, nombre: url.split("/")[4], grupo, rol: "equipo", nota: "n", mensaje: "m", ...extra });
 
-function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = {}) {
+function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false, lentas = [] as string[], login = "" } = {}) {
   const store: Json = {
     contactSets: [{ key: "k", estado: "nuevo", page: { url: "https://acme.com/job", title: "Growth", text: "Growth en Acme" } }],
   };
@@ -27,6 +27,7 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
   let fallasReferidos = fichasFallan;
   let nextTab = 10;
   const tabs = new Map<number, { id: number; url: string; status: string }>();
+  let maxTabs = 0;
   const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const chrome = {
     storage: {
@@ -41,6 +42,7 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
       create: async ({ url }: { url: string }) => {
         const t = { id: nextTab++, url, status: "complete" };
         tabs.set(t.id, t);
+        maxTabs = Math.max(maxTabs, tabs.size);
         return t;
       },
       update: async (id: number, { url }: { url?: string }) => {
@@ -60,6 +62,10 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
       executeScript: async ({ target, func, args }: { target: { tabId: number }; func?: unknown; args?: [string, unknown[]] }) => {
         if (!func) return [];
         const url = tabs.get(target.tabId)!.url;
+        // Una página lenta termina de leerse después que las que se abrieron más tarde.
+        if (lentas.some((l) => url.includes(l))) await new Promise((r) => setTimeout(r, 30));
+        if (!tabs.has(target.tabId)) throw new Error("No tab");
+        if (login && url.includes(login)) return [{ result: { login: true } }];
         const [name] = args!;
         if (name === "readCompanySearch") return [{ result: { url: "https://www.linkedin.com/company/acme/" } }];
         if (name === "readCompanyId") return [{ result: { id: "123" } }];
@@ -124,7 +130,7 @@ function crear({ fichasFallan = 0, perfilFalla = false, decideFalla = false } = 
   vm.runInNewContext(busquedaJs, sandbox);
   const motor = sandbox.MARU_BUSQUEDA as Motor;
   const set = () => (store.contactSets as Set[])[0];
-  return { motor, set, calls, tabs };
+  return { motor, set, calls, tabs, maxTabs: () => maxTabs };
 }
 
 describe("búsqueda de contactos en segundo plano (0.8.2)", () => {
@@ -188,6 +194,28 @@ describe("búsqueda de contactos en segundo plano (0.8.2)", () => {
     await motor.buscar("k");
     expect(set()).toMatchObject({ estado: "error", reintento: "fichas", error: "La IA tardó demasiado." });
     expect(calls.filter((c) => c.path.endsWith("/fichas"))).toHaveLength(4);
+  });
+
+  it("lee varias páginas a la vez, pero suma lo leído en el orden de siempre (0.8.5)", async () => {
+    const { motor, set, calls, tabs, maxTabs } = crear({ lentas: ["tipo=primer_grado", "/in/lider/"] });
+    await motor.buscar("k");
+    expect(set().estado).toBe("listo");
+    expect(maxTabs()).toBeGreaterThan(1);
+    expect(maxTabs()).toBeLessThanOrEqual(3);
+    expect(tabs.size).toBe(0);
+    // La búsqueda de 1.er grado terminó última, pero sus tarjetas siguen primero.
+    const pre = calls.find((c) => c.path.endsWith("/preseleccion"))!;
+    expect((pre.body.tarjetas as Json[]).map((t) => t.busqueda)).toEqual(["primer_grado", "liderazgo", "equipo", "recruiting"]);
+    expect(set().stats).toMatchObject({ busquedasPersonas: 4, busquedasPosts: 1, perfiles: 2, fallos: 0 });
+  });
+
+  it("si LinkedIn pide ingresar a mitad de los perfiles, corta, cierra las pestañas y ofrece retomar", async () => {
+    const { motor, set, tabs } = crear({ login: "/in/reclu/", lentas: ["/in/lider/"] });
+    await motor.buscar("k");
+    expect(set()).toMatchObject({ estado: "error", reintento: "retomar", error: "Ingresá a LinkedIn en este Chrome y tocá «Retomar»." });
+    expect(tabs.size).toBe(0);
+    // El perfil que sí se leyó antes de cortar queda guardado para retomar.
+    expect((set().progreso as Json).hechos).toContain(`perfil:${perfil("lider")}`);
   });
 
   it("no corre dos veces la misma búsqueda", async () => {

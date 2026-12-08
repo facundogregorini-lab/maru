@@ -124,9 +124,24 @@
 
   const onLoginWall = (url) => /linkedin\.com\/(login|authwall|checkpoint|uas\/login|signup)/.test(url || "");
 
-  /** Corre una función de linkedin.js en la pestaña, cuando terminó de cargar. */
+  /**
+   * Espera a que la pestaña ya esté en la página pedida (la navegación arrancó a dibujarla), sin esperar a que termine
+   * de cargar todo (0.8.5): LinkedIn sigue bajando imágenes y publicidad varios segundos después de tener el contenido,
+   * y executeScript igual espera a que el documento esté listo. Si se cerró, tira un error con `cerrada`.
+   */
+  async function enLaPagina(tabId, ms = 20000) {
+    for (let t = 0; t < ms; t += 250) {
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab) throw Object.assign(new UserError("Se cerró la pestaña de LinkedIn. Probá de nuevo."), { cerrada: true });
+      if (!tab.pendingUrl && /^https:\/\//.test(tab.url || "")) return tab;
+      await sleep(250);
+    }
+    return chrome.tabs.get(tabId);
+  }
+
+  /** Corre una función de linkedin.js en la pestaña, apenas la página está ahí (linkedin.js espera a que LinkedIn dibuje). */
   async function inLinkedIn(tabId, name, args = []) {
-    const tab = await loaded(tabId);
+    const tab = await enLaPagina(tabId);
     if (onLoginWall(tab.url)) return { login: true };
     await chrome.scripting.executeScript({ target: { tabId }, files: ["linkedin.js"] });
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (n, a) => window.__maruLinkedIn[n](...a), args: [name, args] });
@@ -151,6 +166,33 @@
 
   /** Pausa entre navegaciones, como la de una persona: sin ráfagas. */
   const humanPause = () => sleep(2500 + Math.random() * 3000);
+
+  /**
+   * Páginas de LinkedIn que se leen a la vez (0.8.5), como quien abre varios perfiles en pestañas. Las navegaciones
+   * siguen arrancando de a una, con la pausa de arriba entre cada una: lo que se superpone es la espera a que LinkedIn
+   * dibuje cada página, que en segundo plano se llevaba casi todo el tiempo (unos 35 segundos por página).
+   */
+  const A_LA_VEZ = 3;
+
+  /** Corre funciones con como mucho `n` a la vez. */
+  function limitador(n) {
+    let activos = 0;
+    const cola = [];
+    return async (fn) => {
+      while (activos >= n) await new Promise((r) => cola.push(r));
+      activos++;
+      try {
+        return await fn();
+      } finally {
+        activos--;
+        const next = cola.shift();
+        if (next) next();
+      }
+    };
+  }
+
+  /** Un paso que no se llegó a hacer porque LinkedIn frenó o la búsqueda se cortó: no cuenta como hecho ni como falla. */
+  class Omitido extends Error {}
 
   /** Link para que la persona siga buscando sola: quienes trabajan hoy en la empresa o, sin el id, la primera búsqueda. */
   function searchLink(companyId, busquedas) {
@@ -344,72 +386,134 @@
     }
   }
 
-  const nuevasStats = () => ({ navegaciones: 0, busquedasPersonas: 0, busquedasPosts: 0, perfiles: 0, busquedasComunes: 0, frenado: false, fallos: 0 });
+  const nuevasStats = () => ({ navegaciones: 0, busquedasPersonas: 0, busquedasPosts: 0, perfiles: 0, busquedasComunes: 0, frenado: false, fallos: 0, mostradas: 0, msPaginas: 0 });
   const detalleDe = (err) => String((err && err.message) || err || "").replace(/\s+/g, " ").slice(0, 200);
 
   /**
-   * Lo que Maru hace en el LinkedIn de la persona, en una sola pestaña en segundo plano y con pausas:
+   * Lo que Maru hace en el LinkedIn de la persona, en pestañas en segundo plano y con pausas:
    * 1. Busca la empresa y saca su id (se guarda un mes), para filtrar todo por «Empresa actual».
    * 2. Búsquedas de personas: 1.er grado en la empresa, liderazgo, equipo, recruiting y, en puestos senior, recruiting
-   *    de liderazgo. Sin el id, por palabras.
-   * 3. Dos búsquedas de posts del último mes (la vacante, el equipo que contrata).
-   * 4. Maru preselecciona sin IA (/api/contactos/v2/preseleccion) y abre como mucho 10 perfiles para leerlos completos.
-   * 5. Contactos en común (0.8.1): de los 2 primeros líderes y los 2 primeros recruiters abiertos, la búsqueda de tus
+   *    de liderazgo. Sin el id, por palabras. Junto con ellas, dos búsquedas de posts del último mes.
+   * 3. Maru preselecciona sin IA (/api/contactos/v2/preseleccion) y abre como mucho 10 perfiles para leerlos completos.
+   * 4. Contactos en común (0.8.1): de los 2 primeros líderes y los 2 primeros recruiters abiertos, la búsqueda de tus
    *    contactos que los conocen (como mucho 4 páginas más).
+   * Dentro de 2, 3 y 4 se leen hasta A_LA_VEZ páginas a la vez (0.8.5), pero lo leído se suma en el orden de siempre.
    * Si LinkedIn frena las búsquedas, deja de navegar y sigue con lo que ya leyó. Cada paso hecho queda en `p.hechos`.
    */
   async function enLinkedIn(key, vacante, p, donde) {
     const empresa = vacante.empresa;
     const stats = p.stats;
-    let tab = null;
     const hecho = new Set(p.hechos);
+    const abiertas = new Set();
+    /** El error que cortó la búsqueda (no hay sesión de LinkedIn, por ejemplo): no se abren más páginas. */
+    let cortada = null;
     const guardar = async (patch = {}) => {
       p.hechos = [...hecho];
       const pct = Math.min(84, 5 + Math.round((80 * p.hechos.length) / Math.max(1, totalPasos(p))));
       await updateSet(key, { progreso: p, pct, latido: Date.now(), ...patch });
     };
-    // Una pestaña nueva en cada página (0.8.2): Chrome frena los temporizadores de una pestaña que lleva 5 minutos
-    // oculta, y linkedin.js espera con temporizadores a que LinkedIn dibuje. Con una sola pestaña para todo, cada
-    // perfil tardaba más de un minuto.
-    const open = async (url) => {
-      if (stats.navegaciones) await humanPause();
-      stats.navegaciones++;
-      if (tab) {
-        await chrome.tabs.remove(tab.id).catch(() => {});
-        tab = null;
-      }
-      const where = typeof donde.windowId === "number" ? { windowId: donde.windowId, ...(typeof donde.index === "number" ? { index: donde.index + 1 } : {}) } : {};
-      tab = await chrome.tabs.create({ url, active: false, ...where }).catch(() => chrome.tabs.create({ url, active: false }));
-      return tab.id;
+    // Las navegaciones arrancan de a una y con una pausa humana entre cada una, aunque se lean varias páginas a la vez.
+    let fila = Promise.resolve();
+    const turno = () => {
+      const t = fila.then(async () => {
+        if (stats.frenado || cortada) return false;
+        if (stats.navegaciones) await humanPause();
+        if (stats.frenado || cortada) return false;
+        stats.navegaciones++;
+        return true;
+      });
+      fila = t.catch(() => {});
+      return t;
     };
-    /** Abre la url y lee con linkedin.js. */
-    const read = async (url, name, args) => {
-      const tabId = await open(url);
-      let result = await inLinkedIn(tabId, name, args);
-      if (result.login) throw new UserError(LOGIN_ERROR);
-      if (result.timeout) {
-        // En segundo plano LinkedIn a veces no termina de dibujar: se muestra la pestaña un momento.
-        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
-        result = await inLinkedIn(tabId, name, args);
-        if (typeof donde.tabId === "number") await chrome.tabs.update(donde.tabId, { active: true }).catch(() => {});
+    // Mostrar una pestaña (cuando LinkedIn no la dibujó en segundo plano), de a una por vez.
+    let foco = Promise.resolve();
+    const conFoco = (fn) => {
+      const r = foco.then(fn);
+      foco = r.catch(() => {});
+      return r;
+    };
+    const where = typeof donde.windowId === "number" ? { windowId: donde.windowId, ...(typeof donde.index === "number" ? { index: donde.index + 1 } : {}) } : {};
+    /**
+     * Abre la url en una pestaña nueva en segundo plano, la lee con linkedin.js y la cierra. Una pestaña nueva por
+     * página (0.8.3): Chrome frena los temporizadores de una pestaña que lleva 5 minutos oculta, y linkedin.js espera
+     * con temporizadores a que LinkedIn dibuje. `aviso`: lo que muestra la página de contactos mientras tanto.
+     */
+    const read = async (url, name, args, aviso) => {
+      if (!(await turno())) throw new Omitido();
+      if (aviso) await updateSet(key, aviso);
+      const t0 = Date.now();
+      const tab = await chrome.tabs.create({ url, active: false, ...where }).catch(() => chrome.tabs.create({ url, active: false }));
+      abiertas.add(tab.id);
+      try {
+        let result = await inLinkedIn(tab.id, name, args);
         if (result.login) throw new UserError(LOGIN_ERROR);
+        if (result.timeout) {
+          // En segundo plano LinkedIn a veces no termina de dibujar: se muestra la pestaña un momento.
+          stats.mostradas = (stats.mostradas || 0) + 1;
+          result = await conFoco(async () => {
+            await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+            try {
+              return await inLinkedIn(tab.id, name, args);
+            } finally {
+              if (typeof donde.tabId === "number") await chrome.tabs.update(donde.tabId, { active: true }).catch(() => {});
+            }
+          });
+          if (result.login) throw new UserError(LOGIN_ERROR);
+        }
+        if (result.limit) stats.frenado = true;
+        return result;
+      } finally {
+        abiertas.delete(tab.id);
+        await chrome.tabs.remove(tab.id).catch(() => {});
+        stats.msPaginas = (stats.msPaginas || 0) + (Date.now() - t0);
       }
-      if (result.limit) stats.frenado = true;
-      return result;
     };
-    /** Un paso: si ya se hizo, no se repite; si falla por algo que no es de la persona, se saltea. */
+    /** Un error de la persona (sin sesión, por ejemplo) corta todo; cualquier otro saltea el paso y se cuenta. */
+    const fallo = (id, err) => {
+      if (err instanceof UserError && !err.cerrada) return true;
+      console.warn("Paso salteado", id, err);
+      stats.fallos = (stats.fallos || 0) + 1;
+      return false;
+    };
+    /** Un paso suelto: si ya se hizo, no se repite. */
     const paso = async (id, fn) => {
       if (hecho.has(id) || stats.frenado) return;
       try {
         await fn();
       } catch (err) {
-        if (err instanceof UserError && !err.cerrada) throw err;
-        if (err && err.cerrada) tab = null;
-        console.warn("Paso salteado", id, err);
-        stats.fallos = (stats.fallos || 0) + 1;
+        if (err instanceof Omitido) return;
+        if (fallo(id, err)) throw err;
       }
       hecho.add(id);
       await guardar();
+    };
+    /**
+     * Varios pasos de una página cada uno (`{ id, leer, sumar }`): se leen hasta A_LA_VEZ a la vez y lo leído se suma
+     * en el orden de la lista, así el resultado es el mismo que leyendo de a una.
+     */
+    const pasos = async (lista) => {
+      const pendientes = lista.filter((x) => !hecho.has(x.id));
+      if (!pendientes.length || stats.frenado) return;
+      const lugar = limitador(A_LA_VEZ);
+      const lecturas = pendientes.map((x) => lugar(() => x.leer()));
+      lecturas.forEach((l) => l.catch(() => {}));
+      for (const [i, x] of pendientes.entries()) {
+        let leido;
+        try {
+          leido = { r: await lecturas[i] };
+        } catch (err) {
+          if (err instanceof Omitido) continue;
+          if (fallo(x.id, err)) {
+            cortada = err;
+            for (const id of abiertas) await chrome.tabs.remove(id).catch(() => {});
+            await Promise.allSettled(lecturas);
+            throw err;
+          }
+        }
+        if (leido) x.sumar(leido.r);
+        hecho.add(x.id);
+        await guardar();
+      }
     };
     try {
       await updateSet(key, { fase: "personas", paso: `Buscando a ${empresa} en LinkedIn…` });
@@ -426,27 +530,33 @@
         }
       });
       const seen = new Set(p.tarjetas.map((t) => t.url));
-      for (const [i, b] of p.plan.busquedas.entries()) {
-        await paso(`b:${i}`, async () => {
-          await updateSet(key, { fase: "personas", paso: (PASOS[b.tipo] || (() => "Buscando en LinkedIn…"))(empresa) });
-          const url = p.companyId && b.urlEmpresa ? b.urlEmpresa.replace(COMPANY_ID_TOKEN, p.companyId) : b.url;
-          stats.busquedasPersonas++;
-          for (const c of (await read(url, "readSearch")).cards || []) {
-            if (seen.has(c.url)) continue;
-            seen.add(c.url);
-            p.tarjetas.push({ url: c.url, texto: c.texto, busqueda: b.tipo, ...(p.companyId ? { empresaActual: true } : {}) });
-          }
-        });
-      }
-      for (const [i, ps] of p.plan.posts.entries()) {
-        await paso(`p:${i}`, async () => {
-          await updateSet(key, { fase: "posts", paso: "Buscando posts recientes sobre la vacante y el equipo…" });
-          stats.busquedasPosts++;
-          for (const post of (await read(ps.url, "readPosts")).posts || []) {
-            if (p.posts.length < 20 && !p.posts.some((x) => x.texto === post.texto)) p.posts.push(post);
-          }
-        });
-      }
+      await pasos([
+        ...p.plan.busquedas.map((b, i) => ({
+          id: `b:${i}`,
+          leer: () => {
+            const url = p.companyId && b.urlEmpresa ? b.urlEmpresa.replace(COMPANY_ID_TOKEN, p.companyId) : b.url;
+            return read(url, "readSearch", [], { fase: "personas", paso: (PASOS[b.tipo] || (() => "Buscando en LinkedIn…"))(empresa) });
+          },
+          sumar: (r) => {
+            stats.busquedasPersonas++;
+            for (const c of r.cards || []) {
+              if (seen.has(c.url)) continue;
+              seen.add(c.url);
+              p.tarjetas.push({ url: c.url, texto: c.texto, busqueda: b.tipo, ...(p.companyId ? { empresaActual: true } : {}) });
+            }
+          },
+        })),
+        ...p.plan.posts.map((ps, i) => ({
+          id: `p:${i}`,
+          leer: () => read(ps.url, "readPosts", [], { fase: "posts", paso: "Buscando posts recientes sobre la vacante y el equipo…" }),
+          sumar: (r) => {
+            stats.busquedasPosts++;
+            for (const post of r.posts || []) {
+              if (p.posts.length < 20 && !p.posts.some((x) => x.texto === post.texto)) p.posts.push(post);
+            }
+          },
+        })),
+      ]);
       if (!hecho.has("pre") && p.tarjetas.length) {
         // Sin IA y sin cupo: si falla, se sigue sin abrir perfiles (las fichas salen de las tarjetas).
         await updateSet(key, { fase: "perfiles", paso: "Eligiendo qué perfiles mirar…" });
@@ -464,28 +574,35 @@
         hecho.add("pre");
         await guardar();
       }
-      for (const [i, url] of p.abrir.entries()) {
-        await paso(`perfil:${url}`, async () => {
-          await updateSet(key, { fase: "perfiles", paso: `Leyendo perfiles (${i + 1} de ${p.abrir.length})…` });
-          const r = await read(url, "readProfile");
-          stats.perfiles++;
-          if (r.texto && !p.perfiles.some((x) => x.url === url)) p.perfiles.push({ url, texto: r.texto });
-          if (r.comunesUrl) p.comunes[url] = r.comunesUrl;
-        });
-      }
-      for (const m of X().comunesASBuscar(p.tarjetas, p.comunes)) {
-        await paso(`comun:${m.url}`, async () => {
-          await updateSet(key, {
-            fase: "comunes",
-            paso: m.tipo === "contacto_lider" ? "Buscando contactos tuyos que conozcan a quien decide…" : "Buscando contactos tuyos que conozcan a recruiting…",
-          });
-          stats.busquedasComunes++;
-          const cards = (await read(m.url, "readSearch")).cards || [];
-          p.tarjetas = X().sumarComunes(p.tarjetas, cards, m.tipo, m.de);
-        });
-      }
+      await pasos(
+        p.abrir.map((url, i) => ({
+          id: `perfil:${url}`,
+          leer: () => read(url, "readProfile", [], { fase: "perfiles", paso: `Leyendo perfiles (${i + 1} de ${p.abrir.length})…` }),
+          sumar: (r) => {
+            stats.perfiles++;
+            if (r.texto && !p.perfiles.some((x) => x.url === url)) p.perfiles.push({ url, texto: r.texto });
+            if (r.comunesUrl) p.comunes[url] = r.comunesUrl;
+          },
+        })),
+      );
+      await pasos(
+        X()
+          .comunesASBuscar(p.tarjetas, p.comunes)
+          .map((m) => ({
+            id: `comun:${m.url}`,
+            leer: () =>
+              read(m.url, "readSearch", [], {
+                fase: "comunes",
+                paso: m.tipo === "contacto_lider" ? "Buscando contactos tuyos que conozcan a quien decide…" : "Buscando contactos tuyos que conozcan a recruiting…",
+              }),
+            sumar: (r) => {
+              stats.busquedasComunes++;
+              p.tarjetas = X().sumarComunes(p.tarjetas, r.cards || [], m.tipo, m.de);
+            },
+          })),
+      );
     } finally {
-      if (tab) await chrome.tabs.remove(tab.id).catch(() => {});
+      for (const id of abiertas) await chrome.tabs.remove(id).catch(() => {});
     }
     p.perfiles = p.perfiles.slice(0, 12);
     p.tarjetas = p.tarjetas.slice(0, 82);
