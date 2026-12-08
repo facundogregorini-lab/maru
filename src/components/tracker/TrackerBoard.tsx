@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CompanyTile from "@/components/busquedas/CompanyTile";
 import InterviewOdds, { FitLine } from "@/components/tracker/InterviewOdds";
+import { useFitBackfill } from "@/components/tracker/useFitBackfill";
+import type { FitHint } from "@/lib/odds/backfill";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
 import { EXTENSION_STORE_URL } from "@/lib/extensionVersion";
 import { extensionVersionHere, openContactsInExtension } from "@/lib/extensionBridge";
@@ -66,6 +68,7 @@ const fmtDate = (t: number) => new Date(t).toLocaleDateString("es-AR", { day: "n
 /** Tablero tipo kanban como el "Job Tracker" de jobright: columnas por estado; en celular, pestañas. */
 export default function TrackerBoard() {
   const items = useTracked();
+  const hintOf = useFitBackfill(items);
   const router = useRouter();
 
   // Viene de la extensión ("Guardar en mi seguimiento"): sumamos la postulación y limpiamos la URL.
@@ -124,7 +127,7 @@ export default function TrackerBoard() {
             ))}
           </div>
           <div className="mt-3 lg:hidden">
-            <Column status={tab} items={by(tab)} />
+            <Column status={tab} items={by(tab)} hintOf={hintOf} />
           </div>
 
           {/* Escritorio: el tablero completo. */}
@@ -136,7 +139,7 @@ export default function TrackerBoard() {
                   {s.label}
                   <span className="ml-auto rounded-full bg-white px-2 text-[11px]">{by(s.id).length}</span>
                 </h2>
-                <Column status={s.id} items={by(s.id)} compact />
+                <Column status={s.id} items={by(s.id)} hintOf={hintOf} compact />
               </section>
             ))}
           </div>
@@ -154,20 +157,20 @@ const HINTS: Record<TrackStatus, string> = {
   descartada: "Las que no avanzaron o dejaste de lado.",
 };
 
-function Column({ status, items, compact = false }: { status: TrackStatus; items: TrackItem[]; compact?: boolean }) {
+function Column({ status, items, hintOf, compact = false }: { status: TrackStatus; items: TrackItem[]; hintOf: (it: TrackItem) => FitHint | undefined; compact?: boolean }) {
   if (items.length === 0) return <p className={`rounded-xl border border-dashed border-black/10 p-4 text-center text-xs text-ink/50 ${compact ? "" : "bg-white"}`}>{HINTS[status]}</p>;
   return (
     <ul className="space-y-2">
       {items.map((it) => (
         <li key={it.id}>
-          <Card it={it} />
+          <Card it={it} hint={hintOf(it)} />
         </li>
       ))}
     </ul>
   );
 }
 
-function Card({ it }: { it: TrackItem }) {
+function Card({ it, hint }: { it: TrackItem; hint?: FitHint }) {
   const router = useRouter();
   const [notesOpen, setNotesOpen] = useState(!!it.notes);
   const [notes, setNotesDraft] = useState(it.notes);
@@ -258,7 +261,7 @@ function Card({ it }: { it: TrackItem }) {
           ))}
         </ul>
       )}
-      <InterviewOdds it={it} />
+      <InterviewOdds it={it} hint={hint} />
 
       <label className="mt-3 flex items-center gap-2 text-xs">
         <span className="sr-only">Estado</span>

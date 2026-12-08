@@ -327,6 +327,8 @@ export type RankedItem = {
   hidden?: boolean;
   /** Requisitos excluyentes que el CV muestra claramente incumplidos (idioma por debajo del nivel pedido, muchos menos años). */
   unmet?: string[];
+  /** «No elegible» por el aviso, pero la persona declaró poder trabajar ahí (permiso o mudanza): queda por confirmar. */
+  eligibilityDeclared?: boolean;
 };
 
 /** conocido: false si no hubo datos para medir esta parte (los puntos quedan en 0 pero no cuentan). */
@@ -451,15 +453,18 @@ export function rankOpportunities(input: RankInput): RankOutput {
 
     // --- 1. Incompatibilidades explícitas ---
     let bucket: "eligible" | "pending" = "eligible";
+    let declared = false;
     if (o.eligibility.status === "no_elegible") {
       const ev = fold(o.eligibility.evidence.join(" "));
       const authMatch = userCountryWords.find((w) => containsWord(ev, w));
       const relocation = o.workplace.value !== "remoto" && placeMatches(o.locations);
       if (authMatch) {
         bucket = "pending";
+        declared = true;
         pending.push(`Está limitado a ${o.eligibility.evidence[0].replace(/^.*?:\s*/, "")}. Declaraste poder trabajar ahí: confirmá si aceptan tu residencia.`);
       } else if (relocation) {
         bucket = "pending";
+        declared = true;
         pending.push(`Es en ${o.locations.join(", ")}, un lugar que aceptarías. Confirmá los requisitos para trabajar ahí (no los asumimos).`);
       } else if (!isSaved) continue;
     } else if (o.eligibility.status === "por_confirmar") {
@@ -757,6 +762,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
       },
       gaps: gaps.slice(0, 4),
       ...(unmet.length ? { unmet: unmet.slice(0, 2) } : {}),
+      ...(declared ? { eligibilityDeclared: true } : {}),
       pending: [...new Set(pending.filter(Boolean))].slice(0, 4),
       salary: formatSalary(sal),
       sources,
