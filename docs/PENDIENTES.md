@@ -25,8 +25,15 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - un «cumple» sin evidencia pasa a «desconocido», y uno respaldado sólo por un CV de Maru, a «parcial»;
   - los «X+ años» se comparan con los años calculados por fechas.
 
-  Después calcula tres cosas separadas: el **encaje** (Σ peso × estado), los **obligatorios** (cumplidos y faltantes, fuera del puntaje) y el **riesgo** de quedar afuera (alto, medio o bajo, con motivos). Además, ordena las preguntas por impacto y suma las contradicciones del perfil. Todavía no lo llama ninguna ruta: entra con la etapa 4.
-- [ ] Etapa 4, estrategia y redacción citando evidencia, con control de hechos.
+  Después calcula tres cosas separadas: el **encaje** (Σ peso × estado), los **obligatorios** (cumplidos y faltantes, fuera del puntaje) y el **riesgo** de quedar afuera (alto, medio o bajo, con motivos). Además, ordena las preguntas por impacto y suma las contradicciones del perfil. Desde la etapa 4 lo llama `/api/generate`.
+- [x] **Etapa 4, estrategia, redacción con citas y control de hechos** (`src/lib/cv2/redaccion.ts`, `generarV2`, `GENERATE_V2_SYSTEM`). Si el análisis trae requisitos (V2), `/api/generate` cruza (Haiku) y redacta con Sonnet en **una** llamada: primero la estrategia (posicionamiento, 5–8 argumentos, evidencia a conservar, 1 o 2 páginas, brechas internas), después el CV citando ids de evidencia en cada resumen, logro y habilidad. `controlarHechos`:
+  - saca las cifras inventadas o de otra empresa, los bullets que citan otra experiencia, los años por encima de lo calculado (sólo la oración del resumen) y los duplicados;
+  - saca las habilidades de la vacante que no figuran en el perfil;
+  - corrige el titular que sube el nivel (C-level > VP > niveles de Match);
+  - no deja sacar experiencias de los últimos 10 años (o de liderazgo de los últimos 15);
+  - repone la evidencia esencial que se haya perdido al acortar: lo que la estrategia pidió conservar, la prueba de requisitos cumplidos y el alcance ejecutivo.
+
+  La respuesta suma `v2` (estrategia, cruce, control, años); la pantalla todavía no lo muestra (etapa 6). Logs: `MARU_CV_CONTROL` con cantidades por motivo, encaje y riesgo, nunca contenido. Las sesiones viejas siguen por el camino anterior. Costo: una llamada con Haiku más que antes.
 - [ ] Etapa 5, tres revisores (Haiku) y hasta 2 ciclos con control de regresión.
 - [ ] Etapa 6, resultado para la persona (matriz, brechas, preguntas, estrategia; «Compatibilidad ATS» pasa a «Términos de la vacante cubiertos»).
 - [ ] Etapa 7, PDF validado contra el texto del CV.

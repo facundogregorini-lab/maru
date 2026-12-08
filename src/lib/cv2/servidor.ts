@@ -1,6 +1,8 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { askStructured, type UsageReport } from "../claude";
-import { CRUCE_SYSTEM } from "../prompts";
-import type { Analysis, Profile } from "../schemas";
+import { CRUCE_SYSTEM, GENERATE_V2_SYSTEM } from "../prompts";
+import type { Analysis, Generation, Profile } from "../schemas";
+import { REDACCION_EDITORIAL, RedaccionIASchema, controlarHechos, type ControlHechos, type Estrategia } from "./redaccion";
 import { CruceIASchema, armarCruce, evidenciaParaIA, type Cruce } from "./cruce";
 import { construirEvidencia, type CareerProfile, type Fuente } from "./evidencia";
 
@@ -42,4 +44,67 @@ export async function cruzar(
     onUsage: opts.onUsage,
   });
   return { career, cruce: armarCruce(analysis, career, ia) };
+}
+
+/** Lo que el cruce le dice a la redacción: estado y evidencia de cada requisito. */
+function cruceParaIA(cruce: Cruce | null): string {
+  if (!cruce) return "Sin cruce (vacante leída antes de V2).";
+  return cruce.requisitos.map((r) => `${r.id} (${r.tipo}, peso ${r.peso}) ${r.estado}: ${r.texto}${r.evidencias.length ? ` ← ${r.evidencias.join(", ")}` : ""}`).join("\n");
+}
+
+export type ResultadoV2 = {
+  generation: Generation;
+  estrategia: Estrategia;
+  cruce: Cruce | null;
+  control: ControlHechos;
+  anios: CareerProfile["anios"];
+};
+
+/**
+ * Etapas 3 y 4: cruce, estrategia y redacción citando evidencia, y control de hechos por código.
+ * `extra` son los bloques que ya arma la ruta (vacante y feedback).
+ */
+export async function generarV2(
+  analysis: Analysis,
+  profile: Profile,
+  answers: Record<string, string>,
+  extra: Anthropic.Beta.BetaContentBlockParam[],
+  opts: { fuente?: Fuente; onUsage?: (u: UsageReport) => void } = {},
+): Promise<ResultadoV2> {
+  const { career, cruce } = await cruzar(analysis, profile, answers, opts);
+  const experiencias = profile.experiencia.map((e, indice) => ({ indice, empresa: e.empresa, cargo: e.cargo, inicio: e.inicio, fin: e.fin, ubicacion: e.ubicacion }));
+  const vacante = {
+    puesto: analysis.puesto,
+    empresa: analysis.empresa,
+    idioma: analysis.idioma_vacante,
+    nivel_esperado: analysis.nivel_esperado,
+    prioridades: analysis.prioridades,
+    requisitos: (analysis.requisitos ?? []).map((r) => ({ id: r.id, texto: r.texto, tipo: r.tipo, peso: r.peso, terminos: r.terminos })),
+    elegibilidad: analysis.elegibilidad,
+    campos_formulario: analysis.campos_formulario,
+  };
+  const borrador = await askStructured({
+    system: GENERATE_V2_SYSTEM,
+    content: [
+      ...extra,
+      {
+        type: "text",
+        text: [
+          `<vacante_leida>\n${JSON.stringify(vacante, null, 2)}\n</vacante_leida>`,
+          `<cruce>\n${cruceParaIA(cruce)}\n</cruce>`,
+          `<experiencias>\n${JSON.stringify(experiencias)}\n</experiencias>`,
+          `<evidencia>\n${evidenciaParaIA(career)}\n</evidencia>`,
+        ].join("\n\n"),
+      },
+    ],
+    schema: RedaccionIASchema,
+    effort: "medium",
+    nivel: "redaccion",
+    maxTokens: 20000,
+    editorialPaths: REDACCION_EDITORIAL,
+    onUsage: opts.onUsage,
+  });
+  const terminosVacante = [...analysis.palabras_clave_ats, ...(analysis.requisitos ?? []).flatMap((r) => r.terminos)];
+  const { generation, control } = controlarHechos(borrador, profile, career, { cruce, terminosVacante });
+  return { generation, estrategia: borrador.estrategia, cruce, control, anios: career.anios };
 }
