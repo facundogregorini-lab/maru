@@ -22,13 +22,18 @@ export function jobId(sourceId: string, externalId: string): string {
   return `job_${sha(`${sourceId}|${externalId}`).slice(0, 20)}`;
 }
 
-/** URL canónica para comparar entre fuentes: sin hash, sin utm, sin barra final, en minúsculas. */
+/**
+ * URL canónica para comparar entre fuentes: sin hash, sin utm, sin barra final, en minúsculas.
+ * El hash se mantiene cuando es la ruta de una página armada con JavaScript («#/job/<id>», como MokaHR): ahí es lo
+ * único que distingue un aviso de otro.
+ */
 export function canonicalUrl(raw: string): string {
   try {
     const u = new URL(raw);
+    const route = /^#!?\//.test(u.hash) ? u.hash.replace(/\/+$/, "") : "";
     u.hash = "";
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|gh_src$|ref$|source$|lever-origin$)/i.test(k)) u.searchParams.delete(k);
-    return `${u.protocol}//${u.host.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}${u.search}`.toLowerCase();
+    return `${u.protocol}//${u.host.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}${u.search}${route}`.toLowerCase();
   } catch {
     return raw.trim().toLowerCase();
   }
@@ -93,7 +98,8 @@ export function applySnapshot(prev: SourceJobsDoc | null, snap: Snapshot, ctx: {
       counts.created++;
       continue;
     }
-    const next: JobOpening = { ...cur, lastSeenAt: now, missedCompleteSnapshots: 0 };
+    // La URL se refresca siempre (aunque el contenido no cambie): la canónica puede haber cambiado de regla.
+    const next: JobOpening = { ...cur, url: p.url, canonicalUrl: canonicalUrl(p.url), lastSeenAt: now, missedCompleteSnapshots: 0 };
     if (cur.status === "closed") {
       next.status = "open";
       next.closedAt = null;

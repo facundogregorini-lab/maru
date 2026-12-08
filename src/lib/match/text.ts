@@ -130,7 +130,9 @@ export function canonicalUrl(raw: string): string {
     const ghPath = /greenhouse\.io$/.test(host) ? u.pathname.match(/\/jobs\/(\d+)/) : null;
     if (ghPath) return `greenhouse-job:${ghPath[1]}`;
     const path = u.pathname.replace(/\/(apply|application)\/?$/i, "").replace(/\/+$/, "");
-    return `${host}${path}`.toLowerCase();
+    // Páginas armadas con JavaScript («…/140576#/job/<id>», MokaHR): la ruta del hash es la que distingue el aviso.
+    const route = /^#!?\//.test(u.hash) ? u.hash.replace(/\/(apply|application)\/?$/i, "").replace(/\/+$/, "") : "";
+    return `${host}${path}${route}`.toLowerCase();
   } catch {
     return raw.trim().toLowerCase();
   }

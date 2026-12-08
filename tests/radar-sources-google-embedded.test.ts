@@ -3,6 +3,8 @@ import { GOOGLE_CAREERS_RESULTS, embedded, embeddedJobsIn, fetchDescription, goo
 import { atsFromUrl, resolveSource } from "@/lib/radar/sources/resolve";
 import type { FetchLike, NetOptions } from "@/lib/radar/sources/net";
 import type { CompanySource } from "@/lib/radar/types";
+import { applySnapshot, canonicalUrl } from "@/lib/radar/sources/ingest";
+import { canonicalUrl as matchCanonicalUrl } from "@/lib/match/text";
 
 /**
  * Casos reales del 08/12/2026: Google DeepMind dejó Greenhouse (board «deepmind» da 404) y publica en Google Careers;
@@ -196,5 +198,35 @@ describe("búsquedas embebidas en el código (DeepSeek)", () => {
     const n = net({ "https://jobs.acme.com": page('<div id="app"></div>', '<script src="https://cdn.other.com/main.js"></script>'), "https://cdn.other.com/main.js": () => new Response(BUNDLE) });
     expect(await resolveSource("https://jobs.acme.com/", n)).toMatchObject({ provider: "careers", status: "manual" });
     expect(n.calls.some((u) => u.includes("cdn.other.com"))).toBe(false);
+  });
+});
+
+/* ---------- Links con ruta en el hash (MokaHR) ---------- */
+
+describe("avisos que se distinguen por la ruta del hash", () => {
+  const a = `${MOKA}#/job/2eb2e75d-29f3-47b5-bb10-39f12547d398`;
+  const b = `${MOKA}#/job/bae809fb-1978-4401-b209-34067b26569d`;
+
+  it("dos avisos de Moka no se colapsan en uno (Radar y Match)", () => {
+    expect(canonicalUrl(a)).not.toBe(canonicalUrl(b));
+    expect(matchCanonicalUrl(a)).not.toBe(matchCanonicalUrl(b));
+    expect(matchCanonicalUrl(`${a}/apply`)).toBe(matchCanonicalUrl(a));
+  });
+
+  it("un hash común (ancla) se sigue ignorando, igual que los utm", () => {
+    expect(canonicalUrl("https://acme.com/jobs/1?utm_source=x#apply")).toBe(canonicalUrl("https://acme.com/jobs/1"));
+    expect(matchCanonicalUrl("https://acme.com/jobs/1#top")).toBe(matchCanonicalUrl("https://acme.com/jobs/1"));
+  });
+
+  it("la URL guardada se actualiza aunque el contenido no cambie", () => {
+    const ctx = { sourceId: "src_ds", companyId: "c", now: new Date("2026-12-08T19:00:00Z") };
+    const job = { externalId: "2eb2e75d", title: "Agent 平台开发工程师", url: a, location: "北京市", remoteType: "desconocido" as const, department: "", publishedAt: null, description: "" };
+    const first = applySnapshot(null, { jobs: [job], complete: true, received: 1 }, ctx);
+    // Simula un registro guardado con la regla vieja (sin la ruta del hash).
+    const stale = structuredClone(first.doc);
+    for (const j of Object.values(stale.jobs)) j.canonicalUrl = canonicalUrl(MOKA);
+    const again = applySnapshot(stale, { jobs: [job], complete: true, received: 1 }, ctx);
+    expect(Object.values(again.doc.jobs)[0].canonicalUrl).toBe(canonicalUrl(a));
+    expect(again.counts).toMatchObject({ unchanged: 1, modified: 0 });
   });
 });
