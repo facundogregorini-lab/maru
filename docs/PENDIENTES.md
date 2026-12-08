@@ -43,7 +43,13 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - repone la evidencia esencial que se haya perdido al acortar: lo que la estrategia pidió conservar, la prueba de requisitos cumplidos y el alcance ejecutivo.
 
   La respuesta suma `v2` (estrategia, cruce, control, años); la pantalla todavía no lo muestra (etapa 6). Logs: `MARU_CV_CONTROL` con cantidades por motivo, encaje y riesgo, nunca contenido. Las sesiones viejas siguen por el camino anterior. Costo: una llamada con Haiku más que antes.
-- [ ] Etapa 5, tres revisores (Haiku) y hasta 2 ciclos con control de regresión.
+- [x] **Etapa 5, revisores y ciclos con tope** (`src/lib/cv2/revision.ts`, `revisorSystem`, `REVISAR_SYSTEM`).
+  - **Revisores:** tres miradas en paralelo con Haiku (ATS, recruiter ejecutiva, hiring manager), cada una con su rúbrica de 4 criterios de 0 a 5. Son ciegas a los puntajes anteriores y devuelven fortalezas, debilidades, omisiones, frases sin respaldo y mejoras con evidencia.
+  - **Calidad de comunicación:** 25% estructura por código (incluye el largo según las páginas de la estrategia) y 75% el promedio de los revisores. No es la nota de un ATS.
+  - **Ciclos:** si hay mejoras y la calidad no llega a 90, una revisión con Sonnet; después el control de hechos y otra ronda de revisores con la misma rúbrica.
+  - **Aceptación:** sólo se acepta si la calidad sube 2 puntos o más, ningún revisor baja más de 5 y el control no tuvo que sacar más. Si no, se queda la versión anterior y se corta.
+  - **Topes:** `CV_MAX_CICLOS` (0 a 3, por defecto 2) y no se arranca un ciclo pasados 170 s. Si un revisor falla, el CV sale igual, sin iterar.
+  - La respuesta suma `calidad`, `revisiones` y `ciclos`, y `MARU_CV_CONTROL` suma calidad y ciclos. Peor caso: 2 Sonnet más y 9 Haiku por CV.
 - [ ] Etapa 6, resultado para la persona (matriz, brechas, preguntas, estrategia; «Compatibilidad ATS» pasa a «Términos de la vacante cubiertos»).
 - [ ] Etapa 7, PDF validado contra el texto del CV.
 - [ ] Etapa 8, fixtures y evaluaciones de regresión.
