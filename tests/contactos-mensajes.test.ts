@@ -8,6 +8,7 @@ import {
   NOTA_MAX,
   armarMensaje,
   armarNota,
+  cortarPitch,
   elegirIdioma,
   idiomaDeTexto,
   nombreDePila,
@@ -19,7 +20,7 @@ const LARGO = "Led growth at Mercado Libre (fintech), Fever (global events), Rap
 describe("nota de invitación (estructura fija)", () => {
   it("saludo + ya apliqué con el título exacto + pitch + cierre fijo, en inglés", () => {
     const { nota, excede } = armarNota("en", "Brandon McGraw", "Head of Performance Marketing", "Led growth at Mercado Libre & Fever.");
-    expect(nota).toBe("Hi Brandon, I just applied for the Head of Performance Marketing role. Led growth at Mercado Libre & Fever. Happy to help the process however I can.");
+    expect(nota).toBe("Hi Brandon, I just applied for the Head of Performance Marketing role. Led growth at Mercado Libre & Fever. Happy to help with the process however I can.");
     expect(excede).toBe(false);
   });
   it("con un pitch largo se acorta sólo el pitch: nunca el cierre ni el «ya apliqué»", () => {
@@ -42,6 +43,20 @@ describe("nota de invitación (estructura fija)", () => {
     expect(pitch).toBe("");
     expect(nota.endsWith(CIERRE_NOTA.en)).toBe(true);
     expect(excede).toBe(nota.length > NOTA_MAX);
+  });
+  it("corta el pitch sin dejarlo roto (casos de ARQ y Anthropic, 08/12/2026)", () => {
+    // Antes: «…attribution at Mercado.», «…person team at.» y «Ex-founder (Tucán.».
+    expect(cortarPitch("Built incrementality-calibrated attribution at Mercado Libre.", 56)).toBe("Built incrementality-calibrated attribution.");
+    expect(cortarPitch("Led growth across 4 regions with a 70+ person team at Fever.", 55)).toBe("Led growth across 4 regions with a 70+ person team.");
+    expect(cortarPitch("Ex-founder (Tucán 17x revenue) and partner co-marketing at Fever.", 22)).toBe("Ex-founder.");
+    expect(cortarPitch("Lideré growth en Mercado Libre.", 80)).toBe("Lideré growth en Mercado Libre.");
+    expect(cortarPitch("Growth at Mercado Libre", 6)).toBe("");
+  });
+  it("al acortar por partes cierra el paréntesis que queda abierto", () => {
+    const { nota, pitch } = armarNota("en", "Parinaz Firozi", "Customer Marketing Lead, Startups Program", "Ex-founder (Tucán, 17x revenue, USD 1.2M raised) who ran partner co-marketing funds at Fever");
+    expect(nota.length).toBeLessThanOrEqual(NOTA_MAX);
+    expect((pitch.match(/\(/g) || []).length).toBe((pitch.match(/\)/g) || []).length);
+    expect(pitch).not.toMatch(/\b(at|with|in|of|the)\.$/);
   });
   it("saluda con el nombre de pila", () => {
     expect(nombreDePila("Saqib M.")).toBe("Saqib");

@@ -149,6 +149,22 @@ describe("perfiles y posts (0.6.0)", () => {
     expect(creador).toBe(true);
     expect(texto.length).toBeLessThanOrEqual(6000);
   });
+  it("lee el perfil sin h1, con el nombre en un h2 (estructura de diciembre de 2026)", async () => {
+    const { api } = load(fixture("profile-h2.html"), "https://www.linkedin.com/in/paula-ejemplo/");
+    const r = (await api.readProfile(1000)) as Awaited<ReturnType<Api["readProfile"]>> & { comunesUrl?: string };
+    expect(r.timeout).toBeUndefined();
+    expect(r.texto).toMatch(/^Paula Ejemplo/);
+    expect(r.texto).toContain("Head of Growth | Performance Marketing | ex-Uber");
+    expect(r.texto).toContain("28 contactos más en común");
+    expect(r.texto).toContain("## Experiencia\nVP of Performance Marketing · ARQ · 2023 - actualidad");
+    expect(r.texto).toContain("## Educación\nUniversidade de São Paulo");
+    expect(r.comunesUrl).toContain("facetConnectionOf");
+  });
+  it("prepara la invitación en un perfil sin h1", async () => {
+    const { api } = load(fixture("profile-h2.html"), "https://www.linkedin.com/in/paula-ejemplo/");
+    // Sin diálogo en la fixture: llega hasta tocar «Conectar», que antes ni encontraba la tarjeta.
+    expect((await api.prepareInvite("Hola", 300)).estado).toBe("sin_dialogo");
+  }, 10000);
   it("lee los posts de una búsqueda de contenido con autor y antigüedad", async () => {
     const { api } = load(fixture("posts.html"), "https://www.linkedin.com/search/results/content/?keywords=x");
     const { posts, timeout } = await api.readPosts(1000);

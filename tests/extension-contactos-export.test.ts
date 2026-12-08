@@ -132,8 +132,16 @@ describe("fichas en dos partes (0.8.2)", () => {
     expect(X.unirFichas(undefined, referidos).contactos).toHaveLength(2);
   });
   it("sólo pide las partes que tienen tarjetas", () => {
-    expect(X.partesCon([{ url: "a", busqueda: "liderazgo" }])).toEqual(["decide"]);
-    expect(X.partesCon([{ url: "a", busqueda: "liderazgo" }, { url: "b", busqueda: "contacto_lider" }])).toEqual(["decide", "referidos"]);
+    const head = { url: "a", busqueda: "liderazgo", texto: "Ana Paz · 2.º · Head of Marketing at ARQ" };
+    expect(X.partesCon([head])).toEqual(["decide"]);
+    expect(X.partesCon([head, { url: "b", busqueda: "contacto_lider" }])).toEqual(["decide", "referidos"]);
+    expect(X.partesCon([{ url: "r", busqueda: "recruiting", texto: "Kelsey · 2.º · Recruitment Lead" }])).toEqual(["decide"]);
+  });
+  it("0.8.7: también pide referidos por un par que salió de liderazgo o por alguien con muchos contactos en común", () => {
+    expect(X.partesCon([{ url: "a", busqueda: "liderazgo", texto: "Dario B. · 2.º · Growth Lead at ARQ" }])).toEqual(["decide", "referidos"]);
+    expect(X.partesCon([{ url: "a", busqueda: "liderazgo", texto: "Paulo P. · 2.º · Head of Growth · Javier, Tomás y 28 contactos más en común" }])).toEqual(["decide", "referidos"]);
+    // Un fundador que salió de la búsqueda del equipo también es de «quién decide».
+    expect(X.partesCon([{ url: "a", busqueda: "equipo", texto: "Fernando T. · 2.º · Co-founder & CEO at ARQ" }])).toEqual(["decide", "referidos"]);
   });
 });
 

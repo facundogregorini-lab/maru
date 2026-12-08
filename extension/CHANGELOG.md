@@ -2,6 +2,18 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.8.7 (08/12/2026)
+
+Revisión de dos búsquedas reales (Anthropic, «Customer Marketing Lead, Startups Program», y ARQ, «Head of Growth - Argentina»). En las dos no se abrió ningún perfil, los mejores caminos para un referido quedaron sólo en el texto del contexto y algunas notas salían cortadas.
+
+- **Vuelve a leer perfiles.** LinkedIn dejó de usar un `h1` para el nombre (ahora es un `h2` de la sección de arriba) y el perfil se desplaza dentro de `main`, no en la ventana (visto el 08/12/2026). Maru esperaba el `h1`, no leía ningún perfil y, sin perfiles, tampoco buscaba a tus contactos que conocen a quien decide. «Preparar invitación» tampoco encontraba el botón. Ahora reconoce la tarjeta de arriba por el nombre de la pestaña y baja por `main` para que se dibujen Experiencia y Educación. Un perfil que no se pudo leer queda contado en `stats.perfilesSinLeer`.
+- **Los caminos para un referido se vuelven fichas.** Una persona de la búsqueda de liderazgo sin cargo senior («Growth at ARQ») también puede ser par; un fundador o un Head que salió de la búsqueda del equipo también puede ser de «quién decide»; y quien tiene 15 contactos en común con vos o más siempre puede ser referido. Antes quedaban como contexto en la otra parte y nadie los elegía.
+- **Ranking.** Los contactos en común suman con una escala que no se aplana (97 ya no vale lo mismo que 10, con tope para no pasar por encima del hiring manager) y, para un referido, estar en la sede del puesto pesa más.
+- **Notas sin cortes raros.** El pitch se corta sin terminar en una preposición («…team at.»), sin partir un nombre propio («…at Mercado.») y sin paréntesis abiertos («Ex-founder (Tucán.»). En inglés, «Happy to help with the process» en lugar de «Happy to help the process».
+- **Prompt `2026-12-08.2`.** Los fundadores cuentan como quién decide en startups y en puestos de Head o de país; idiomas, años y cargos del CV se citan tal cual («advanced» no es «native/bilingual»); las condiciones del puesto, sólo si las dice el aviso.
+
+Permisos: no cambian.
+
 ## 0.8.6 (08/12/2026)
 
 Contactos de la vacante: pocos y buenos. Salió de la vacante «Director, Global Growth Marketing & Sales Enablement» de SpaceX (unidad SpaceXSI, publicidad de Grok y X, Nueva York, ITAR): de 13 contactos servían 1 o 2. Seis eran de Starlink, la recruiter de liderazgo reclutaba para finanzas, dos no trabajaban en SpaceX, no apareció nadie de Ads y los 13 mensajes eran iguales.

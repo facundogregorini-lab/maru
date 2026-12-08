@@ -5,7 +5,7 @@
 // la persona lo cierra, queda una pestaña fija en el borde. No lee el formulario ni manda nada hasta un clic: la vista
 // previa se arma con lo que hay en la página, sin gastar un uso.
 (() => {
-  const VERSION = "0.8.6";
+  const VERSION = "0.8.7";
   if (window !== window.top || window.__maruLauncher?.version === VERSION) return;
   if (window.__maruLauncher && typeof window.__maruLauncher.destroy === "function") window.__maruLauncher.destroy();
 

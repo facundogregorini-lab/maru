@@ -17,8 +17,11 @@
  *   palabras del área y requisitos que descartan candidatos; las búsquedas usan esos datos y suman la de quien sería
  *   el hiring manager. Las fichas descartan gente de otra unidad, son hasta 8 por pedido (Maru deja 6) y el pitch y el
  *   cuerpo cambian según el tipo de contacto (recruiter, quien decide, par) y conectan el CV con lo que pide el aviso.
+ * - 2026-12-08.2 (extensión 0.8.7, casos Anthropic y ARQ): los fundadores cuentan como quién decide en startups y en
+ *   puestos de Head o de país; quien tiene muchos contactos en común sirve para un referido aunque sea de otra sede;
+ *   idiomas, años y cargos del CV se citan tal cual, sin subirlos.
  */
-export const CONTACTOS_PROMPT_VERSION = "2026-12-08.1";
+export const CONTACTOS_PROMPT_VERSION = "2026-12-08.2";
 
 /** Reglas del pitch y el cuerpo: las usan las fichas y el selector de idioma. */
 const REGLAS_PITCH_CUERPO = `
@@ -39,6 +42,7 @@ const REGLAS_PITCH_CUERPO = `
 - Variantes del español: voseo (Argentina y Uruguay: «te escribo», «si te sirve», «contame»); tu (resto de Latinoamérica, tú neutro); peninsular (España, tú peninsular, sin modismos rioplatenses).
 - Lenguaje neutro en género para quien escribe: la extensión la usan personas distintas («¡con gusto!», no «encantado/a»).
 - Sin halagos genéricos ni «I'm passionate about…». Usá sólo hechos del CV y de lo que se vio en LinkedIn.
+- Idiomas, años de experiencia y cargos: tal como figuran en el CV, sin subirlos (un inglés «avanzado» no es «native/bilingual»). Las condiciones del puesto (remoto, relocalización, visa): sólo las que dice el aviso.
 - En inglés, que suene a una persona nativa escribiendo por LinkedIn: frases cortas, verbos concretos, sin traducciones literales del español («I am writing you because…», «to help the process»). En español y portugués, lo mismo.
 - No repitas la fórmula de las otras fichas: cada pitch y cada cuerpo nombran algo de esa persona o de su rol.`;
 
@@ -89,11 +93,12 @@ Orden de prioridad: primero quien sería el hiring manager (el cargo de reporta_
   - hiring_manager: quien tiene el cargo al que reporta el puesto (reporta_a) o, si no está, la persona más senior del área dentro de la unidad. Como mucho 2.
   - lider_area: Head, VP, CMO o Chief del área (también interim). Suele aprobar la contratación.
   - jefe_directo: «probable jefe directo»: la persona más senior del equipo concreto que nombra la vacante.
-- par: personas del mismo equipo o del área, a la par o por debajo del puesto (nunca Head, Director, VP ni C-level), para pedirles un referido interno. Priorizá a las de 2.º grado con contactos en común y a las de la misma sede.
+  - En startups y en puestos de Head, Director o líder de un país, los fundadores (CEO, COO, co-founder) suelen decidir o aprobar la contratación: si aparecen, son lider_area (hiring_manager si el puesto les reporta).
+- par: personas del mismo equipo o del área, a la par o por debajo del puesto (nunca Head, Director, VP ni C-level), para pedirles un referido interno. Priorizá a las de 2.º grado con más contactos en común y a las de la misma sede. Quien tiene muchos contactos en común con quien aplicó (15 o más) sirve como par para pedir un referido aunque sea de otra área o de otra sede.
 - equipo: alguien del equipo que no sirve como par ni como líder. Si un perfil no tiene señales de liderazgo, nunca lo pongas como lider_area ni jefe_directo: va como par o equipo, con confianza baja si además casi no tiene datos.
 - Recruiting según el nivel: para ic o manager, recruiters de GTM, del área o de business (rol recruiting). Para head_director o vp_c, además executive o leadership recruiting y Head of GTM Recruitment (rol recruiting_liderazgo). Priorizá recruiters de la unidad, de las sedes de la vacante y con contactos en común. Descartá a quien recluta para otra área (finanzas, compras, ingeniería, producción) aunque sea de liderazgo.
 - No elijas People Systems, HRIS, People Ops, HRBP, compensaciones ni beneficios: no reclutan. Sólo si no hay ningún recruiter, podés sumar una persona de RR. HH. y decirlo en señales («no apareció ningún recruiter»). Nunca completes lugares con relleno ni inventes razones («puede orientar sobre el equipo» no es una razón).
-- Sede y equipo: para jefe_directo, par y equipo, descartá gente de otra sede o de otro equipo (field marketing en Reino Unido para un puesto de partner marketing en San Francisco). Un líder global del área sí sirve aunque esté en otra sede.
+- Sede y equipo: para jefe_directo, par y equipo, descartá gente de otra sede o de otro equipo (field marketing en Reino Unido para un puesto de partner marketing en San Francisco), salvo que tenga muchos contactos en común con quien aplicó (15 o más). Un líder global del área sí sirve aunque esté en otra sede.
 
 ## Si el pedido es por partes
 Maru puede pedir las fichas en dos partes. Si al final te pide sólo quién decide y recruiting, o sólo referidos internos, elegí únicamente entre las tarjetas sin solo_contexto="si". Las tarjetas solo_contexto sirven para entender a quién conoce cada contacto y para el contexto; no las devuelvas como fichas. Igual completá todo el contexto de la búsqueda.
