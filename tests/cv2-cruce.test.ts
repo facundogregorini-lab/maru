@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aniosPedidos, armarCruce, evidenciaParaIA, type CruceIA } from "@/lib/cv2/cruce";
+import { aniosGenericos, aniosPedidos, armarCruce, evidenciaParaIA, type CruceIA } from "@/lib/cv2/cruce";
 import { construirEvidencia } from "@/lib/cv2/evidencia";
 import type { Analysis, Profile, RequisitoVacante } from "@/lib/schemas";
 import { analysis as base } from "./fixtures/cv/sample";
@@ -44,6 +44,11 @@ describe("cruce requisito ↔ evidencia", () => {
     expect(aniosPedidos("8+ years of growth marketing")).toBe(8);
     expect(aniosPedidos("Más de 10 años liderando equipos")).toBe(10);
     expect(aniosPedidos("Experiencia en SQL")).toBeNull();
+    // Años de carrera (se miden con todo el perfil) frente a años en un área (sólo las experiencias citadas).
+    expect(aniosGenericos("5+ years of experience")).toBe(true);
+    expect(aniosGenericos("Al menos 8 años de experiencia laboral")).toBe(true);
+    expect(aniosGenericos("3+ años como analista de datos")).toBe(false);
+    expect(aniosGenericos("8+ years of growth marketing")).toBe(false);
     const c = armarCruce(
       analysis([R("R1", "8+ years of growth marketing", 50), R("R2", "6+ años de experiencia", 30), R("R3", "8+ years leading teams", 20, { categoria: "liderazgo" })]),
       career,

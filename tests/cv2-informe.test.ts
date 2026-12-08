@@ -13,7 +13,7 @@ const informe: InformeV2 = {
     ],
     elegibilidad: [{ tipo: "autorizacion_trabajo", texto: "Authorized to work in the US", pais: "US", obligatorio: true, cita: "", estado: "desconocido", explicacion: "" }],
     contradicciones: [],
-    encaje: { puntaje: 60, explicacion: "1 de 2 requisitos demostrados y 0 a medias, ponderados por su peso en el puesto." },
+    encaje: { puntaje: 60, explicacion: "1 de 2 requisitos demostrados, ponderados por su peso en el puesto." },
     obligatorios: { total: 2, cumplidos: 1, faltan: ["Experiencia en fintech regulada"] },
     riesgo: { nivel: "alto", motivos: ["Obligatorio sin demostrar: Experiencia en fintech regulada"] },
     preguntas: [{ requisito: "R3", pregunta: "¿Trabajaste con equipos de compliance?", peso: 10 }],

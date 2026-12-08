@@ -37,8 +37,9 @@ export function cvExportHtml(doc: CvDoc): { html: string; padY: number } {
 }
 
 /** CV: el mismo componente de la vista previa (sin controles), impreso a PDF en el servidor. */
-export async function downloadPdf(doc: CvDoc, filename: string): Promise<void> {
-  downloadBlob(await fetchFile("/api/export/pdf", cvExportHtml(doc), PDF_FALLBACK), `${filename}.pdf`);
+export async function downloadPdf(doc: CvDoc, filename: string, paginas?: number): Promise<void> {
+  // El CV va también como datos (sin la foto) para validar que el texto del PDF sea el del CV.
+  downloadBlob(await fetchFile("/api/export/pdf", { ...cvExportHtml(doc), doc: { ...doc, photo: null }, paginas }, PDF_FALLBACK), `${filename}.pdf`);
 }
 
 export async function downloadDocx(doc: CvDoc, filename: string): Promise<void> {

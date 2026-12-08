@@ -56,8 +56,30 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - **También muestra:** las preguntas que más suben el encaje (botón para responderlas y rearmar el CV), qué sacó o repuso Maru y por qué, brechas y riesgos, y cómo postularse según el riesgo.
   - «Compatibilidad ATS» pasa a «Términos de la vacante», con la aclaración de que no es la nota de un ATS real.
   - La carga avisa que puede tardar dos o tres minutos por la revisión. El informe se guarda en la sesión.
-- [ ] Etapa 7, PDF validado contra el texto del CV.
-- [ ] Etapa 8, fixtures y evaluaciones de regresión.
+- [x] **Etapa 7, PDF validado contra el texto del CV** (`src/lib/cv2/pdf.ts`, `/api/export/pdf`).
+  - **Validación:** después de imprimir, se extrae el texto con unpdf y se compara campo por campo con el CV: cargo, empresa, fechas, cada logro, educación y contacto. No importan las mayúsculas por CSS, el espaciado de letras, los cortes de línea ni las ligaduras.
+  - **Detecta:** datos que faltan (pasa con el 98% o más), glifos rotos (reemplazo, uso privado, control) y experiencias o logros fuera de orden (columnas mezcladas). Si recibe las páginas de la estrategia, avisa cuando sobran. El orden de las secciones lo decide el template y no se exige.
+  - **Nunca frena la descarga.** Deja `MARU_PDF_CHECK` con cantidades (sin contenido) y el resultado en el encabezado `X-Maru-Pdf-Check`. El cliente manda el CV sin la foto. La carta y la extensión, que sólo mandan HTML, no se validan.
+  - **Prueba real con Chromium** (`tests/cv2-pdf.test.ts`): los 29 templates imprimen un CV de dos páginas entero, legible y en orden. En CI se saltea si no hay Chromium.
+- [x] **Etapa 8, fixtures y evaluaciones de regresión** (`src/lib/cv2/auditoria.ts`, `tests/fixtures/cv2/casos.ts`, `tests/cv2-evals.test.ts`).
+  - **Auditoría independiente del CV final:** mira sólo el texto que sale, sin las citas de la redacción. Busca:
+    - cifras de otra empresa o inventadas;
+    - habilidades de la vacante que la persona nunca mencionó;
+    - años por encima de los calculados y titular por encima del nivel;
+    - logros repetidos y experiencias de los últimos 10 años omitidas;
+    - alcance de liderazgo perdido (equipo, managers, presupuesto, mercados);
+    - obligatorios o condiciones excluyentes tapados por un riesgo bajo.
+  - **Cinco casos ficticios:** ejecutivo, manager, contribuidor individual, cambio de carrera y primer empleo. Cada uno trae un borrador con trampas.
+    - La auditoría tiene que encontrarlas en el borrador crudo y no encontrar nada en el CV final, que pasa por todo `generarV2` con la IA simulada.
+    - Además se chequea el largo por nivel (el ejecutivo queda en 2 páginas), el titular, las experiencias incluidas, el riesgo y el encaje.
+  - **Regresiones pedidas:**
+    - la cifra de otra empresa;
+    - habilidades por palabra clave;
+    - pasantías superpuestas (1,7 años y no 2,3);
+    - un obligatorio que falta con encaje 85 (riesgo alto y visible arriba);
+    - el alcance ejecutivo que vuelve.
+  - **Corrección del cruce:** «3+ años como analista» se mide con las experiencias citadas, no con toda la carrera. Una docente con 10 años y 1,7 de datos ya no lo cumple. «5+ years of experience» sigue midiéndose con todo el perfil.
+  - **Evaluación en vivo opcional:** `npx tsx scripts/cv-eval.ts --max-usd=<tope>` corre los cinco casos con la IA real y audita cada CV. Calcula US$0,60 de peor caso por CV y corta antes de pasarse del tope. **No se corrió:** gasta créditos de IA y necesita un tope aprobado por el dueño.
 
 ## Radar: Google DeepMind y DeepSeek sin búsquedas (08/12/2026)
 

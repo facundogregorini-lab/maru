@@ -105,6 +105,18 @@ export function mesesUnion(intervalos: Intervalo[]): number {
 
 const anios = (meses: number) => Math.floor((meses / 12) * 10) / 10;
 
+/** Años de un grupo de experiencias (por índice), también por unión: sirve para «N años en X» citando sólo esas. */
+export function aniosDeExperiencias(career: CareerProfile, indices: number[], hoy = new Date()): number {
+  const xs: Intervalo[] = [];
+  for (const i of new Set(indices)) {
+    const e = career.experiencias[i];
+    const a = e ? mesDe(e.inicio, "inicio", hoy) : null;
+    const b = e ? mesDe(e.fin, "fin", hoy) : null;
+    if (a !== null && b !== null) xs.push([a, b]);
+  }
+  return anios(mesesUnion(xs));
+}
+
 /* ---------- Métricas ---------- */
 
 const ESCALA: Record<string, number> = { k: 1e3, mil: 1e3, m: 1e6, mm: 1e6, millones: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9 };
