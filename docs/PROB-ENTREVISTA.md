@@ -44,7 +44,7 @@ Los coeficientes son **hipótesis de producto**, no efectos causales. Para cambi
 - **Orden de acciones**: CV → postularse → contacto, aunque el contacto sume más. El potencial nunca supone un referido. Las ganancias van en puntos porcentuales.
 - **Elegibilidad** de Match: una «no elegible» que igual aparece en Match es porque la persona declaró poder trabajar ahí → por confirmar. Idioma por debajo del nivel pedido o menos del 60 % de los años pedidos → requisito incumplido (`RankedItem.unmet`). Radar «bloqueada» → sin estimación.
 - **Estados**: Entrevista y Oferta reemplazan la estimación por el estado logrado. Descartadas pide el motivo (me rechazaron · la retiré · se cerró la búsqueda).
-- Tarjetas anteriores a este cambio no tienen encaje: se completa al volver a guardarlas o prepararlas desde Match o el Radar.
+- **Tarjetas anteriores a este cambio** (desde el 08/12/2026, `src/lib/odds/backfill.ts` y `src/components/tracker/useFitBackfill.ts`): al abrir el Seguimiento, las guardadas o postuladas sin encaje cuyo id es del inventario de Match se puntúan con un solo pedido a `/api/match/ranking` por reglas (`ia: false`, sin costo de proveedores), pasándolas como guardadas y sin descartadas ni filtros. Se unen por id o, si el inventario agrupó copias, por puesto y empresa. Cada intento queda en `maru:tracker:encaje:v1`; la que no aparece se reintenta a la semana. Las demás explican por qué no hay estimación: armadas en Postular con un link pegado («No vino de Match ni del Radar»), ya no están en Match, o falta el perfil de Match. Una «no elegible» guardada sin permiso declarado queda no elegible (`RankedItem.eligibilityDeclared`).
 
 ## Analítica (PostHog, `capture`)
 

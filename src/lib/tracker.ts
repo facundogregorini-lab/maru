@@ -433,6 +433,14 @@ export function toggleStep(id: string, step: TrackStep["id"]): void {
   capture("seguimiento_paso_manual", { paso: step });
 }
 
+/** Encaje y elegibilidad medidos después (tarjetas guardadas antes de la estimación de entrevista). */
+export function setFit(id: string, data: Pick<TrackInput, "fit" | "eligibility">): void {
+  const score = data.fit?.score;
+  if (!data.fit || !validScore(score)) return;
+  const fit = { score: Math.round(score), source: data.fit.source, at: Date.now() };
+  patch(id, (it) => ({ ...it, fit, ...(data.eligibility ? { eligibility: data.eligibility } : {}) }));
+}
+
 /** La persona confirma (o deshace) que alguien de la empresa la refirió. */
 export function setReferral(id: string, on: boolean): void {
   patch(id, (it) => {
