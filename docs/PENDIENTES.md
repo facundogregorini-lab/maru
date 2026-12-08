@@ -56,7 +56,11 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - **También muestra:** las preguntas que más suben el encaje (botón para responderlas y rearmar el CV), qué sacó o repuso Maru y por qué, brechas y riesgos, y cómo postularse según el riesgo.
   - «Compatibilidad ATS» pasa a «Términos de la vacante», con la aclaración de que no es la nota de un ATS real.
   - La carga avisa que puede tardar dos o tres minutos por la revisión. El informe se guarda en la sesión.
-- [ ] Etapa 7, PDF validado contra el texto del CV.
+- [x] **Etapa 7, PDF validado contra el texto del CV** (`src/lib/cv2/pdf.ts`, `/api/export/pdf`).
+  - **Validación:** después de imprimir, se extrae el texto con unpdf y se compara campo por campo con el CV: cargo, empresa, fechas, cada logro, educación y contacto. No importan las mayúsculas por CSS, el espaciado de letras, los cortes de línea ni las ligaduras.
+  - **Detecta:** datos que faltan (pasa con el 98% o más), glifos rotos (reemplazo, uso privado, control) y experiencias o logros fuera de orden (columnas mezcladas). Si recibe las páginas de la estrategia, avisa cuando sobran. El orden de las secciones lo decide el template y no se exige.
+  - **Nunca frena la descarga.** Deja `MARU_PDF_CHECK` con cantidades (sin contenido) y el resultado en el encabezado `X-Maru-Pdf-Check`. El cliente manda el CV sin la foto. La carta y la extensión, que sólo mandan HTML, no se validan.
+  - **Prueba real con Chromium** (`tests/cv2-pdf.test.ts`): los 29 templates imprimen un CV de dos páginas entero, legible y en orden. En CI se saltea si no hay Chromium.
 - [ ] Etapa 8, fixtures y evaluaciones de regresión.
 
 ## Radar: Google DeepMind y DeepSeek sin búsquedas (08/12/2026)

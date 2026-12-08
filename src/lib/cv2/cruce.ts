@@ -187,7 +187,7 @@ export function armarCruce(analysis: Analysis, career: CareerProfile, ia: CruceI
     encaje: {
       puntaje,
       explicacion: reqs.length
-        ? `${cumple} de ${reqs.length} requisitos demostrados y ${parcial} a medias, ponderados por su peso en el puesto.`
+        ? `${cumple} de ${reqs.length} requisitos demostrados${parcial ? ` y ${parcial} a medias` : ""}, ponderados por su peso en el puesto.`
         : "La vacante no tiene requisitos leídos para medir el encaje.",
     },
     obligatorios: { total: oblig.length, cumplidos: oblig.length - faltan.length, faltan },

@@ -1,6 +1,8 @@
 import type { Browser } from "puppeteer-core";
 import { authRequired, sessionEmail } from "@/lib/auth";
+import { textoDePdf, validarTextoPdf } from "@/lib/cv2/pdf";
 import { fontFaceCss } from "@/lib/fonts";
+import type { CvDoc } from "@/lib/schemas";
 
 export const maxDuration = 60;
 export const runtime = "nodejs";
@@ -64,12 +66,28 @@ function failure(err: unknown, started: number): Response {
   );
 }
 
+/**
+ * Etapa 7 del CV V2: el texto que sale del PDF tiene que ser el del CV (lo que lee un ATS). Nunca frena la
+ * descarga: deja un log con cantidades (sin contenido) y el resultado en un encabezado.
+ */
+async function chequear(pdf: Uint8Array, cv: CvDoc, paginas?: number): Promise<string | null> {
+  try {
+    const { texto, paginas: n } = await textoDePdf(new Uint8Array(pdf));
+    const v = validarTextoPdf(texto, cv, { paginas: n, paginasEsperadas: paginas });
+    console.log("MARU_PDF_CHECK", JSON.stringify({ ok: v.ok, cobertura: v.cobertura, faltan: v.faltan.length, glifosRotos: v.glifosRotos, ordenOk: v.ordenOk, paginas: n, paginasEsperadas: paginas ?? null, template: cv.template }));
+    return v.ok ? `ok; paginas=${n}` : `falla; cobertura=${v.cobertura}; glifos=${v.glifosRotos}; orden=${v.ordenOk ? "ok" : "mal"}; paginas=${n}`;
+  } catch (err) {
+    console.warn("MARU_PDF_CHECK_UNAVAILABLE", err instanceof Error ? err.message.slice(0, 200) : "");
+    return null;
+  }
+}
+
 /** Recibe el HTML del CV (el mismo componente de la vista previa) y lo imprime a un PDF A4 con texto real. */
 export async function POST(req: Request) {
   // Descargar el CV exige haber ingresado.
   if (!sessionEmail(req)) return authRequired();
   const started = Date.now();
-  const { html, padY } = (await req.json().catch(() => ({}))) as { html?: string; padY?: number };
+  const { html, padY, doc: cv, paginas } = (await req.json().catch(() => ({}))) as { html?: string; padY?: number; doc?: CvDoc; paginas?: number };
   if (!html || html.length > MAX_HTML) {
     return Response.json({ error: "El CV no es válido.", code: "BAD_HTML" }, { status: 400 });
   }
@@ -104,7 +122,8 @@ html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust
       return p;
     });
     const pdf = await step("pdf", () => page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true, timeout: 30_000 }));
-    return new Response(Buffer.from(pdf), { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" } });
+    const check = cv ? await chequear(pdf, cv, paginas) : null;
+    return new Response(Buffer.from(pdf), { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store", ...(check ? { "X-Maru-Pdf-Check": check } : {}) } });
   } catch (err) {
     return failure(err, started);
   } finally {
