@@ -26,17 +26,23 @@ type MatchLike = {
   eligibility?: { status: "elegible" | "por_confirmar" | "no_elegible"; evidence: string[] };
   pending?: string[];
   unmet?: string[];
+  eligibilityDeclared?: boolean;
 };
 
 /**
- * Elegibilidad de una búsqueda de Match. Una «no elegible» que igual aparece en Match es porque la persona declaró
- * poder trabajar ahí: queda por confirmar, no confirmada. Un requisito excluyente claramente incumplido se avisa.
+ * Elegibilidad de una búsqueda de Match. Una «no elegible» en la que la persona declaró poder trabajar ahí (permiso o
+ * mudanza) queda por confirmar, no confirmada; sin esa declaración (por ejemplo, una guardada) sigue no elegible.
+ * Un requisito excluyente claramente incumplido se avisa.
  */
 export function eligibilityFromMatch(item: MatchLike): TrackEligibility {
   const st = item.eligibility?.status;
   if (!st) return { status: "desconocida" };
   if (st === "elegible" && item.unmet?.length) return { status: "requisito_incumplido", note: item.unmet[0] };
   if (st === "elegible") return { status: "elegible" };
+  if (st === "no_elegible" && !item.eligibilityDeclared) {
+    const ev = item.eligibility?.evidence[0];
+    return { status: "no_elegible", ...(ev ? { note: ev.slice(0, 200) } : {}) };
+  }
   const note = st === "no_elegible" ? item.pending?.[0] : item.eligibility?.evidence[0];
   return { status: "por_confirmar", ...(note ? { note: note.slice(0, 200) } : {}) };
 }

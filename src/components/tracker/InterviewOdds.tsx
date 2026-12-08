@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { BENCHMARK_SOURCES, ODDS_MODEL } from "@/lib/odds/config";
 import { oddsView, type ClosedReason, type OddsView } from "@/lib/odds/card";
+import type { FitHint } from "@/lib/odds/backfill";
 import type { ActionGain } from "@/lib/odds/model";
 import { setClosedReason, setReferral, type TrackItem } from "@/lib/tracker";
 
@@ -56,7 +57,14 @@ const Value = ({ children, className = "" }: { children: string; className?: str
   </span>
 );
 
-export default function InterviewOdds({ it }: { it: TrackItem }) {
+const HINT_TEXT: Record<FitHint, string> = {
+  midiendo: "Midiendo tu encaje con este aviso…",
+  sin_perfil: "Falta tu perfil de Match para medir tu encaje con este aviso.",
+  no_esta: "Esta búsqueda ya no está en Match, así que no hay cómo medir tu encaje con el aviso.",
+  sin_origen: "No vino de Match ni del Radar, así que Maru no midió tu encaje con este aviso.",
+};
+
+export default function InterviewOdds({ it, hint }: { it: TrackItem; hint?: FitHint }) {
   const view = oddsView(it);
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -94,17 +102,31 @@ export default function InterviewOdds({ it }: { it: TrackItem }) {
         </h4>
         {info}
       </div>
-      <Body view={view} />
+      <Body view={view} hint={hint} />
       {open && <Method id={panelId} it={it} view={view} />}
     </section>
   );
 }
 
-function Body({ view }: { view: OddsView }) {
+function Body({ view, hint }: { view: OddsView; hint?: FitHint }) {
   if (view.kind === "sin_estimacion")
     return (
-      <p className="mt-0.5 leading-snug text-ink/60">
-        <span className="font-semibold text-ink/80">Sin estimar.</span> Falta medir tu encaje con este aviso: guardala desde Match o el Radar.
+      <p className="mt-0.5 leading-snug text-ink/60" aria-live="polite">
+        {hint === "midiendo" ? (
+          HINT_TEXT.midiendo
+        ) : (
+          <>
+            <span className="font-semibold text-ink/80">Sin estimar.</span> {hint ? HINT_TEXT[hint] : "Falta medir tu encaje con este aviso: guardala desde Match o el Radar."}
+            {hint === "sin_perfil" && (
+              <>
+                {" "}
+                <a href="/match#empezar" className="font-medium underline underline-offset-2 hover:text-ink">
+                  Ir a Match
+                </a>
+              </>
+            )}
+          </>
+        )}
       </p>
     );
   if (view.kind === "suprimida")

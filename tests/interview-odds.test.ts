@@ -8,7 +8,8 @@ import { ODDS_MODEL, ODDS_MODEL_V1, validConfig, type OddsConfig } from "@/lib/o
 import { oddsEventsFor } from "@/lib/odds/events";
 import { candidateFit, eligibilityFromMatch, trackFitFromMatch, trackFitFromRadar } from "@/lib/odds/fit";
 import { estimate, plan, type OddsInput } from "@/lib/odds/model";
-import { TRACKER_EVENT, listTracked, markApplied, setClosedReason, setContactStatus, setReferral, setStatus, toggleStep, upsertInto, upsertTracked, type TrackItem } from "@/lib/tracker";
+import type { RankedItem } from "@/lib/match/ranking";
+import { TRACKER_EVENT, listTracked, markApplied, setClosedReason, setContactStatus, setFit, setReferral, setStatus, toggleStep, upsertInto, upsertTracked, type TrackItem } from "@/lib/tracker";
 
 const base: OddsInput = { fit: 75, cvOptimized: false, outreachDone: false, referral: false, eligibility: "elegible" };
 const p = (over: Partial<OddsInput> = {}, config?: OddsConfig) => {
@@ -140,7 +141,8 @@ describe("encaje de la persona", () => {
     expect(eligibilityFromMatch({ eligibility: { status: "elegible", evidence: [] } })).toEqual({ status: "elegible" });
     expect(eligibilityFromMatch({ eligibility: { status: "elegible", evidence: [] }, unmet: ["Pide inglés avanzado y tu CV dice básico."] }).status).toBe("requisito_incumplido");
     expect(eligibilityFromMatch({ eligibility: { status: "por_confirmar", evidence: ["Remote (sin país)"] } })).toEqual({ status: "por_confirmar", note: "Remote (sin país)" });
-    expect(eligibilityFromMatch({ eligibility: { status: "no_elegible", evidence: ["US only"] }, pending: ["Declaraste poder trabajar ahí"] }).status).toBe("por_confirmar");
+    expect(eligibilityFromMatch({ eligibility: { status: "no_elegible", evidence: ["US only"] }, pending: ["Declaraste poder trabajar ahí"], eligibilityDeclared: true }).status).toBe("por_confirmar");
+    expect(eligibilityFromMatch({ eligibility: { status: "no_elegible", evidence: ["US only"] } })).toEqual({ status: "no_elegible", note: "US only" });
     expect(eligibilityFromMatch({})).toEqual({ status: "desconocida" });
     expect(trackFitFromMatch({ breakdown }).fit).toEqual({ score: 79, source: "match" });
   });
@@ -362,5 +364,54 @@ describe("eventos y calibración", () => {
     upsertTracked({ ...job, fit: { score: 75, source: "match" } });
     const c = card();
     expect(withPrediction(c, Date.now() + 5000)).toBe(c);
+  });
+});
+
+describe("encaje de tarjetas guardadas antes de la estimación", () => {
+  const mk = (over: Partial<TrackItem>): TrackItem => ({ id: "abc123def", title: "Head of Growth", company: "ARQ", jobUrl: "", status: "guardada", artifacts: [], notes: "", createdAt: 0, updatedAt: 0, ...over });
+
+  it("pide sólo las de Match, activas, sin encaje y sin intento reciente", async () => {
+    const { pendingFit, RETRY_MS } = await import("@/lib/odds/backfill");
+    const items = [
+      mk({}),
+      mk({ id: "t1a2b3c4" }), // link pegado: id con hash, no del inventario
+      mk({ id: "def456abc", fit: { score: 70, source: "match", at: 0 } }),
+      mk({ id: "aaa111bbb", status: "entrevista" }),
+      mk({ id: "ccc222ddd" }),
+      mk({ id: "eee333fff" }),
+    ];
+    const attempts = { ccc222ddd: { at: 1000, found: false }, eee333fff: { at: 1000, found: true } };
+    expect(pendingFit(items, attempts, 2000).map((i) => i.id)).toEqual(["abc123def"]);
+    expect(pendingFit(items, attempts, 2000 + RETRY_MS).map((i) => i.id)).toEqual(["abc123def", "ccc222ddd"]);
+  });
+
+  it("une por id y, si el inventario agrupó copias, por puesto y empresa", async () => {
+    const { matchBack } = await import("@/lib/odds/backfill");
+    const saved = [{ id: "abc123def", title: "x", company: "y" }, { id: "999999aaa", title: "Head of Growth – Argentina", company: "ARQ" }] as RankedItem[];
+    const cards = [mk({}), mk({ id: "123456abc", title: "Head of Growth – Argentina", company: "arq" }), mk({ id: "fff000fff", title: "Otro", company: "Z" })];
+    const m = matchBack(cards, saved);
+    expect(m.get("abc123def")?.id).toBe("abc123def");
+    expect(m.get("123456abc")?.id).toBe("999999aaa");
+    expect(m.has("fff000fff")).toBe(false);
+  });
+
+  it("explica por qué no hay estimación", async () => {
+    const { hintFor } = await import("@/lib/odds/backfill");
+    const st = { hasProfile: true, running: false, attempts: {} };
+    expect(hintFor(mk({ id: "t1a2b3c4" }), st)).toBe("sin_origen");
+    expect(hintFor(mk({}), { ...st, hasProfile: false })).toBe("sin_perfil");
+    expect(hintFor(mk({}), { ...st, attempts: { abc123def: { at: 1, found: false } } })).toBe("no_esta");
+    expect(hintFor(mk({}), { ...st, running: true })).toBe("midiendo");
+    expect(hintFor(mk({ fit: { score: 70, source: "match", at: 0 } }), st)).toBeUndefined();
+  });
+
+  it("setFit guarda el encaje medido y la estimación aparece", () => {
+    upsertTracked({ ...job, id: "abc123def" });
+    expect(oddsView(card()).kind).toBe("sin_estimacion");
+    setFit("abc123def", { fit: { score: 75, source: "match" }, eligibility: { status: "elegible" } });
+    const v = oddsView(card());
+    expect(v.kind === "estimacion" && v.plan.current).toBeCloseTo(0.0355, 3);
+    setFit("abc123def", { fit: { score: NaN, source: "match" } });
+    expect(card().fit?.score).toBe(75);
   });
 });
