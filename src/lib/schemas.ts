@@ -105,7 +105,58 @@ export const AnalysisSchema = z.object({
   template_recomendado: z.enum(TEMPLATE_IDS),
   razon_template: z.string().describe("Una línea: por qué ese template para esta empresa y rol"),
 });
-export type Analysis = z.infer<typeof AnalysisSchema>;
+/* ---------- CV V2: lectura de la vacante (docs/CV-V2.md, etapa 2) ---------- */
+
+export const CATEGORIAS_REQUISITO = ["experiencia", "nivel_alcance", "liderazgo", "dominio", "funcional", "tecnica", "formacion", "idioma", "otro"] as const;
+export const TIPOS_ELEGIBILIDAD = ["autorizacion_trabajo", "ciudadania", "ubicacion", "presencialidad", "idioma", "titulo_habilitante", "clearance", "viajes", "otro"] as const;
+export const NIVELES_VACANTE = ["entrada", "junior", "semi_senior", "senior", "lead", "manager", "director", "ejecutivo"] as const;
+
+export const RequisitoIASchema = z.object({
+  texto: z.string().describe("El requisito en una frase corta, en el idioma de la publicación, fiel a lo que pide"),
+  tipo: z.enum(["obligatorio", "deseable"]).describe("obligatorio: lo exige (must, required, excluyente, «X+ años»). deseable: nice to have, plus, preferred, valorable"),
+  categoria: z.enum(CATEGORIAS_REQUISITO),
+  importancia: z.number().describe("1 a 10: cuánto pesa para decidir en este puesto. Las responsabilidades centrales y lo que más se repite pesan más"),
+  explicito: z.boolean().describe("true si la publicación lo dice; false si lo deducís del rol (inferido)"),
+  terminos: z.array(z.string()).describe("1-4 términos exactos de la publicación que un ATS buscaría para este requisito; vacío si no hay"),
+  cita: z.string().describe("La frase de la publicación de donde sale (hasta 160 caracteres); '' si es inferido"),
+});
+
+export const ElegibilidadSchema = z.object({
+  tipo: z.enum(TIPOS_ELEGIBILIDAD),
+  texto: z.string().describe("Lo que pide, en una frase"),
+  pais: z.string().describe("ISO-3166 alfa-2 si aplica (permiso, ciudadanía, ubicación); '' si no"),
+  obligatorio: z.boolean().describe("true si deja afuera a quien no lo cumple"),
+  cita: z.string().describe("La frase de la publicación de donde sale (hasta 160 caracteres)"),
+});
+
+export const AnalysisIASchema = AnalysisSchema.extend({
+  requisitos: z
+    .array(RequisitoIASchema)
+    .describe("6-14 requisitos del puesto: calificaciones obligatorias, deseables, responsabilidades centrales, nivel y alcance, dominio e industria, competencias. Sin permisos de trabajo ni ubicación: eso va en elegibilidad"),
+  elegibilidad: z.array(ElegibilidadSchema).describe("Permisos de trabajo, ciudadanía, ubicación o presencialidad, títulos habilitantes, clearance, idiomas excluyentes; vacío si no pide nada de eso"),
+  nivel_esperado: z.object({
+    nivel: z.enum(NIVELES_VACANTE),
+    alcance: z.string().describe("Una frase: tamaño del equipo, presupuesto, mercados o capas de gestión que implica; '' si no se sabe"),
+    reporta_a: z.string().describe("A quién reporta el puesto, si se sabe; ''"),
+  }),
+  prioridades: z
+    .array(z.object({ texto: z.string(), explicita: z.boolean().describe("true si la publicación lo dice; false si es una lectura tuya") }))
+    .describe("2-5 prioridades de contratación: qué problema viene a resolver esta persona"),
+});
+export type RequisitoIA = z.infer<typeof RequisitoIASchema>;
+/** Requisito ya normalizado por código: id estable y peso (los pesos suman 100). */
+export type RequisitoVacante = RequisitoIA & { id: string; peso: number };
+export type Elegibilidad = z.infer<typeof ElegibilidadSchema>;
+export type NivelEsperado = z.infer<typeof AnalysisIASchema>["nivel_esperado"];
+export type Prioridad = z.infer<typeof AnalysisIASchema>["prioridades"][number];
+
+/** Las sesiones guardadas antes de V2 no traen la lectura nueva: todo lo de V2 es opcional. */
+export type Analysis = z.infer<typeof AnalysisSchema> & {
+  requisitos?: RequisitoVacante[];
+  elegibilidad?: Elegibilidad[];
+  nivel_esperado?: NivelEsperado;
+  prioridades?: Prioridad[];
+};
 
 /** Re-evaluación del match con las respuestas: sólo requisitos y preferencias (rol y nivel quedan como estaban). */
 export const RematchSchema = z.object({

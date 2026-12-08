@@ -2,7 +2,8 @@ import { planGuard, withAccountModel } from "@/lib/billing/http";
 import { askStructured, cvBlocks, errorResponse, feedbackBlock, jobBlock } from "@/lib/claude";
 import { normalizeCvSource } from "@/lib/cvSource";
 import { ANALYZE_SYSTEM } from "@/lib/prompts";
-import { AnalysisSchema, type CvSource, type JobInput } from "@/lib/schemas";
+import { normalizarAnalisis } from "@/lib/cv2/vacante";
+import { AnalysisIASchema, type CvSource, type JobInput } from "@/lib/schemas";
 
 export const maxDuration = 300;
 
@@ -16,10 +17,10 @@ async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as Body;
     const content = [feedbackBlock(body.feedback), ...(await cvBlocks(normalizeCvSource(body))), await jobBlock(body)];
-    const analysis = await askStructured({
+    const leida = await askStructured({
       editorialPaths: ["resumen_vacante", "fortalezas_detectadas.*", "brechas.*", "preguntas.*.pregunta", "preguntas.*.por_que", "razon_template"],
-      system: ANALYZE_SYSTEM, content, schema: AnalysisSchema, effort: "medium" });
-    return Response.json({ analysis });
+      system: ANALYZE_SYSTEM, content, schema: AnalysisIASchema, effort: "medium", maxTokens: 20000 });
+    return Response.json({ analysis: normalizarAnalisis(leida) });
   } catch (err) {
     return errorResponse(err);
   }
