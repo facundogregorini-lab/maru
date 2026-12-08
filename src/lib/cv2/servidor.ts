@@ -78,7 +78,12 @@ export type ResultadoV2 = {
   calidad: Calidad | null;
   revisiones: Revision[];
   ciclos: Ciclo[];
+  /** Texto de cada evidencia citada (cruce, estrategia y CV), para mostrar la matriz requisito ↔ evidencia. */
+  evidencias: Record<string, { texto: string; empresa: string; periodo: string }>;
 };
+
+/** Lo que la pantalla recibe además del CV. */
+export type InformeV2 = Omit<ResultadoV2, "generation">;
 
 /** Ciclos de revisión: `CV_MAX_CICLOS` (0 a 3), por defecto 2 (decisión del dueño, 08/12/2026). */
 export function maxCiclos(): number {
@@ -206,7 +211,16 @@ export async function generarV2(
     rev = nuevaRev;
   }
 
+  const citadas = new Set([
+    ...(cruce?.requisitos ?? []).flatMap((r) => r.evidencias),
+    ...borrador.estrategia.argumentos.flatMap((a) => a.evidencias),
+    ...Object.values(actual.control.citas).flat(),
+  ]);
+  const evidencias: ResultadoV2["evidencias"] = {};
+  for (const e of career.evidencias) if (citadas.has(e.id)) evidencias[e.id] = { texto: e.texto.slice(0, 300), empresa: e.empresa, periodo: e.periodo };
+
   return {
+    evidencias,
     generation: actual.generation,
     estrategia: borrador.estrategia,
     cruce,

@@ -50,7 +50,12 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
   - **Aceptación:** sólo se acepta si la calidad sube 2 puntos o más, ningún revisor baja más de 5 y el control no tuvo que sacar más. Si no, se queda la versión anterior y se corta.
   - **Topes:** `CV_MAX_CICLOS` (0 a 3, por defecto 2) y no se arranca un ciclo pasados 170 s. Si un revisor falla, el CV sale igual, sin iterar.
   - La respuesta suma `calidad`, `revisiones` y `ciclos`, y `MARU_CV_CONTROL` suma calidad y ciclos. Peor caso: 2 Sonnet más y 9 Haiku por CV.
-- [ ] Etapa 6, resultado para la persona (matriz, brechas, preguntas, estrategia; «Compatibilidad ATS» pasa a «Términos de la vacante cubiertos»).
+- [x] **Etapa 6, resultado para la persona** (`src/components/cv/InformeV2.tsx`, pestaña «Diagnóstico» en `Flow.tsx`).
+  - **Arriba del CV:** tres tarjetas separadas: encaje con el puesto, cómo lo cuenta tu CV y riesgo de quedar afuera. La aclaración dice que no son la nota de un ATS ni la probabilidad de que te llamen.
+  - **Diagnóstico:** obligatorios cumplidos y faltantes, y elegibilidad aparte. La matriz requisito → estado → «Dónde se ve» muestra la evidencia con empresa y período.
+  - **También muestra:** las preguntas que más suben el encaje (botón para responderlas y rearmar el CV), qué sacó o repuso Maru y por qué, brechas y riesgos, y cómo postularse según el riesgo.
+  - «Compatibilidad ATS» pasa a «Términos de la vacante», con la aclaración de que no es la nota de un ATS real.
+  - La carga avisa que puede tardar dos o tres minutos por la revisión. El informe se guarda en la sesión.
 - [ ] Etapa 7, PDF validado contra el texto del CV.
 - [ ] Etapa 8, fixtures y evaluaciones de regresión.
 

@@ -5,7 +5,7 @@ function Ring({ score }: { score: number }) {
   const c = 2 * Math.PI * r;
   const color = score >= 80 ? "var(--color-sage)" : score >= 60 ? "var(--color-honey)" : "var(--color-danger)";
   return (
-    <svg viewBox="0 0 64 64" className="h-16 w-16 shrink-0" role="img" aria-label={`Compatibilidad ATS ${score} de 100`}>
+    <svg viewBox="0 0 64 64" className="h-16 w-16 shrink-0" role="img" aria-label={`Términos de la vacante: ${score} de 100`}>
       <circle cx="32" cy="32" r={r} fill="none" stroke="var(--color-sand)" strokeWidth="7" />
       <circle
         cx="32"
@@ -44,8 +44,9 @@ export default function AtsPanel({ report, cover }: { report: AtsReport; cover?:
       <div className="flex items-center gap-4">
         <Ring score={report.score} />
         <div>
-          <h3 className="text-sm font-semibold">Compatibilidad ATS</h3>
+          <h3 className="text-sm font-semibold">Términos de la vacante</h3>
           <p className="text-sm text-muted">{verdict} · se actualiza mientras editás</p>
+          <p className="mt-0.5 text-xs text-muted">Términos del aviso que aparecen en tu CV y su estructura. No es la nota de un ATS real.</p>
         </div>
       </div>
       <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-muted">

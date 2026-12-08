@@ -22,7 +22,10 @@ function covers(text: string, keyword: string): boolean {
   return words.length > 1 && words.every((w) => ` ${text} `.includes(` ${w}`));
 }
 
-/** Compatibilidad ATS calculada sobre el CV editado: 70% palabras clave, 30% estructura. */
+/**
+ * «Términos de la vacante» calculado sobre el CV editado: 70% palabras clave, 30% estructura.
+ * No es la nota de un ATS real ni mide el encaje (eso es `src/lib/cv2/cruce.ts`).
+ */
 export function atsReport(doc: CvDoc, keywords: string[]): AtsReport {
   const text = norm(cvToText(doc));
   const unique = [...new Map(keywords.map((k) => [norm(k), k])).values()];
