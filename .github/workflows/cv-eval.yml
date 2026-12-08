@@ -1,0 +1,39 @@
+# Evaluación en vivo del CV V2 (docs/CV-V2.md, etapa 8): genera los CVs de los cinco casos ficticios de
+# tests/fixtures/cv2/casos.ts con la IA real y audita cada uno. Sólo a mano. Usa el secret ANTHROPIC_API_KEY.
+# Tope aprobado por el dueño el 08/12/2026: US$3. No escribe en ningún lado: el resultado queda en el resumen del job.
+name: cv-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_usd:
+        description: "Tope de gasto en US$ (aprobado: 3)"
+        required: false
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "1"
+      - name: Evaluar
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAX_USD: ${{ github.event.inputs.max_usd }}
+        run: |
+          set -o pipefail
+          npx --yes tsx@4 scripts/cv-eval.ts "--max-usd=${MAX_USD}" 2>&1 | grep -v MARU_IA_USO | tee cv-eval.txt
+      - name: Resumen
+        if: always()
+        run: { echo '```'; cat cv-eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
