@@ -80,7 +80,7 @@ Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evi
     - un obligatorio que falta con encaje 85 (riesgo alto y visible arriba);
     - el alcance ejecutivo que vuelve.
   - **Corrección del cruce:** «3+ años como analista» se mide con las experiencias citadas, no con toda la carrera. Una docente con 10 años y 1,7 de datos ya no lo cumple. «5+ years of experience» sigue midiéndose con todo el perfil.
-  - **Evaluación en vivo opcional:** `npx tsx scripts/cv-eval.ts --max-usd=<tope>` corre los cinco casos con la IA real y audita cada CV. Calcula US$0,60 de peor caso por CV y corta antes de pasarse del tope. **No se corrió:** gasta créditos de IA y necesita un tope aprobado por el dueño.
+  - **Evaluación en vivo opcional:** `npx tsx scripts/cv-eval.ts --max-usd=<tope>` corre los cinco casos con la IA real y audita cada CV. Calcula US$0,60 de peor caso por CV y corta antes de pasarse del tope. El dueño aprobó un tope de **US$3** el 08/12/2026. Se corre a mano con el workflow `cv-eval` (usa el secret `ANTHROPIC_API_KEY`).
 
 ## Radar: Google DeepMind y DeepSeek sin búsquedas (08/12/2026)
 
