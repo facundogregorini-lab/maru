@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CompanyTile from "@/components/busquedas/CompanyTile";
+import InterviewOdds, { FitLine } from "@/components/tracker/InterviewOdds";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
 import { EXTENSION_STORE_URL } from "@/lib/extensionVersion";
 import { extensionVersionHere, openContactsInExtension } from "@/lib/extensionBridge";
@@ -234,6 +235,7 @@ function Card({ it }: { it: TrackItem }) {
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold leading-snug">{it.title || "Búsqueda sin título"}</h3>
           <p className="truncate text-xs text-ink/70">{it.company || "Empresa sin nombre"}</p>
+          <FitLine it={it} />
         </div>
       </div>
       <p className="mt-2 text-[11px] text-ink/50">
@@ -256,6 +258,7 @@ function Card({ it }: { it: TrackItem }) {
           ))}
         </ul>
       )}
+      <InterviewOdds it={it} />
 
       <label className="mt-3 flex items-center gap-2 text-xs">
         <span className="sr-only">Estado</span>

@@ -1,3 +1,6 @@
+import type { EligibilityLevel } from "./odds/config";
+import { withPrediction, type ClosedReason, type OddsSnapshot } from "./odds/card";
+import { oddsEventsFor } from "./odds/events";
 import { load, save } from "./storage";
 import { capture } from "./tracking/posthog";
 
@@ -31,9 +34,26 @@ export type TrackItem = {
   contacts?: TrackContact[];
   /** Pasos que la persona marcó como hechos a mano (los hizo fuera de Maru y no quedaron registrados). */
   marked?: ManualStep[];
+  /** Encaje persona-aviso (0-100) que calculó Maru: rol, nivel y requisitos, sin preferencias ni calidad del CV. */
+  fit?: TrackFit;
+  /** Elegibilidad para el aviso (permiso de trabajo, requisitos excluyentes). Sin dato: «desconocida». */
+  eligibility?: TrackEligibility;
+  /** La persona confirmó que alguien de la empresa la refirió (fecha). Mandar un mensaje no es un referido. */
+  referral?: number;
+  /** Por qué se cerró (en Descartadas): la rechazaron, la retiró o se cerró la búsqueda. */
+  closedReason?: ClosedReason;
+  /** La primera vez que llegó a cada estado (para medir la entrevista dentro de los 60 días del envío). */
+  statusAt?: Partial<Record<TrackStatus, number>>;
+  /** Predicción de entrevista: la del envío y la última antes del resultado (src/lib/odds/card.ts). */
+  prediction?: { atSubmission?: OddsSnapshot; latest?: OddsSnapshot };
+  /** Id al azar para los eventos de calibración: no deriva del aviso ni de la persona. */
+  aid?: string;
   createdAt: number;
   updatedAt: number;
 };
+
+export type TrackFit = { score: number; source: "match" | "radar" | "postulacion"; at: number };
+export type TrackEligibility = { status: EligibilityLevel; note?: string };
 
 export type ContactStatus = "pendiente" | "enviada" | "mensaje" | "respondio" | "descartado";
 export type TrackContact = {
@@ -128,7 +148,24 @@ export type TrackInput = {
   contacts?: TrackContact[];
   /** Si no hay tarjeta con ese link, también vale una con el mismo puesto y empresa (la extensión lee LinkedIn y la tarjeta tiene el link del ATS). */
   matchByName?: boolean;
+  /** Encaje medido por Match, el Radar o la postulación: reemplaza al anterior. */
+  fit?: { score: number; source: TrackFit["source"] };
+  eligibility?: TrackEligibility;
 };
+
+/** Id al azar para analítica (no sale de ningún dato de la persona ni del aviso). */
+export function newAid(): string {
+  let out = "a";
+  for (let i = 0; i < 12; i++) out += Math.floor(Math.random() * 16).toString(16);
+  return out;
+}
+
+const validScore = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100;
+
+/** Registra la primera vez que la tarjeta llega a un estado (sólo al pasar a él: una tarjeta vieja no inventa fechas). */
+function stampStatus(prev: TrackItem["statusAt"], status: TrackStatus, now: number): TrackItem["statusAt"] {
+  return prev?.[status] ? prev : { ...prev, [status]: now };
+}
 
 const fold = (s: string) =>
   s
@@ -218,6 +255,8 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     else artifacts.push({ kind, at: now });
   }
 
+  const fit = input.fit && validScore(input.fit.score) ? { score: Math.round(input.fit.score), source: input.fit.source, at: now } : prev?.fit;
+  const eligibility = input.eligibility ?? prev?.eligibility;
   const next: TrackItem = {
     id: prev?.id ?? trackId(input),
     title: input.title.trim() || prev?.title || "",
@@ -230,28 +269,56 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     ...(prev?.contacts?.length || input.contacts?.length ? { contacts: mergeContacts(prev?.contacts, input.contacts ?? []) } : {}),
     ...(prev?.marked?.length ? { marked: prev.marked } : {}),
     ...(prev?.appliedAt ? { appliedAt: prev.appliedAt } : status === "postulada" && prev?.status !== "postulada" ? { appliedAt: now } : {}),
+    ...(fit ? { fit } : {}),
+    ...(eligibility ? { eligibility } : {}),
+    ...(prev?.referral ? { referral: prev.referral } : {}),
+    ...(prev?.closedReason && status === "descartada" ? { closedReason: prev.closedReason } : {}),
+    ...(!prev || prev.status !== status ? { statusAt: stampStatus(prev?.statusAt, status, now) } : prev.statusAt ? { statusAt: prev.statusAt } : {}),
+    ...(prev?.prediction ? { prediction: prev.prediction } : {}),
+    aid: prev?.aid ?? newAid(),
     createdAt: prev?.createdAt ?? now,
     updatedAt: now,
   };
-  if (i >= 0) list[i] = next;
-  else list.push(next);
-  return { items: list, item: next };
+  const withOdds = withPrediction(next, now);
+  if (i >= 0) list[i] = withOdds;
+  else list.push(withOdds);
+  return { items: list, item: withOdds };
 }
 
 /** Crea la tarjeta o suma lo nuevo a la que ya existe, en este navegador. */
 export function upsertTracked(input: TrackInput): TrackItem | null {
-  const out = upsertInto(read(), input);
+  const items = read();
+  const out = upsertInto(items, input);
   if (!out) return null;
   write(out.items);
+  emitOdds(items.find((it) => it.id === out.item.id) ?? null, out.item);
   return out.item;
+}
+
+/** Eventos de la estimación de entrevista (src/lib/odds/events.ts): sólo valores cerrados y números. */
+function emitOdds(prev: TrackItem | null, next: TrackItem): void {
+  for (const e of oddsEventsFor(prev, next)) capture(e.event, e.props);
 }
 
 function patch(id: string, fn: (it: TrackItem) => TrackItem): void {
   const items = read();
   const i = items.findIndex((it) => it.id === id);
   if (i < 0) return;
-  items[i] = { ...fn(items[i]), updatedAt: Date.now() };
+  const prev = items[i];
+  const now = Date.now();
+  const changed = fn(prev);
+  const status = changed.status;
+  const { closedReason: _reason, ...rest } = changed;
+  void _reason;
+  const next: TrackItem = {
+    ...(status === "descartada" ? changed : rest),
+    ...(status !== prev.status ? { statusAt: stampStatus(changed.statusAt, status, now) } : {}),
+    aid: changed.aid ?? newAid(),
+    updatedAt: now,
+  };
+  items[i] = withPrediction(next, now);
   write(items);
+  emitOdds(prev, items[i]);
 }
 
 /** La persona mueve la tarjeta: acá sí puede ir para atrás. Al pasarla a Postulada queda la fecha. */
@@ -364,6 +431,24 @@ export function toggleStep(id: string, step: TrackStep["id"]): void {
     return marked.length ? { ...rest, marked } : rest;
   });
   capture("seguimiento_paso_manual", { paso: step });
+}
+
+/** La persona confirma (o deshace) que alguien de la empresa la refirió. */
+export function setReferral(id: string, on: boolean): void {
+  patch(id, (it) => {
+    const { referral: _drop, ...rest } = it;
+    void _drop;
+    return on ? { ...rest, referral: it.referral ?? Date.now() } : rest;
+  });
+}
+
+/** Por qué se cerró una postulación descartada. Repetir el mismo motivo lo quita. */
+export function setClosedReason(id: string, reason: ClosedReason): void {
+  patch(id, (it) => {
+    const { closedReason: _drop, ...rest } = it;
+    void _drop;
+    return it.status === "descartada" && it.closedReason !== reason ? { ...rest, closedReason: reason } : rest;
+  });
 }
 
 export function setNotes(id: string, notes: string): void {
