@@ -48,11 +48,24 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" }) : "");
 
-/** Vacantes activas de una empresa según sus fuentes ("—" si nunca se leyó). */
-export function openJobsLabel(view: TargetView): string {
+/**
+ * Vacantes activas de una empresa según sus fuentes ("Sin revisar" si nunca se leyó). Dos fuentes que leen el mismo
+ * tablero (mismo proveedor y board, p. ej. la página de Careers y el link directo) cuentan una sola vez.
+ */
+export function openJobsCount(view: TargetView): number | null {
   const read = view.sources.filter((s) => s.lastSuccessAt);
-  if (!read.length) return "Sin revisar";
-  const n = read.reduce((a, s) => a + (s.openJobs ?? 0), 0);
+  if (!read.length) return null;
+  const byBoard = new Map<string, number>();
+  for (const s of read) {
+    const key = s.externalBoardId ? `${s.provider}|${s.externalBoardId.toLowerCase()}` : s.id;
+    byBoard.set(key, Math.max(byBoard.get(key) ?? 0, s.openJobs ?? 0));
+  }
+  return [...byBoard.values()].reduce((a, n) => a + n, 0);
+}
+
+export function openJobsLabel(view: TargetView): string {
+  const n = openJobsCount(view);
+  if (n === null) return "Sin revisar";
   return n === 1 ? "1 activa" : `${n} activas`;
 }
 

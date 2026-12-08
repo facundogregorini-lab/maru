@@ -22,6 +22,8 @@ describe("match para la postulación", () => {
         requisitos: { puntos: 20, max: 20 },
         preferencias: { puntos: 0, max: 15 },
       },
+      // Sin datos de elegibilidad no se da por confirmada.
+      elig: { status: "desconocida" },
     });
   });
 

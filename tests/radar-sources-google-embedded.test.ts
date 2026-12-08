@@ -5,6 +5,8 @@ import type { FetchLike, NetOptions } from "@/lib/radar/sources/net";
 import type { CompanySource } from "@/lib/radar/types";
 import { applySnapshot, canonicalUrl } from "@/lib/radar/sources/ingest";
 import { canonicalUrl as matchCanonicalUrl } from "@/lib/match/text";
+import { openJobsLabel } from "@/components/radar/bits";
+import type { TargetView } from "@/lib/radar/types";
 
 /**
  * Casos reales del 08/12/2026: Google DeepMind dejó Greenhouse (board «deepmind» da 404) y publica en Google Careers;
@@ -228,5 +230,19 @@ describe("avisos que se distinguen por la ruta del hash", () => {
     const again = applySnapshot(stale, { jobs: [job], complete: true, received: 1 }, ctx);
     expect(Object.values(again.doc.jobs)[0].canonicalUrl).toBe(canonicalUrl(a));
     expect(again.counts).toMatchObject({ unchanged: 1, modified: 0 });
+  });
+});
+
+describe("conteo de vacantes activas", () => {
+  const src = (id: string, provider: string, board: string | null, openJobs: number, read = true) => ({ id, provider, externalBoardId: board, openJobs, lastSuccessAt: read ? "2026-12-08T19:45:00Z" : null }) as CompanySource;
+  const view = (sources: CompanySource[]) => ({ sources }) as TargetView;
+
+  it("las fuentes que leen el mismo tablero cuentan una vez (DeepMind: 3 × Google Careers)", () => {
+    expect(openJobsLabel(view([src("a", "googlecareers", "company=DeepMind", 20), src("b", "googlecareers", "company=DeepMind", 20), src("c", "googlecareers", "company=DeepMind", 20), src("d", "greenhouse", "deepmind", 0, false)]))).toBe("20 activas");
+  });
+
+  it("tableros distintos se suman y lo nunca leído no cuenta", () => {
+    expect(openJobsLabel(view([src("a", "googlecareers", "company=DeepMind", 20), src("b", "googlecareers", "company=DeepMind&q=marketing", 3), src("c", "embedded", null, 31)]))).toBe("54 activas");
+    expect(openJobsLabel(view([src("a", "greenhouse", "deepmind", 0, false)]))).toBe("Sin revisar");
   });
 });

@@ -10,6 +10,7 @@ import type { InformeV2 } from "@/lib/cv2/servidor";
 import { contextFromAnalysis, type Analysis, type CvDoc, type GapQuestion, type Generation, type Profile } from "@/lib/schemas";
 import { load, remove, save } from "@/lib/storage";
 import { savePostulacion } from "@/lib/postulaciones";
+import { trackFitFromHandoff } from "@/lib/odds/fit";
 import { normalizeUrl, upsertTracked } from "@/lib/tracker";
 import CopyButton from "./CopyButton";
 import CvEditor from "./cv/CvEditor";
@@ -261,6 +262,8 @@ export default function Flow() {
         jobUrl: jobUrl.trim(),
         jobText: jobText.trim() || undefined,
         artifact: ["cv", "respuestas"],
+        // El encaje que midió Match para esta búsqueda (si vino de ahí). El CV nuevo no lo cambia.
+        ...trackFitFromHandoff(match),
       });
     } catch (e) {
       setStage("preguntas");

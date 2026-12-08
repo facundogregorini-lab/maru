@@ -19,6 +19,7 @@ Código: `src/lib/tracking/posthog.ts` (inicio, `capture`, secciones) y `src/com
 | `personalizacion_abierta` | La persona abre «Personalización avanzada» en el paso de preguntas (desde el 21/10/2026) | `herramienta`: `cv` o `postulacion` |
 | `busqueda_aviso_original`, `busqueda_preparar` | Abrir el aviso original o llevar la búsqueda a una herramienta | `destino` |
 | `seguimiento_estado` | Cambiar el estado de una postulación en el tablero | `estado` |
+| `prob_*` | Probabilidad estimada de entrevista del Seguimiento (desde el 08/12/2026): guardada, encaje medido, CV completado, enviada, contacto y referido confirmados, estimación actualizada, primera entrevista, cerrada y oferta | `modelo`, `app` (id al azar), `estado`, `encaje`, `cv`, `contacto`, `referido`, `elegibilidad`, `prob`… Ver `docs/PROB-ENTREVISTA.md` |
 | `extension_descarga` | Clic en el `.zip` de la extensión | — |
 | `extension_store` | Clic en un link a la ficha de la Chrome Web Store | — |
 | `herramienta_error` | Una llamada de `post()` volvió con error (desde el 19/10/2026) | `ruta` (p. ej. `/api/cv/analyze`), `codigo` (`AUTH_REQUIRED`, `PLAN_LIMIT`, `CV_UNREADABLE`… o el HTTP) |

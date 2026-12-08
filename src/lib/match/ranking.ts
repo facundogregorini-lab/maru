@@ -325,9 +325,12 @@ export type RankedItem = {
   saved?: boolean;
   /** Leída del ATS de la empresa y no vista en LinkedIn (hidden.ts). */
   hidden?: boolean;
+  /** Requisitos excluyentes que el CV muestra claramente incumplidos (idioma por debajo del nivel pedido, muchos menos años). */
+  unmet?: string[];
 };
 
-export type ScorePart = { puntos: number; max: number; razon: string };
+/** conocido: false si no hubo datos para medir esta parte (los puntos quedan en 0 pero no cuentan). */
+export type ScorePart = { puntos: number; max: number; razon: string; conocido?: boolean };
 export type ScoreBreakdown = {
   rol: ScorePart;
   seniority: ScorePart;
@@ -586,7 +589,9 @@ export function rankOpportunities(input: RankInput): RankOutput {
       note(profile.yearsExperience !== null);
       if (profile.yearsExperience === null) pending.push(`Pide ${ex.yearsRequired}+ años de experiencia: confirmá cuántos tenés.`);
     }
+    const unmet: string[] = [];
     if (ex.yearsRequired !== null && profile.yearsExperience !== null && profile.yearsExperience + 1 < ex.yearsRequired) {
+      if (profile.yearsExperience < ex.yearsRequired * 0.6) unmet.push(`Pide ${ex.yearsRequired}+ años de experiencia y tu CV suma alrededor de ${Math.floor(profile.yearsExperience)}.`);
       reqScore = (reqScore ?? 1) * 0.8;
       gaps.push(`Pide ${ex.yearsRequired}+ años de experiencia; tu CV suma alrededor de ${Math.floor(profile.yearsExperience)}.`);
     }
@@ -627,6 +632,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
         langFactor = Math.min(langFactor, 0.7);
       } else if (langRank(mine) && langRank(mine) < need) {
         gaps.push(`Pide ${l.language} ${levelLabel(l)}; tu CV dice ${mine}.`);
+        unmet.push(`Pide ${l.language} ${levelLabel(l)} y tu CV dice ${mine}.`);
         prefParts.push(0.4);
         langFactor = Math.min(langFactor, 0.85);
         note(true);
@@ -743,13 +749,14 @@ export function rankOpportunities(input: RankInput): RankOutput {
       breakdown: {
         rol: { puntos: Math.round(roleFit * w.rol * 100), max: Math.round(w.rol * 100), razon: titleSim >= desiredSim && bestPast ? `Título más parecido de tu CV: ${bestPast.label}` : bestDesired ? `Rol buscado más parecido: ${bestDesired.label}` : "Sin cargos ni roles para comparar" },
         seniority: { puntos: Math.round(senScore * w.seniority * 100), max: Math.round(w.seniority * 100), razon: level ? `Aviso ${SENIORITY_LABEL[level]}${pl.certain ? "" : " (dudoso)"}` : "El aviso no informa el nivel" },
-        requisitos: { puntos: Math.round((reqScore ?? 0) * w.requisitos * 100), max: Math.round(w.requisitos * 100), razon: reqScore === null ? "El aviso no detalla requisitos" : `${matchedReq.length} de ${req.length} requisitos en tu CV` },
+        requisitos: { puntos: Math.round((reqScore ?? 0) * w.requisitos * 100), max: Math.round(w.requisitos * 100), razon: reqScore === null ? "El aviso no detalla requisitos" : `${matchedReq.length} de ${req.length} requisitos en tu CV`, conocido: reqScore !== null },
         preferencias: { puntos: Math.round((prefScore ?? 0) * w.preferencias * 100), max: Math.round(w.preferencias * 100), razon: salaryOk === null && prefs.salario?.monto ? "Salario sin comparar" : salaryOk ? "Salario en línea" : "Según modalidad, contrato e idioma" },
         tope: capped,
         nivelAviso: level,
         nivelCierto: pl.certain,
       },
       gaps: gaps.slice(0, 4),
+      ...(unmet.length ? { unmet: unmet.slice(0, 2) } : {}),
       pending: [...new Set(pending.filter(Boolean))].slice(0, 4),
       salary: formatSalary(sal),
       sources,

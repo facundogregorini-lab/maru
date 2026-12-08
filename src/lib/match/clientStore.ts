@@ -1,4 +1,6 @@
+import { eligibilityFromMatch } from "../odds/fit";
 import { forgetProfile } from "../profileStore";
+import type { TrackEligibility } from "../tracker";
 import { POSTULACIONES_EVENT, POSTULACIONES_KEY } from "../postulaciones";
 import { load, remove, save } from "../storage";
 import type { ExternalJob } from "./api-schemas";
@@ -47,16 +49,29 @@ export function forgetEverything(): void {
 
 export type HandoffTarget = "postulacion" | "carta" | "entrevista" | "video";
 /** Match que Maru calculó para la búsqueda: la postulación lo muestra como punto de partida. */
-export type MatchPart = { puntos: number; max: number };
-export type HandoffMatch = { score: number; parts: { rol: MatchPart; seniority: MatchPart; requisitos: MatchPart; preferencias: MatchPart } };
+export type MatchPart = { puntos: number; max: number; conocido?: boolean };
+export type HandoffMatch = {
+  score: number;
+  parts: { rol: MatchPart; seniority: MatchPart; requisitos: MatchPart; preferencias: MatchPart };
+  /** Elegibilidad según Match, para la estimación de entrevista del Seguimiento. */
+  elig?: TrackEligibility;
+};
 export type Handoff = { id?: string; jobUrl: string; jobText: string; title: string; company: string; at: number; to?: HandoffTarget; match?: HandoffMatch };
 
 /** Arma el match para pasarlo a la postulación; sin desglose (búsquedas viejas o externas) no se pasa. */
-export function matchForHandoff(item: { score: number; breakdown?: ScoreBreakdown }): HandoffMatch | undefined {
+export function matchForHandoff(item: { score: number; breakdown?: ScoreBreakdown } & Parameters<typeof eligibilityFromMatch>[0]): HandoffMatch | undefined {
   const b = item.breakdown;
   if (!b || !Number.isFinite(item.score)) return undefined;
-  const part = (x: { puntos: number; max: number }): MatchPart => ({ puntos: Math.max(0, Math.min(x.max, Math.round(x.puntos))), max: x.max });
-  return { score: Math.round(item.score), parts: { rol: part(b.rol), seniority: part(b.seniority), requisitos: part(b.requisitos), preferencias: part(b.preferencias) } };
+  const part = (x: { puntos: number; max: number; conocido?: boolean }): MatchPart => ({
+    puntos: Math.max(0, Math.min(x.max, Math.round(x.puntos))),
+    max: x.max,
+    ...(x.conocido === false ? { conocido: false } : {}),
+  });
+  return {
+    score: Math.round(item.score),
+    parts: { rol: part(b.rol), seniority: part(b.seniority), requisitos: part(b.requisitos), preferencias: part(b.preferencias) },
+    elig: eligibilityFromMatch(item),
+  };
 }
 
 /** Deja una búsqueda lista para otra herramienta (postulación, carta, entrevista o video). */
