@@ -1,5 +1,6 @@
 import { signValue, verifySignedValue } from "../auth";
 import { getManyJson, incrementWithTtl, keyExists, setAdd, setJson, setMembers, setRemove, deleteKeys } from "../db";
+import { resendAccepted } from "../resend";
 import { SITE_URL } from "../site";
 import { userId } from "../sync/server";
 import type { Candidato, Canal, Envio, Inscripcion, Secuencia } from "./types";
@@ -142,7 +143,7 @@ export const resendOutreach: OutSender = async (m) => {
     body: JSON.stringify({ from: m.from, to: [m.to], reply_to: m.replyTo, subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${m.unsubscribe}>` } }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
-  return !!res?.ok;
+  return resendAccepted(res, "outreach");
 };
 
 /**
@@ -277,5 +278,5 @@ export async function notifyRecruiter(to: string, subject: string, text: string)
     body: JSON.stringify({ from: outreachFrom("Maru Recruiters").replace(" vía Maru", ""), to: [to], subject, text }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
-  return !!res?.ok;
+  return resendAccepted(res, "aviso al reclutador");
 }
