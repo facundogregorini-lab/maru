@@ -243,7 +243,8 @@
 
   const label = (el) => clean(el.getAttribute("aria-label") || (typeof el.innerText === "string" && el.innerText) || el.textContent);
   const CONNECT_TEXT = /^(conectar|connect)$/i;
-  const CONNECT_LABEL = /(invitar|invite)\b.*\b(conectar|connect)/i;
+  // «Invitar a X a conectar», «Invite X to connect» y, desde diciembre de 2026, «Invita a X a conectar».
+  const CONNECT_LABEL = /\b(invitar|invita|invite)\b.*\b(conectar|connect)/i;
   const PENDING = /^(pendiente|pending)\b/i;
   const MESSAGE = /^(enviar mensaje|mensaje|message)\b/i;
   const MORE = /^(más|more)( acciones| actions)?$/i;
