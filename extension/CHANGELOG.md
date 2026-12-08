@@ -2,6 +2,18 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.8.5 (08/12/2026)
+
+La búsqueda de contactos en LinkedIn tardaba más de 8 minutos (el dueño lo vio con SpaceX: «Leyendo perfiles (4 de 10)» a los 8:15, cuando debería rondar 3 a 5). Cada página se llevaba unos 35 segundos, casi todos esperando a que LinkedIn terminara de cargar y de dibujar en una pestaña de fondo.
+
+- **Varias páginas a la vez.** Las búsquedas de personas y de posts, los perfiles y los contactos en común se leen de a 3 pestañas en segundo plano, como quien abre varios perfiles a la vez. Las páginas siguen abriéndose de a una, con la misma pausa de 2,5 a 5,5 segundos entre cada una, y lo leído se suma en el mismo orden que antes (las tarjetas de 1.er grado siguen primero).
+- **Sin esperar a que LinkedIn termine de cargar todo.** Maru empieza a leer apenas la página está ahí (LinkedIn sigue bajando imágenes y publicidad varios segundos después de tener el contenido).
+- Cuando hay que mostrar una pestaña porque LinkedIn no la dibujó en segundo plano, se muestra de a una.
+- Si LinkedIn pide ingresar a mitad de camino, se cierran todas las pestañas abiertas y «Retomar» sigue desde lo último que se terminó de leer.
+- `stats` guarda cuánto tardó cada página en promedio (`msPaginas` / `navegaciones`) y cuántas hubo que mostrar (`mostradas`), para medir la próxima búsqueda.
+
+Permisos: no cambian.
+
 ## 0.8.4 (04/12/2026)
 
 Parte 3 de la propuesta de la 0.8.2: un solo panel, como en Jobright.
