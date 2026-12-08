@@ -10,6 +10,7 @@ import { handoffToPostulacion, matchForHandoff, saveMatch } from "@/lib/match/cl
 import { roleTokens, type RankedItem } from "@/lib/match/ranking";
 import { scoreBand, trackRadar } from "@/lib/radar/analytics";
 import { fold } from "@/lib/radar/identity";
+import { trackFitFromMatch, trackFitFromRadar } from "@/lib/odds/fit";
 import { trackInputFor, trackedFor } from "@/lib/radar/tracking";
 import type { Priority } from "@/lib/radar/types";
 import { STATUSES, TRACKER_EVENT, listTracked, upsertTracked, type TrackItem } from "@/lib/tracker";
@@ -22,6 +23,9 @@ import { useRadarPriorityLookup } from "./useRadarPriorities";
 import { EmptyState, Monogram, Notice, Skeleton, btnDark, btnGhost, field, useToast } from "./ui";
 
 type Data = { jobs: DetectedJob[]; triage: unknown };
+
+/** Encaje y elegibilidad para la estimación de entrevista del Seguimiento. */
+const fitOf = (r: { item?: RankedItem; job?: DetectedJob }) => (r.item ? trackFitFromMatch(r.item) : trackFitFromRadar(r.job?.match));
 type Origin = "todas" | "radar" | "match";
 type State = "relevantes" | "abiertas" | "guardadas" | "descartadas";
 type Filters = { q: string; priority: "" | Priority; remote: boolean; min: number; state: State; sort: "puntaje" | "novedad" };
@@ -236,7 +240,7 @@ export default function UnifiedOpportunities() {
 
   function save(r: Row) {
     const existed = !!trackedOf(r);
-    const t = upsertTracked(trackInputFor({ url: r.url, title: r.title, companyName: r.company }));
+    const t = upsertTracked({ ...trackInputFor({ url: r.url, title: r.title, companyName: r.company }), ...fitOf(r) });
     if (r.job) {
       const props = { company_id: r.job.companyId, job_id: r.job.id, priority: r.job.priority ?? "sin", score_band: scoreBand(r.s?.score) };
       trackRadar("radar_opportunity_saved", props);
@@ -292,7 +296,7 @@ export default function UnifiedOpportunities() {
       const clean = jobUrl.startsWith("https://") || jobUrl.startsWith("http://") ? jobUrl : "";
       const id = r.item?.id ?? r.job?.id ?? r.key;
       handoffToPostulacion({ id, jobUrl: clean, jobText, title: r.title, company: r.company, ...(r.item ? { match: matchForHandoff(r.item) } : {}) });
-      upsertTracked({ id, title: r.title, company: r.company, jobUrl: clean, jobText });
+      upsertTracked({ id, title: r.title, company: r.company, jobUrl: clean, jobText, ...fitOf(r) });
       router.push("/postulacion#empezar");
     } catch (e) {
       toast.show(e instanceof Error ? e.message : "No pudimos abrir esta búsqueda.", "error");

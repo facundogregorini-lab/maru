@@ -1,5 +1,14 @@
 # Estado y próximos pasos de Maru
 
+## Seguimiento: probabilidad estimada de entrevista (plan en curso, desde 08/12/2026)
+
+Pedido del dueño: en cada tarjeta del Seguimiento, la probabilidad estimada de una primera entrevista, el potencial y lo que suma la próxima acción, con un modelo determinístico y versionado. Detalle, decisiones y calibración: `docs/PROB-ENTREVISTA.md`.
+
+- [x] **Modelo, encaje, tarjeta, eventos y calibración** (rama `claude/compassionate-carson-66ny8v`, PR abierta). `src/lib/odds/*`, `src/components/tracker/InterviewOdds.tsx`; Match, Radar y la postulación pasan el encaje (rol + nivel + requisitos, sin preferencias) y la elegibilidad a la tarjeta. Tests: `tests/interview-odds.test.ts`. Capturas: `docs/capturas/prob-entrevista/`.
+- [ ] **Aprobación del dueño para mergear** (mergear a `main` despliega a producción).
+- [ ] Sumar seniority y lugar a la foto de la predicción para cortar la calibración por segmento.
+- [ ] Con 400 resultados y 30 entrevistas: primera recalibración (ver el doc).
+
 ## CV V2: evidencia, encaje y revisión (plan en curso, desde 08/12/2026)
 
 Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evidencia, un análisis de la vacante, el cruce de cada requisito con la evidencia, puntajes separados, revisores, un control de hechos, ciclos con tope, PDF validado y evaluaciones. Auditoría, causas raíz y plan por etapas: `docs/CV-V2.md`. Decisiones del dueño: revisores con Haiku, hasta 2 ciclos; arranca en «Preparar mi postulación».

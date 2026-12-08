@@ -8,6 +8,7 @@ import { itemProps, track } from "@/lib/match/events";
 import ScoreRing, { matchLevel } from "@/components/ScoreRing";
 import { FAMILY_LABEL, SENIORITY_LABEL, WORKPLACE_OPTIONS } from "@/lib/match/labels";
 import { MIN_SCORE, roleTokens, type Filters, type RankedItem, type RankOutput } from "@/lib/match/ranking";
+import { trackFitFromMatch } from "@/lib/odds/fit";
 import { upsertTracked, type TrackInput } from "@/lib/tracker";
 import type { DiscardReason, Interactions, MatchPrefs, MatchProfile, RoleFamily, Seniority, Workplace } from "@/lib/match/types";
 import CompanyTile from "../busquedas/CompanyTile";
@@ -44,7 +45,7 @@ const DISCARD_REASONS: [DiscardReason, string][] = [
 function trackItem(item: RankedItem, extra: Partial<TrackInput> = {}) {
   const main = item.sources.find((s) => s.kind === "ats") ?? item.sources[0];
   const url = main?.applyUrl || main?.url || "";
-  upsertTracked({ id: item.id, title: item.title, company: item.company, jobUrl: url.startsWith("maru:") ? "" : url, ...extra });
+  upsertTracked({ id: item.id, title: item.title, company: item.company, jobUrl: url.startsWith("maru:") ? "" : url, ...trackFitFromMatch(item), ...extra });
 }
 
 const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
