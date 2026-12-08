@@ -1,5 +1,26 @@
 # Estado y próximos pasos de Maru
 
+## CV V2: evidencia, encaje y revisión (plan en curso, desde 08/12/2026)
+
+Pedido del dueño: rehacer el motor del CV para una vacante, con una capa de evidencia, un análisis de la vacante, el cruce de cada requisito con la evidencia, puntajes separados, revisores, un control de hechos, ciclos con tope, PDF validado y evaluaciones. Auditoría, causas raíz y plan por etapas: `docs/CV-V2.md`. Decisiones del dueño: revisores con Haiku, hasta 2 ciclos; arranca en «Preparar mi postulación».
+
+- [x] **Etapa 0, auditoría** (`docs/CV-V2.md`).
+- [x] **Etapa 1, capa de evidencia** (`src/lib/cv2/evidencia.ts`, sin IA). `construirEvidencia`:
+  - asigna ids (`E2.3` = experiencia 2, logro 3; `A`, `F`, `C`, `I` para aptitudes, estudios, certificaciones e idiomas);
+  - detecta cifras con unidad y moneda;
+  - marca fuente y estado: lo que completó la persona queda «confirmado» y un CV que armó Maru, «inferido»;
+  - calcula el alcance por experiencia: equipo, gestión de gestores, presupuesto y mercados;
+  - cuenta años de experiencia, de liderazgo y de gestión de gestores por unión de intervalos;
+  - detecta conflictos: fechas faltantes, invertidas o futuras, cargos duplicados y datos incompletos.
+
+  `cifrasSinRespaldo` separa una cifra inventada de una de otra empresa. `aniosInflados` detecta «15+ years» cuando el cálculo da menos. Tests: `tests/cv2-evidencia.test.ts`. Todavía no la usa ninguna ruta.
+- [ ] Etapa 2, lectura de la vacante (requisitos con tipo y peso, elegibilidad aparte).
+- [ ] Etapa 3, cruce requisito ↔ evidencia y puntajes separados (encaje, comunicación, riesgo de elegibilidad).
+- [ ] Etapa 4, estrategia y redacción citando evidencia, con control de hechos.
+- [ ] Etapa 5, tres revisores (Haiku) y hasta 2 ciclos con control de regresión.
+- [ ] Etapa 6, resultado para la persona (matriz, brechas, preguntas, estrategia; «Compatibilidad ATS» pasa a «Términos de la vacante cubiertos»).
+- [ ] Etapa 7, PDF validado contra el texto del CV.
+- [ ] Etapa 8, fixtures y evaluaciones de regresión.
 ## Radar: Google DeepMind y DeepSeek sin búsquedas (08/12/2026)
 
 Pedido del dueño (08/12/2026): DeepMind, DeepSeek y Meta, en P1 de IA, no traían búsquedas.
