@@ -25,7 +25,8 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # Vigencia (hasta 25 min) + sync (35 min) + guardar: entra con margen.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +52,8 @@ jobs:
         run: npx --yes tsx@4 scripts/radar-boards.ts
       - name: Sincronizar
         env:
-          MATCH_SYNC_BUDGET_MS: "1200000"
+          # 35 minutos (antes 20): con 20 quedaban ~76 bolsas sin leer en cada corrida (07/12/2026).
+          MATCH_SYNC_BUDGET_MS: "2100000"
           ONLY: ${{ github.event.inputs.only }}
         run: |
           if [ -n "$ONLY" ]; then
