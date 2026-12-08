@@ -19,6 +19,13 @@
       <h1 id="title">Contactos de la vacante</h1>
       <p id="subtitle" class="muted"></p>
 
+      <!-- 0.8.6: requisitos del aviso que no cumplís según tus datos (ITAR, ciudadanía, visa), antes de los contactos. -->
+      <div id="bloqueos" class="aviso bloqueos" role="alert" hidden>
+        <p><strong>Antes de escribirle a nadie</strong></p>
+        <ul id="bloqueos-list"></ul>
+        <button id="bloqueos-datos" class="ghost">Revisar mis datos</button>
+      </div>
+
       <!-- Buscando: lo que está haciendo Maru en este momento. -->
       <!-- 0.8.2: la búsqueda corre en segundo plano; acá se ven las fases, la barra y el tiempo. -->
       <div id="progress" class="progress" role="status" hidden>
@@ -88,6 +95,7 @@
           <div class="badges">
             <span class="rol"></span>
             <span class="confianza"></span>
+            <span class="sin-verificar" hidden title="No pudimos confirmar que trabaje en la unidad del puesto">No verificado</span>
             <label class="idioma small" hidden>Idioma
               <select aria-label="Idioma de la nota y el mensaje">
                 <option value="en">EN</option>
@@ -97,6 +105,7 @@
             </label>
           </div>
         </div>
+        <p class="porque small" hidden><strong>Por qué:</strong> <span></span></p>
         <ul class="senales"></ul>
         <p class="trayectoria"><strong>Trayectoria:</strong> <span></span></p>
         <p class="vinculo"><strong>Vínculo con vos:</strong> <span></span></p>

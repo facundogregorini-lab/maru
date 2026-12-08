@@ -194,6 +194,12 @@
   /** Un paso que no se llegó a hacer porque LinkedIn frenó o la búsqueda se cortó: no cuenta como hecho ni como falla. */
   class Omitido extends Error {}
 
+  /**
+   * La búsqueda filtrada por «Empresa actual» con uno o más ids (0.8.6): en la url, `["EMPRESA_ID"]` va codificado
+   * (`%5B%22EMPRESA_ID%22%5D`), así que varios ids se separan con `","` codificado.
+   */
+  const conEmpresas = (url, ids) => url.replace(COMPANY_ID_TOKEN, ids.map(encodeURIComponent).join("%22%2C%22"));
+
   /** Link para que la persona siga buscando sola: quienes trabajan hoy en la empresa o, sin el id, la primera búsqueda. */
   function searchLink(companyId, busquedas) {
     if (companyId) return `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(JSON.stringify([companyId]))}&origin=FACETED_SEARCH`;
@@ -213,6 +219,7 @@
 
   const PASOS = {
     primer_grado: (e) => `Buscando tus contactos directos en ${e}…`,
+    hiring_manager: (e) => `Buscando a quien sería tu hiring manager en ${e}…`,
     liderazgo: (e) => `Buscando a quienes lideran el área en ${e}…`,
     equipo: () => "Buscando al equipo de la vacante…",
     recruiting: () => "Buscando a quienes reclutan para el área…",
@@ -517,24 +524,40 @@
     };
     try {
       await updateSet(key, { fase: "personas", paso: `Buscando a ${empresa} en LinkedIn…` });
+      /** El id de una empresa en LinkedIn: guardado (un mes) o buscándola y abriendo su página. */
+      const idDe = async (nombre) => {
+        const cached = await cachedCompanyId(nombre);
+        if (cached) return cached;
+        const found = await read(`https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(nombre)}`, "readCompanySearch", [nombre]);
+        if (!found.url || stats.frenado) return null;
+        const page = await read(found.url, "readCompanyId");
+        if (!(page.id && /^\d+$/.test(page.id))) return null;
+        await saveCompanyId(nombre, page.id);
+        return page.id;
+      };
       await paso("empresa", async () => {
-        p.companyId = await cachedCompanyId(empresa);
-        if (p.companyId) return;
-        const found = await read(`https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(empresa)}`, "readCompanySearch", [empresa]);
-        if (found.url && !stats.frenado) {
-          const page = await read(found.url, "readCompanyId");
-          if (page.id && /^\d+$/.test(page.id)) {
-            p.companyId = page.id;
-            await saveCompanyId(empresa, p.companyId);
-          }
-        }
+        p.companyId = await idDe(empresa);
       });
+      // 0.8.6: la gente de la unidad del puesto puede figurar con otro empleador (xAI para SpaceXSI). Las búsquedas
+      // filtran por todos: «Empresa actual» acepta varias empresas.
+      const otras = (vacante.empresas_linkedin || []).slice(0, 2);
+      if (p.companyId && otras.length) {
+        await paso("empresas", async () => {
+          const ids = [];
+          for (const nombre of otras) {
+            const id = await idDe(nombre);
+            if (id && id !== p.companyId && !ids.includes(id)) ids.push(id);
+          }
+          p.companyIds = [p.companyId, ...ids];
+        });
+      }
+      const ids = p.companyIds && p.companyIds.length ? p.companyIds : p.companyId ? [p.companyId] : [];
       const seen = new Set(p.tarjetas.map((t) => t.url));
       await pasos([
         ...p.plan.busquedas.map((b, i) => ({
           id: `b:${i}`,
           leer: () => {
-            const url = p.companyId && b.urlEmpresa ? b.urlEmpresa.replace(COMPANY_ID_TOKEN, p.companyId) : b.url;
+            const url = ids.length && b.urlEmpresa ? conEmpresas(b.urlEmpresa, ids) : b.url;
             return read(url, "readSearch", [], { fase: "personas", paso: (PASOS[b.tipo] || (() => "Buscando en LinkedIn…"))(empresa) });
           },
           sumar: (r) => {
@@ -611,5 +634,5 @@
     return p;
   }
 
-  root.MARU_BUSQUEDA = { UserError, sets, getSet, updateSet, api, loaded, onLoginWall, searchLink, buscar, FASES, CORTADA_MS, LINKEDIN, sleep };
+  root.MARU_BUSQUEDA = { conEmpresas, UserError, sets, getSet, updateSet, api, loaded, onLoginWall, searchLink, buscar, FASES, CORTADA_MS, LINKEDIN, sleep };
 })(typeof self !== "undefined" ? self : globalThis);

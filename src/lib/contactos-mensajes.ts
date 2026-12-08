@@ -5,6 +5,9 @@
  * - Mensaje (400 a 700): saludo + cuerpo (IA: logro con números, vínculo, y en 1.er grado el pedido de referral) +
  *   cierre fijo con las ofertas concretas, que ya dice que aplicó.
  * - Idioma por destinatario, con reglas (`elegirIdioma`), y variante del español según dónde está quien lo recibe.
+ * - 2026-12-08: el cierre depende del tipo de contacto (`TipoMensaje`): a recruiting, el encaje y la oferta de compartir
+ *   algo más; a quien decide, una charla breve; a un par, una charla corta o un referido. Todos dicen que ya aplicó y
+ *   ofrecen aportar al proceso.
  * Los textos fijos están en estas constantes para cambiarlos sin tocar el prompt.
  */
 
@@ -17,19 +20,72 @@ export const NOTA_MAX = 200;
 export const MENSAJE_MIN = 400;
 export const MENSAJE_MAX = 700;
 
-/** Cierre fijo de la nota de invitación. */
-export const CIERRE_NOTA: Record<Idioma, string> = {
-  en: "Anything else I can share to help the process, happy to!",
-  es: "Si puedo aportar algo más al proceso, ¡con gusto!",
-  pt: "Se puder ajudar com algo mais no processo, conte comigo!",
-};
+/**
+ * Tipo de contacto para el cierre (2026-12-08): recruiter (encaje + compartir algo más), decide (hiring manager o
+ * líder: charla breve), par (charla corta o referido) y general (el resto).
+ */
+export const TIPOS_MENSAJE = ["recruiter", "decide", "par", "general"] as const;
+export type TipoMensaje = (typeof TIPOS_MENSAJE)[number];
 
-/** Cierre fijo del mensaje para cuando acepte: dice que ya aplicó y ofrece referencias, un caso o una llamada. */
-export const CIERRE_MENSAJE: Record<Idioma, string> = {
-  en: "I've already applied through the site, so this is just to put a face to the name. If there's anything else I can share on my side (references, a case study, a quick call), I'm 100% happy to help the process however is most useful.",
-  es: "Ya me postulé por la web; te escribo solo para ponerle cara al nombre. Si hay algo más que pueda compartir de mi lado (referencias, un caso, una llamada corta), feliz de aportar al proceso como sea más útil.",
-  pt: "Já me candidatei pelo site; escrevo só para me apresentar. Se houver algo mais que eu possa compartilhar (referências, um case, uma ligação rápida), fico feliz em ajudar no processo como for mais útil.",
+/** Tipo de cierre según el rol de la ficha. */
+export function tipoDeRol(rol?: string): TipoMensaje {
+  if (rol === "recruiting" || rol === "recruiting_liderazgo") return "recruiter";
+  if (rol === "hiring_manager" || rol === "lider_area" || rol === "jefe_directo") return "decide";
+  if (rol === "par") return "par";
+  return "general";
+}
+
+/** Cierre fijo de la nota de invitación, por tipo de contacto. Todos ofrecen aportar al proceso. */
+export const CIERRES_NOTA: Record<TipoMensaje, Record<Idioma, string>> = {
+  recruiter: {
+    en: "Happy to share anything else that helps the process.",
+    es: "Si te sirve algo más para el proceso, te lo comparto.",
+    pt: "Se ajudar, compartilho o que mais for útil para o processo.",
+  },
+  decide: {
+    en: "Open to a quick 15-min chat? Happy to help the process.",
+    es: "¿Charlamos 15 minutos? Feliz de aportar al proceso.",
+    pt: "Topa uma conversa de 15 min? Fico feliz em ajudar no processo.",
+  },
+  par: {
+    en: "Up for a quick chat, or a referral if it fits? Happy to help the process.",
+    es: "¿Charlamos un rato, o me referirías si encaja? Feliz de aportar al proceso.",
+    pt: "Topa um papo rápido, ou me indicaria se fizer sentido? Fico feliz em ajudar no processo.",
+  },
+  general: {
+    en: "Happy to help the process however I can.",
+    es: "Si puedo aportar algo más al proceso, ¡con gusto!",
+    pt: "Se puder ajudar com algo mais no processo, conte comigo!",
+  },
 };
+/** El cierre general de la nota (el de los contactos que no son recruiting, quien decide ni pares). */
+export const CIERRE_NOTA = CIERRES_NOTA.general;
+
+/** Cierre fijo del mensaje para cuando acepte, por tipo de contacto: dice que ya aplicó y ofrece aportar al proceso. */
+export const CIERRES_MENSAJE: Record<TipoMensaje, Record<Idioma, string>> = {
+  recruiter: {
+    en: "I've already applied through the site. If it helps, I can share references, a case study or anything else that moves the process along.",
+    es: "Ya me postulé por la web. Si te sirve, te comparto referencias, un caso o lo que agilice el proceso.",
+    pt: "Já me candidatei pelo site. Se ajudar, compartilho referências, um case ou o que agilizar o processo.",
+  },
+  decide: {
+    en: "I've already applied through the site. Would you be open to a quick 15-minute chat this week or next? And if there's anything I can share for the process, happy to.",
+    es: "Ya me postulé por la web. ¿Te parece si charlamos 15 minutos esta semana o la próxima? Y si puedo compartir algo para el proceso, con gusto.",
+    pt: "Já me candidatei pelo site. Topa uma conversa de 15 minutos nesta semana ou na próxima? E se eu puder compartilhar algo para o processo, conte comigo.",
+  },
+  par: {
+    en: "I've already applied through the site. Would you be up for a 15-minute chat about the team, or to refer me if you think it fits? I have a 3-line summary + CV ready so it takes you 30 seconds. Happy to help the process however is useful.",
+    es: "Ya me postulé por la web. ¿Charlamos 15 minutos sobre el equipo, o me referirías si te parece que encaja? Tengo listo un resumen de 3 líneas + CV para que te lleve 30 segundos. Feliz de aportar al proceso como sirva.",
+    pt: "Já me candidatei pelo site. Topa uma conversa de 15 minutos sobre o time, ou me indicaria se achar que faz sentido? Tenho pronto um resumo de 3 linhas + CV para te tomar só 30 segundos. Fico feliz em ajudar no processo como for útil.",
+  },
+  general: {
+    en: "I've already applied through the site, so this is just to put a face to the name. If there's anything else I can share (references, a case study, a quick call), happy to help the process however is most useful.",
+    es: "Ya me postulé por la web; te escribo solo para ponerle cara al nombre. Si hay algo más que pueda compartir de mi lado (referencias, un caso, una llamada corta), feliz de aportar al proceso como sea más útil.",
+    pt: "Já me candidatei pelo site; escrevo só para me apresentar. Se houver algo mais que eu possa compartilhar (referências, um case, uma ligação rápida), fico feliz em ajudar no processo como for mais útil.",
+  },
+};
+/** El cierre general del mensaje. */
+export const CIERRE_MENSAJE = CIERRES_MENSAJE.general;
 
 /** Para contactos de 1.er grado: va después del pedido de referral, antes del cierre. */
 export const LISTO_PARA_REFERIR: Record<Idioma, string> = {
@@ -55,7 +111,8 @@ export const SALUDO: Record<Idioma, (nombre: string) => string> = {
   pt: (n) => `Oi ${n},`,
 };
 export const YA_APLICO: Record<Idioma, (puesto: string) => string> = {
-  en: (p) => `I just applied to ${p}.`,
+  // «applied for the X role» suena natural en inglés; «applied to X» no (2026-12-08).
+  en: (p) => `I just applied for the ${p} role.`,
   es: (p) => `acabo de postularme a ${p}.`,
   pt: (p) => `acabei de me candidatar para ${p}.`,
 };
@@ -85,8 +142,8 @@ const ABREVIAR: [RegExp, string][] = [
   [/\bmarketing\b/gi, "mktg"],
 ];
 
-function armar(idioma: Idioma, nombre: string, puesto: string, pitch: string): string {
-  return [SALUDO[idioma](nombre), YA_APLICO[idioma](one(puesto)), one(pitch), CIERRE_NOTA[idioma]].filter(Boolean).join(" ");
+function armar(idioma: Idioma, nombre: string, puesto: string, pitch: string, tipo: TipoMensaje): string {
+  return [SALUDO[idioma](nombre), YA_APLICO[idioma](one(puesto).replace(/[.\s]+$/, "")), one(pitch), CIERRES_NOTA[tipo][idioma]].filter(Boolean).join(" ");
 }
 
 /** Termina el pitch con punto (o el signo que traiga). */
@@ -97,10 +154,10 @@ const conPunto = (s: string) => (s && !/[.!?…]$/.test(s) ? `${s}.` : s);
  * partes desde el final («, », « & », « · ») y, si hace falta, se corta en una palabra. Nunca se tocan el aviso de que
  * aplicó ni el cierre. Si aun sin pitch no entra (un título muy largo), queda sin pitch y `excede` lo avisa.
  */
-export function armarNota(idioma: Idioma, nombre: string, puesto: string, pitchRaw: string): { nota: string; excede: boolean; pitch: string } {
+export function armarNota(idioma: Idioma, nombre: string, puesto: string, pitchRaw: string, tipo: TipoMensaje = "general"): { nota: string; excede: boolean; pitch: string } {
   const pila = nombreDePila(nombre);
   let pitch = conPunto(one(pitchRaw));
-  const fits = (p: string) => armar(idioma, pila, puesto, p).length <= NOTA_MAX;
+  const fits = (p: string) => armar(idioma, pila, puesto, p, tipo).length <= NOTA_MAX;
   if (!fits(pitch)) {
     for (const [re, to] of ABREVIAR) {
       pitch = pitch.replace(re, to);
@@ -111,25 +168,31 @@ export function armarNota(idioma: Idioma, nombre: string, puesto: string, pitchR
     pitch = conPunto(pitch.replace(/\s*(,|&| · |;)[^,&·;]*$/, "").trim());
   }
   if (!fits(pitch)) {
-    const room = NOTA_MAX - armar(idioma, pila, puesto, "").length - 2;
+    const room = NOTA_MAX - armar(idioma, pila, puesto, "", tipo).length - 2;
     const cut = room > 10 ? pitch.slice(0, room) : "";
     pitch = cut ? conPunto(cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).replace(/[,;:&–-]+$/, "").trim()) : "";
   }
-  const nota = armar(idioma, pila, puesto, pitch);
+  const nota = armar(idioma, pila, puesto, pitch, tipo);
   return { nota, excede: nota.length > NOTA_MAX, pitch };
 }
 
 /* ---------- Mensaje ---------- */
 
 /**
- * Saludo + cuerpo + cierre fijo. A quien puede referirte (`referir`), el cierre arranca con «tengo listo un resumen
- * de 3 líneas + CV». A un contacto que puede presentarte (`presentar`), el cierre es `CIERRE_PRESENTAR`. Si pasa de
+ * Saludo + cuerpo + cierre fijo del tipo de contacto (`tipo`). A quien puede referirte (`referir`), el cierre arranca
+ * con «tengo listo un resumen de 3 líneas + CV». A un contacto que puede presentarte (`presentar`), el cierre es
+ * `CIERRE_PRESENTAR`. Si pasa de
  * 700 caracteres, se recorta el cuerpo en la última oración que entra (el cierre nunca
  * se toca). Si queda corto, se deja como está: el contador lo muestra.
  */
-export function armarMensaje(idioma: Idioma, nombre: string, cuerpoRaw: string, { referir = false, presentar = false } = {}): string {
+export function armarMensaje(
+  idioma: Idioma,
+  nombre: string,
+  cuerpoRaw: string,
+  { referir = false, presentar = false, tipo = "general" as TipoMensaje } = {},
+): string {
   const saludo = SALUDO[idioma](nombreDePila(nombre));
-  const cierre = presentar ? CIERRE_PRESENTAR[idioma] : referir ? `${LISTO_PARA_REFERIR[idioma]} ${CIERRE_MENSAJE[idioma]}` : CIERRE_MENSAJE[idioma];
+  const cierre = presentar ? CIERRE_PRESENTAR[idioma] : referir ? `${LISTO_PARA_REFERIR[idioma]} ${CIERRES_MENSAJE[tipo][idioma]}` : CIERRES_MENSAJE[tipo][idioma];
   let cuerpo = one(cuerpoRaw);
   const total = (c: string) => `${saludo}\n\n${c}\n\n${cierre}`.length;
   while (total(cuerpo) > MENSAJE_MAX) {

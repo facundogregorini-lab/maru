@@ -2,6 +2,19 @@
 
 No viaja dentro de la extensión (`NOT_SHIPPED` en `src/lib/extensionZip.ts`). El detalle de cada versión y lo que falta probar está en `docs/PENDIENTES.md`.
 
+## 0.8.6 (08/12/2026)
+
+Contactos de la vacante: pocos y buenos. Salió de la vacante «Director, Global Growth Marketing & Sales Enablement» de SpaceX (unidad SpaceXSI, publicidad de Grok y X, Nueva York, ITAR): de 13 contactos servían 1 o 2. Seis eran de Starlink, la recruiter de liderazgo reclutaba para finanzas, dos no trabajaban en SpaceX, no apareció nadie de Ads y los 13 mensajes eran iguales.
+
+- **Lee mejor el aviso.** Además de lo de antes: la unidad de negocio y sus otros nombres, las otras unidades de la empresa, los empleadores con que figura su gente en LinkedIn (xAI), la ciudad, a quién reporta el puesto, las palabras del área y los requisitos que dejan afuera (ciudadanía, residencia, ITAR, clearance, sin sponsorship). ITAR, ciudadanía, clearance y sponsorship también se leen sin IA.
+- **Busca primero a quien sería tu hiring manager**, con el cargo al que reporta el puesto. Las búsquedas de liderazgo, equipo y recruiting usan las palabras de la unidad y del área, y filtran por la empresa y por los empleadores de la unidad a la vez.
+- **Verifica cada persona.** Sale quien está en otra unidad de la empresa (Starlink en un puesto de SpaceXSI), quien recluta para otra área (finanzas, compras, ingeniería) y quien, según su perfil, hoy trabaja en otra empresa. Si no se puede confirmar la unidad, la ficha dice «No verificado» y nunca va como líder ni hiring manager.
+- **Como mucho 6 fichas**, ordenadas por puntaje (rol, unidad, área, ciudad, seniority, 2.º grado y contactos en común), con una línea de «Por qué» en cada una. Rol nuevo: «Probable hiring manager».
+- **Un mensaje por tipo de contacto.** A recruiting: el encaje y la oferta de compartir algo más. A quien decide: un logro relacionado con el aviso y una charla de 15 minutos. A un par: una charla corta o un referido. Todos dicen que ya aplicaste y ofrecen aportar al proceso; en inglés, «I just applied for the … role».
+- **Avisa los requisitos que no cumplís.** Si el aviso pide ITAR, ciudadanía o residencia, clearance o no patrocina visa y tus datos no lo cumplen (o no los cargaste), la página lo dice arriba de todo, con la frase del aviso y «Revisar mis datos». Tus datos no salen de la extensión.
+
+Permisos: no cambian.
+
 ## 0.8.5 (08/12/2026)
 
 La búsqueda de contactos en LinkedIn tardaba más de 8 minutos (el dueño lo vio con SpaceX: «Leyendo perfiles (4 de 10)» a los 8:15, cuando debería rondar 3 a 5). Cada página se llevaba unos 35 segundos, casi todos esperando a que LinkedIn terminara de cargar y de dibujar en una pestaña de fondo.

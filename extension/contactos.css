@@ -50,6 +50,14 @@ textarea:focus { outline: 2px solid var(--ink); outline-offset: 0; }
 .barra span { display: block; height: 100%; width: 2%; background: var(--green); transition: width 0.4s; }
 .aviso { background: #fff7e0; border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
 .aviso p { margin: 0 0 8px; }
+/* 0.8.6: requisitos que dejan afuera, «por qué» y «No verificado». */
+.bloqueos { background: #fdecea; }
+.bloqueos ul { margin: 0 0 8px; padding-left: 18px; }
+.bloqueos li { margin-bottom: 6px; }
+.bloqueos .cita { display: block; color: var(--muted, #666); font-size: 12px; }
+.porque { margin: 0; }
+.sin-verificar { white-space: nowrap; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: #fdecea; color: #8a1c12; }
+.rol.hiring_manager { background: #e4f7d4; color: var(--green-dark); }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #c5cad1; border-top-color: var(--green); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { background: #fdecea; color: #8f3519; border-radius: 12px; padding: 14px 16px; margin: 16px 0; }

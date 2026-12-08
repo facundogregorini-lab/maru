@@ -32,13 +32,15 @@ async function handlePost(req: Request) {
       content: fichasBlocks(body),
       schema: FichasSchema,
       effort: "medium",
-      // Por partes (0.8.2) cada pedido escribe la mitad de las fichas.
-      maxTokens: body.parte ? 12000 : 22000,
+      // Por partes (0.8.2) cada pedido escribe la mitad de las fichas; desde el 08/12/2026 son hasta 8 por pedido.
+      maxTokens: body.parte ? 9000 : 14000,
       // Sólo la prosa: nombres, cargos, urls, señales y contactos en común se copian de LinkedIn.
       editorialPaths: FICHAS_EDITORIAL_PATHS,
     });
-    const referidos = compareVersions(req.headers.get("X-Maru-Version") || "0", "0.8.1") >= 0;
-    return Response.json({ ...finalizeFichas(fichas, body, { referidos }), promptVersion: CONTACTOS_PROMPT_VERSION });
+    const version = req.headers.get("X-Maru-Version") || "0";
+    const referidos = compareVersions(version, "0.8.1") >= 0;
+    const hiringManager = compareVersions(version, "0.8.6") >= 0;
+    return Response.json({ ...finalizeFichas(fichas, body, { referidos, hiringManager }), promptVersion: CONTACTOS_PROMPT_VERSION });
   } catch (err) {
     return errorResponse(err);
   }

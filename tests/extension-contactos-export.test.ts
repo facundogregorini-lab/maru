@@ -18,6 +18,8 @@ type Api = {
   embudoOf(c: object): { id: string; label: string }[];
   totales(c: object[]): Record<string, number>;
   ESTADO_DE_ETAPA: Record<string, string>;
+  elegirContactos(l: object[]): { url: string; recomendado?: boolean }[];
+  bloqueosDe(v: object, datos: object | null): { tipo: string; estado: string; texto: string; cita: string }[];
 };
 const sandbox: { self?: unknown; URL: typeof URL; MARU_CONTACTOS?: Api } = { URL };
 sandbox.self = sandbox;
@@ -155,5 +157,41 @@ describe("embudo por contacto (0.8.2)", () => {
     const md = X.toMarkdown({ puesto: "Growth", empresa: "Acme", contactos });
     expect(md).toContain("Seguimiento: Invitación enviada");
     expect(md).not.toContain("Caro");
+  });
+});
+
+describe("pocos y buenos, y requisitos que dejan afuera (0.8.6)", () => {
+  const f = (slug: string, grupo: string, puntaje: number, extra: object = {}) => ({ url: `https://www.linkedin.com/in/${slug}/`, nombre: slug, grupo, puntaje, verificado: true, ...extra });
+  it("al juntar las partes deja las 6 mejores por puntaje, con tope por pestaña, y las no verificadas sólo si faltan", () => {
+    const decide = { contactos: [f("hm", "decide", 90), f("l1", "decide", 80), f("l2", "decide", 70), f("l3", "decide", 65), f("r1", "recruiting", 60), f("r2", "recruiting", 50), f("r3", "recruiting", 45)] };
+    const referidos = { contactos: [f("p1", "pares", 40), f("dudoso", "decide", 99, { verificado: false })] };
+    const out = X.unirFichas(decide, referidos).contactos;
+    expect(out.map((c) => c.url.split("/")[4])).toEqual(["hm", "l1", "l2", "r1", "r2", "p1"]);
+    expect(out.map((c) => (c as { recomendado?: boolean }).recomendado)).toEqual([true, true, true, false, false, false]);
+    const pocas = X.elegirContactos([f("a", "decide", 50), f("dudoso", "decide", 99, { verificado: false })]);
+    expect(pocas.map((c) => c.url.split("/")[4])).toEqual(["dudoso", "a"]);
+  });
+  it("las fichas de un servidor anterior (sin puntaje) quedan todas", () => {
+    const viejas = [{ url: "https://www.linkedin.com/in/a/", grupo: "decide" }, { url: "https://www.linkedin.com/in/b/", grupo: "pares" }];
+    expect(X.elegirContactos(viejas)).toHaveLength(2);
+  });
+  it("«Probable hiring manager» va en quién decide", () => {
+    expect(X.rolLabel({ rol: "hiring_manager" })).toBe("Probable hiring manager");
+    expect(X.grupoOf({ rol: "hiring_manager" })).toBe("decide");
+  });
+  it("avisa ITAR si según tus datos no sos ciudadano ni tenés permiso en EE. UU., o si no los cargaste", () => {
+    const vacante = { pais_empresa: "Estados Unidos", requisitos: [{ tipo: "itar", pais: "US", texto: "applicant must be a U.S. citizen or lawful permanent resident" }] };
+    const sin = X.bloqueosDe(vacante, { paises: { AR: { ciudadano: "si" } } });
+    expect(sin).toEqual([expect.objectContaining({ tipo: "itar", estado: "sin_datos" })]);
+    expect(sin[0].texto).toMatch(/ITAR.*No cargaste tu situación en EE\. UU\./);
+    expect(X.bloqueosDe(vacante, { paises: { US: { ciudadano: "no", permiso: "no" } } })[0]).toMatchObject({ estado: "no_cumple", cita: "applicant must be a U.S. citizen or lawful permanent resident" });
+    expect(X.bloqueosDe(vacante, { paises: { US: { ciudadano: "no", permiso: "si" } } })[0].estado).toBe("revisar");
+    expect(X.bloqueosDe(vacante, { paises: { US: { ciudadano: "si" } } })).toEqual([]);
+    expect(X.bloqueosDe({ requisitos: [] }, null)).toEqual([]);
+  });
+  it("sin sponsorship: avisa sólo si necesitás visa o no lo cargaste", () => {
+    const vacante = { pais_empresa: "Estados Unidos", requisitos: [{ tipo: "sin_sponsorship", pais: "", texto: "We are unable to sponsor visas" }] };
+    expect(X.bloqueosDe(vacante, { paises: { US: { sponsor: "si" } } })[0].estado).toBe("no_cumple");
+    expect(X.bloqueosDe(vacante, { paises: { US: { sponsor: "no" } } })).toEqual([]);
   });
 });

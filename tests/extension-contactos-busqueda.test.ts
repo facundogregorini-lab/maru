@@ -218,6 +218,13 @@ describe("búsqueda de contactos en segundo plano (0.8.2)", () => {
     expect((set().progreso as Json).hechos).toContain(`perfil:${perfil("lider")}`);
   });
 
+  it("filtra por varias empresas a la vez (la unidad figura con otro empleador, 0.8.6)", () => {
+    const { motor } = crear();
+    const url = "https://www.linkedin.com/search/results/people/?currentCompany=%5B%22EMPRESA_ID%22%5D&keywords=ads";
+    const out = (motor as unknown as { conEmpresas(u: string, ids: string[]): string }).conEmpresas(url, ["30846", "96151950"]);
+    expect(new URL(out).searchParams.get("currentCompany")).toBe('["30846","96151950"]');
+  });
+
   it("no corre dos veces la misma búsqueda", async () => {
     const { motor } = crear();
     const a = motor.buscar("k");
