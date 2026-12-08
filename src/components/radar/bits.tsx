@@ -66,5 +66,5 @@ export const SOURCE_STATUS_LABEL: Record<string, string> = {
   error: "Con error",
   manual: "Revisión manual",
 };
-export const PROVIDER_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", jsonld: "Página con JSON-LD", careers: "Página de Careers" };
+export const PROVIDER_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", googlecareers: "Google Careers", jsonld: "Página con JSON-LD", embedded: "Página de empleos (búsquedas en su código)", careers: "Página de Careers" };
 export const REMOTE_LABEL: Record<string, string> = { remoto: "Remoto", hibrido: "Híbrido", presencial: "Presencial", desconocido: "" };
