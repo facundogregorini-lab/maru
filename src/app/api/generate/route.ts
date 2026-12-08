@@ -44,8 +44,8 @@ async function handlePost(req: Request) {
       // Sólo cantidades: nunca contenido de la persona en los logs.
       const motivos: Record<string, number> = {};
       for (const q of v2.control.quitados) motivos[q.motivo] = (motivos[q.motivo] ?? 0) + 1;
-      console.info(`MARU_CV_CONTROL ${JSON.stringify({ quitados: motivos, repuestos: v2.control.repuestos.length, encaje: v2.cruce?.encaje.puntaje ?? null, riesgo: v2.cruce?.riesgo.nivel ?? null })}`);
-      return Response.json({ generation: v2.generation, v2: { estrategia: v2.estrategia, cruce: v2.cruce, control: v2.control, anios: v2.anios } });
+      console.info(`MARU_CV_CONTROL ${JSON.stringify({ quitados: motivos, repuestos: v2.control.repuestos.length, encaje: v2.cruce?.encaje.puntaje ?? null, riesgo: v2.cruce?.riesgo.nivel ?? null, calidad: v2.calidad?.puntaje ?? null, ciclos: v2.ciclos.map((c) => `${c.antes}>${c.despues}:${c.motivo}`) })}`);
+      return Response.json({ generation: v2.generation, v2: { estrategia: v2.estrategia, cruce: v2.cruce, control: v2.control, anios: v2.anios, calidad: v2.calidad, revisiones: v2.revisiones, ciclos: v2.ciclos } });
     }
     const generation = await askStructured({
       editorialPaths: ["titular", "resumen", "logros_clave.*", "experiencias.*.logros.*", "cambios_clave.*", "recomendaciones_formulario.*.respuesta_sugerida", "recomendaciones_formulario.*.por_que", "recomendaciones_formulario.*.tip"],

@@ -204,6 +204,7 @@ export function controlarHechos(
       quitados.push({ donde: "habilidades", texto, motivo: "habilidad_sin_respaldo", detalle: "No aparece en tu experiencia ni en tus respuestas" });
       continue;
     }
+    citas[`habilidades.${habilidades.length}`] = ids;
     habilidades.push(texto);
   }
 

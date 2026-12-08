@@ -113,6 +113,12 @@ describe("/api/analyze", () => {
   });
 });
 
+/** Una revisión con todos los criterios de su rúbrica en `n` (0-5). */
+const revision = (n: number, mejoras: { donde: string; instruccion: string; evidencias: string[] }[] = []) => ({
+  criterios: ["estructura", "fechas", "terminologia", "extraible", "obligatorios_visibles", "progresion", "escala", "credibilidad", "capacidades", "resultados", "liderazgo", "estrategia"].map((id) => ({ id, puntaje: n, comentario: "" })),
+  fortalezas: [], debilidades: [], omisiones: [], sin_respaldo: [], mejoras,
+});
+
 describe("/api/generate", () => {
   it("genera sin motivación ni respuestas opcionales", async () => {
     askStructured.mockResolvedValue({ titular: "Growth Lead" });
@@ -144,7 +150,8 @@ describe("/api/generate", () => {
         experiencias: [{ indice: 0, incluir: true, logros: [{ texto: "Crecí los usuarios 40% en 2 años", evidencias: ["E1.1"] }, { texto: "Bajé el churn 30%", evidencias: ["E1.1"] }] }],
         cambios_clave: ["Ordené por impacto."],
         recomendaciones_formulario: [],
-      });
+      })
+      .mockResolvedValue(revision(5));
     const analysis = {
       puesto: "Head of Growth", empresa: "Acme", idioma_vacante: "es", palabras_clave_ats: ["Braze"], campos_formulario: [],
       preguntas: [{ id: "q1", pregunta: "¿Qué destacarías?" }],
@@ -154,7 +161,10 @@ describe("/api/generate", () => {
     const res = await generatePOST(req({ jobUrl: "", profile: v2Profile, analysis, answers: { q1: "Lideré la expansión a Chile" } }));
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(askStructured).toHaveBeenCalledTimes(2);
+    // Cruce, redacción y tres revisores; con calidad alta no hace falta otro ciclo.
+    expect(askStructured).toHaveBeenCalledTimes(5);
+    expect(data.v2.calidad.porRevisor).toEqual({ ats: 100, recruiter: 100, hiring_manager: 100 });
+    expect(data.v2.ciclos).toEqual([]);
     expect(askStructured.mock.calls[0][0].content[0].text).toContain("P1 | — | — | confirmado | ¿Qué destacarías? → Lideré la expansión a Chile");
     expect(askStructured.mock.calls[1][0].nivel).toBe("redaccion");
     expect(data.generation.resumen).toBe("Crecí usuarios 40%.");

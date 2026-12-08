@@ -1,7 +1,21 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { askStructured, type UsageReport } from "../claude";
-import { CRUCE_SYSTEM, GENERATE_V2_SYSTEM } from "../prompts";
-import type { Analysis, Generation, Profile } from "../schemas";
+import { buildCvDoc, cvToText } from "../cv";
+import { CRUCE_SYSTEM, GENERATE_V2_SYSTEM, REVISAR_SYSTEM, revisorSystem } from "../prompts";
+import { contextFromAnalysis, type Analysis, type Generation, type Profile } from "../schemas";
+import {
+  REVISORES,
+  RUBRICAS,
+  RevisionIASchema,
+  aceptarRevision,
+  calidad as medirCalidad,
+  comoRedaccion,
+  estructura,
+  mejorasPendientes,
+  puntajeRevisor,
+  type Calidad,
+  type Revision,
+} from "./revision";
 import { REDACCION_EDITORIAL, RedaccionIASchema, controlarHechos, type ControlHechos, type Estrategia } from "./redaccion";
 import { CruceIASchema, armarCruce, evidenciaParaIA, type Cruce } from "./cruce";
 import { construirEvidencia, type CareerProfile, type Fuente } from "./evidencia";
@@ -52,13 +66,29 @@ function cruceParaIA(cruce: Cruce | null): string {
   return cruce.requisitos.map((r) => `${r.id} (${r.tipo}, peso ${r.peso}) ${r.estado}: ${r.texto}${r.evidencias.length ? ` ← ${r.evidencias.join(", ")}` : ""}`).join("\n");
 }
 
+export type Ciclo = { n: number; antes: number; despues: number; aceptado: boolean; motivo: string; mejoras: string[] };
+
 export type ResultadoV2 = {
   generation: Generation;
   estrategia: Estrategia;
   cruce: Cruce | null;
   control: ControlHechos;
   anios: CareerProfile["anios"];
+  /** B. Calidad de comunicación de la versión final, con las tres revisiones. null si no se pudo revisar. */
+  calidad: Calidad | null;
+  revisiones: Revision[];
+  ciclos: Ciclo[];
 };
+
+/** Ciclos de revisión: `CV_MAX_CICLOS` (0 a 3), por defecto 2 (decisión del dueño, 08/12/2026). */
+export function maxCiclos(): number {
+  const n = Number(process.env.CV_MAX_CICLOS ?? 2);
+  return Number.isFinite(n) ? Math.min(3, Math.max(0, Math.round(n))) : 2;
+}
+/** Con la calidad en este nivel no vale la pena otra vuelta. */
+const CALIDAD_SUFICIENTE = 90;
+/** No arrancar un ciclo nuevo pasado este tiempo: la ruta tiene 300 s. */
+const PRESUPUESTO_MS = 170_000;
 
 /**
  * Etapas 3 y 4: cruce, estrategia y redacción citando evidencia, y control de hechos por código.
@@ -105,6 +135,85 @@ export async function generarV2(
     onUsage: opts.onUsage,
   });
   const terminosVacante = [...analysis.palabras_clave_ats, ...(analysis.requisitos ?? []).flatMap((r) => r.terminos)];
-  const { generation, control } = controlarHechos(borrador, profile, career, { cruce, terminosVacante });
-  return { generation, estrategia: borrador.estrategia, cruce, control, anios: career.anios };
+  const controlar = (b: typeof borrador) => controlarHechos(b, profile, career, { cruce, terminosVacante });
+  const contexto = [
+    `<vacante_leida>\n${JSON.stringify(vacante, null, 2)}\n</vacante_leida>`,
+    `<evidencia>\n${evidenciaParaIA(career)}\n</evidencia>`,
+  ].join("\n\n");
+
+  /** Las tres miradas en paralelo, ciegas a los puntajes anteriores. Si una falla, esa queda en 0 y no se itera. */
+  const sinRevision = { revisiones: [] as Revision[], calidad: medirCalidad([], { puntaje: 0 }), completa: false };
+  const revisar = async (gen: Generation): Promise<{ revisiones: Revision[]; calidad: Calidad; completa: boolean }> => {
+    // Una revisión que falla nunca tira abajo el CV: queda sin revisar y no se itera.
+    try {
+      return await revisarCv(gen);
+    } catch {
+      console.warn("MARU_CV_REVISION_UNAVAILABLE");
+      return sinRevision;
+    }
+  };
+  const revisarCv = async (gen: Generation): Promise<{ revisiones: Revision[]; calidad: Calidad; completa: boolean }> => {
+    const doc = buildCvDoc(profile, gen, { ...contextFromAnalysis(analysis), pais: analysis.pais_empresa ?? "" });
+    const cv = cvToText(doc);
+    const r = await Promise.allSettled(
+      REVISORES.map((revisor) =>
+        Promise.resolve().then(() => askStructured({
+          system: revisorSystem(revisor, RUBRICAS[revisor]),
+          content: [{ type: "text", text: `${contexto}\n\n<cv>\n${cv}\n</cv>` }],
+          schema: RevisionIASchema,
+          effort: "low",
+          maxTokens: 4000,
+          onUsage: opts.onUsage,
+        })).then((x): Revision => ({ ...x, revisor, puntaje: puntajeRevisor(revisor, x) })),
+      ),
+    );
+    const revisiones = r.flatMap((x) => (x.status === "fulfilled" ? [x.value] : []));
+    return { revisiones, calidad: medirCalidad(revisiones, estructura(doc, borrador.estrategia.paginas)), completa: revisiones.length === REVISORES.length };
+  };
+
+  const inicio = Date.now();
+  let actual = { borrador, ...controlar(borrador) };
+  let rev = await revisar(actual.generation);
+  const ciclos: Ciclo[] = [];
+  for (let n = 1; n <= maxCiclos(); n++) {
+    if (!rev.completa || rev.calidad.puntaje >= CALIDAD_SUFICIENTE || Date.now() - inicio > PRESUPUESTO_MS) break;
+    const mejoras = mejorasPendientes(rev.revisiones);
+    if (!mejoras.length) break;
+    const previo = comoRedaccion(actual.generation, actual.control, borrador.estrategia);
+    const revisado = await askStructured({
+      system: REVISAR_SYSTEM,
+      content: [
+        ...extra,
+        {
+          type: "text",
+          text: `${contexto}\n\n<borrador>\n${JSON.stringify(previo)}\n</borrador>\n\n<mejoras>\n${JSON.stringify(mejoras, null, 2)}\n</mejoras>`,
+        },
+      ],
+      schema: RedaccionIASchema,
+      effort: "medium",
+      nivel: "redaccion",
+      maxTokens: 20000,
+      editorialPaths: REDACCION_EDITORIAL,
+      onUsage: opts.onUsage,
+    });
+    // La estrategia es la del primer borrador: la revisión no cambia qué hay que conservar.
+    const candidato = { borrador: { ...revisado, estrategia: borrador.estrategia }, ...controlar({ ...revisado, estrategia: borrador.estrategia }) };
+    const nuevaRev = await revisar(candidato.generation);
+    const d = nuevaRev.completa ? aceptarRevision({ calidad: rev.calidad, control: actual.control }, { calidad: nuevaRev.calidad, control: candidato.control }) : { ok: false, motivo: "revision_incompleta" };
+    ciclos.push({ n, antes: rev.calidad.puntaje, despues: nuevaRev.calidad.puntaje, aceptado: d.ok, motivo: d.motivo, mejoras: mejoras.map((m) => m.instruccion) });
+    if (!d.ok) break;
+    actual = candidato;
+    rev = nuevaRev;
+  }
+
+  return {
+    generation: actual.generation,
+    estrategia: borrador.estrategia,
+    cruce,
+    control: actual.control,
+    anios: career.anios,
+    calidad: rev.revisiones.length ? rev.calidad : null,
+    revisiones: rev.revisiones,
+    ciclos,
+  };
 }
