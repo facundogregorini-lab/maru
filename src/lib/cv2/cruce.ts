@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Analysis, Elegibilidad, RequisitoVacante } from "../schemas";
-import type { CareerProfile } from "./evidencia";
+import { aniosDeExperiencias, type CareerProfile } from "./evidencia";
 
 /**
  * Cruce requisito ↔ evidencia del CV V2 (docs/CV-V2.md, etapa 3). La IA propone un estado y los ids que lo
@@ -80,6 +80,11 @@ export function aniosPedidos(texto: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** «5+ years of experience», «al menos 8 años de experiencia laboral»: años de carrera, sin un área. */
+export function aniosGenericos(texto: string): boolean {
+  return /^\s*(?:at least |minimum (?:of )?|más de |mas de |mínimo |minimo |al menos )?\d{1,2}\s?\+?\s?(?:years|yrs|años|anos)(?: of| de)?\s*(?:professional |work |relevant |total )?(?:experience|experiencia)?(?: profesional| laboral| relevante| total)?\.?\s*$/i.test(texto);
+}
+
 /** El estado que la IA propuso, corregido con lo que el código puede comprobar. */
 function corregir(r: RequisitoVacante, ia: CruceIA["requisitos"][number] | undefined, career: CareerProfile): CruceRequisito {
   const existentes = new Set(career.evidencias.map((e) => e.id));
@@ -101,12 +106,15 @@ function corregir(r: RequisitoVacante, ia: CruceIA["requisitos"][number] | undef
   // Los años se calculan: la IA no los puede estirar.
   const pide = aniosPedidos(r.texto);
   if (pide !== null && (estado === "cumple" || estado === "parcial")) {
-    const tiene = r.categoria === "liderazgo" ? career.anios.liderazgo : career.anios.experiencia;
+    // «8+ años de experiencia» se mide con toda la carrera; «3+ años como analista», sólo con las experiencias citadas.
+    const citadas = [...new Set(evidencias.map((id) => /^E(\d+)\./.exec(id)?.[1]).filter((n): n is string => !!n).map((n) => Number(n) - 1))];
+    const tiene =
+      r.categoria === "liderazgo" ? career.anios.liderazgo : citadas.length && !aniosGenericos(r.texto) ? aniosDeExperiencias(career, citadas) : career.anios.experiencia;
     if (tiene < pide) {
       const nuevo: EstadoRequisito = tiene >= pide * 0.75 ? "parcial" : "no_demostrado";
       if (nuevo !== estado) {
         estado = nuevo;
-        explicacion = `Pide ${pide} años y el perfil suma ${tiene}${r.categoria === "liderazgo" ? " liderando equipos" : ""}, contados por fechas.`;
+        explicacion = `Pide ${pide} años y ${r.categoria === "liderazgo" ? `el perfil suma ${tiene} liderando equipos` : citadas.length && !aniosGenericos(r.texto) ? `las experiencias que lo muestran suman ${tiene}` : `el perfil suma ${tiene}`}, contados por fechas.`;
       }
     }
   }
