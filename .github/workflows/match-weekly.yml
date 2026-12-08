@@ -80,6 +80,21 @@ jobs:
           [[ "$SEARCHES" =~ ^[0-9]+$ && "$SEARCHES" -le 60 ]] || { echo "serp_searches inválido (0 a 60)"; exit 1; }
           if [ -z "$SERP_API" ]; then echo "Falta el secret SERP_API: se saltea Google Jobs."; exit 0; fi
           npx --yes tsx@4 scripts/match-import.ts --provider=serpapi --mode=run --queries=semanal --max-searches="$SEARCHES" --reserve=20
+      - name: Apify Argentina (tope mensual)
+        # Avisos locales de Bumeran y Computrabajo, que sin Apify se van cerrando (desde el 20/11/2026).
+        # Apagado salvo que el dueño cargue la variable del repo APIFY_MENSUAL_USD (Settings → Variables → Actions):
+        # tope de gasto del mes, comparado contra el uso real de la cuenta de Apify. Ver docs/IMPORTACIONES.md.
+        if: ${{ steps.guard.outputs.skip != '1' }}
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          CAP: ${{ vars.APIFY_MENSUAL_USD }}
+        run: |
+          if [ -z "$CAP" ] || [ "$CAP" = "0" ]; then echo "Sin APIFY_MENSUAL_USD: Apify queda apagado."; exit 0; fi
+          [[ "$CAP" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk "BEGIN{exit !($CAP <= 35)}" || { echo "APIFY_MENSUAL_USD inválido (0 a 35)"; exit 1; }
+          if [ -z "$APIFY_TOKEN" ]; then echo "Falta el secret APIFY_TOKEN: se saltea Apify."; exit 0; fi
+          npx --yes tsx@4 scripts/match-import.ts --provider=apify --mode=run --sources=bumeran,computrabajo --rows=100 --keywords-per-source=10 --parallel=3 --budget-usd="$CAP" --budget-source=account
       - name: Resumen
         id: report
         if: ${{ steps.guard.outputs.skip != '1' }}

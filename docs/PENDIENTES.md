@@ -1,5 +1,14 @@
 # Estado y próximos pasos de Maru
 
+## Catálogo de Match: búsquedas de Argentina (08/12/2026)
+
+Pedido del dueño: revisar cómo se actualiza la base. Al 07/12: 12.613 búsquedas abiertas (agrupadas), 7.387 elegibles desde Argentina y 5.950 ubicadas en Argentina, que vienen bajando (6.370 el 02/12; presenciales de 1.341 a 1.087) porque se cerró lo que trajo Apify y Google Jobs no sumó nada esta semana.
+
+- [x] Sync diaria con 35 minutos de presupuesto (antes 20: quedaban ~76 bolsas sin leer por corrida). `match-sync.yml`.
+- [x] Paso semanal de Apify Argentina (Bumeran + Computrabajo) con tope mensual, **apagado** hasta que el dueño cargue `APIFY_MENSUAL_USD`. Ver `docs/IMPORTACIONES.md`.
+- [ ] **Dueño:** aprobar el monto y cargar la variable `APIFY_MENSUAL_USD` (peor caso ≈ US$9/mes).
+- [ ] **Dueño:** revisar en el panel de SerpApi quién usó ~205 búsquedas entre el 30/11 y el 07/12 (Maru no las registró). Se renuevan con el ciclo mensual de la cuenta.
+
 ## Seguimiento: probabilidad estimada de entrevista (plan en curso, desde 08/12/2026)
 
 Pedido del dueño: en cada tarjeta del Seguimiento, la probabilidad estimada de una primera entrevista, el potencial y lo que suma la próxima acción, con un modelo determinístico y versionado. Detalle, decisiones y calibración: `docs/PROB-ENTREVISTA.md`.

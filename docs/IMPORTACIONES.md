@@ -212,3 +212,16 @@ Google Jobs ya no corre los días 2 y 17: lo hace `match-weekly` todos los lunes
 
 El workflow `match-providers` corre solo los días 2 y 17 de cada mes a las 10:07 UTC, después de la sync diaria: Google Jobs (plan gratuito de SerpApi) con la tanda `--queries=mensual`, que son las búsquedas `mk-…` (14 de marketing), `fz-…` (16 de finanzas) y `tj-…` (6 de tecnología junior), `--max-searches=36 --reserve=20`. Usa como máximo 72 de las 250 búsquedas del mes y nunca toca la reserva. Dos corridas por mes porque los avisos de Google Jobs vencen a los 21 días sin volver a verse. Se puede lanzar a mano igual que antes; a mano sigue empezando en modo "plan".
 
+
+## Apify Argentina semanal, con tope mensual (desde el 08/12/2026)
+
+Sin Apify (20/11/2026) los avisos locales se van cerrando: al 07/12 quedaban abiertos Computrabajo 0, Indeed 0, LinkedIn 146 y Bumeran 286, y las búsquedas presenciales en Argentina bajaron de 1.341 a 1.087 en una semana.
+
+- `match-weekly` tiene el paso **«Apify Argentina (tope mensual)»**: Bumeran y Computrabajo, 10 palabras por fuente (Computrabajo tiene 6), 100 filas por búsqueda, 3 en paralelo, con `--budget-source=account`.
+- **Está apagado** hasta que el dueño cargue la variable del repo `APIFY_MENSUAL_USD` (Settings → Secrets and variables → Actions → Variables). Es el tope del mes en dólares (0 a 35), comparado contra el uso real de la cuenta: la corrida frena antes de pasarlo. Sin la variable, en 0, o sin el secret `APIFY_TOKEN`, el paso no hace nada.
+- Peor caso por semana: Bumeran 10 × (US$0,02 + 100 × 0,001) ≈ US$1,20 y Computrabajo 6 × (US$0,02 + 100 × 0,0015) ≈ US$1,02: unos **US$2,2 por semana, US$9 por mes**. Con un tope menor, la última semana del mes corre menos o nada.
+- **Hace falta la aprobación del dueño del monto** antes de cargar la variable (regla de topes de este documento).
+
+## SerpApi: búsquedas agotadas fuera de Maru (07/12/2026)
+
+El plan gratuito trae 250 búsquedas por mes. La cuenta informó 205 libres el 30/11 (`this_month_usage` 45) y 0 el 07/12 (`this_month_usage` 250), así que la importación semanal no buscó nada. En ese lapso Maru no registró ninguna búsqueda en `providers-ledger.json` y no hubo corridas de `match-providers`: las ~205 se usaron fuera de los workflows (otra app con la misma clave, el playground de SerpApi o el panel `/api/match/admin/proveedores`, que no deja registro en el ledger). Los registros de Vercel de esas fechas no están disponibles. Revisar en el panel de SerpApi («Searches») quién las consumió y, si la clave está en otro lado, usar una propia para Maru.
