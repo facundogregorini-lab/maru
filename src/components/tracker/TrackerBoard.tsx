@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CompanyTile from "@/components/busquedas/CompanyTile";
 import InterviewOdds, { FitLine } from "@/components/tracker/InterviewOdds";
+import { byRole, ContactMatrix, ContactStages } from "@/components/tracker/ContactFunnel";
 import { useFitBackfill } from "@/components/tracker/useFitBackfill";
 import type { FitHint } from "@/lib/odds/backfill";
 import { handoffJob, type HandoffTarget } from "@/lib/match/clientStore";
@@ -13,7 +14,6 @@ import { extensionVersionHere, openContactsInExtension } from "@/lib/extensionBr
 import {
   ARTIFACT_LABELS,
   CONTACT_KINDS,
-  CONTACT_STATUSES,
   STATUSES,
   TRACKER_EVENT,
   jobFromPage,
@@ -206,7 +206,9 @@ function Card({ it, hint }: { it: TrackItem; hint?: FitHint }) {
 
   const action = nextAction(it);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const steps = trackSteps(it);
+  // Con responsables cargados, el paso «Responsables» se ve como la matriz de etapas (ContactMatrix).
+  const withMatrix = (it.status === "guardada" || it.status === "postulada") && activeContacts(it).length > 0;
+  const steps = trackSteps(it).filter((s) => !(withMatrix && s.id === "responsables"));
   // Lo que no es un paso (carta, práctica, video) sigue como etiqueta.
   const extras = it.artifacts.filter((a) => EXTRA_KINDS.includes(a.kind));
 
@@ -261,6 +263,7 @@ function Card({ it, hint }: { it: TrackItem; hint?: FitHint }) {
           ))}
         </ul>
       )}
+      {withMatrix && !contactsOpen && <ContactMatrix it={it} onOpen={() => setContactsOpen(true)} />}
       <InterviewOdds it={it} hint={hint} />
 
       <label className="mt-3 flex items-center gap-2 text-xs">
@@ -402,6 +405,7 @@ function Step({ step, onToggle }: { step: TrackStep; onToggle: () => void }) {
 /** Responsables de la búsqueda: los que trajo la extensión, con lo que la persona hizo con cada uno. */
 function Contacts({ it, onClose }: { it: TrackItem; onClose: () => void }) {
   const contacts = it.contacts ?? [];
+  const discarded = contacts.filter((c) => c.status === "descartado");
   const [copied, setCopied] = useState("");
   async function copy(url: string, note: string) {
     try {
@@ -422,43 +426,55 @@ function Contacts({ it, onClose }: { it: TrackItem; onClose: () => void }) {
       {contacts.length === 0 ? (
         <ContactsGuide jobUrl={it.jobUrl} />
       ) : (
-        <ul className="mt-2 space-y-2">
-          {contacts.map((c) => (
-            <li key={c.url} className="rounded-lg bg-white p-2">
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{c.name}</p>
-                  <p className="truncate text-[11px] text-ink/60">{c.role}</p>
-                </div>
-                {CONTACT_KINDS[c.kind] && <span className="shrink-0 rounded-md bg-neon/15 px-1.5 py-0.5 text-[10px] font-medium">{CONTACT_KINDS[c.kind]}</span>}
-              </div>
-              <div role="radiogroup" aria-label={`Estado con ${c.name}`} className="mt-1.5 flex flex-wrap gap-1">
-                {CONTACT_STATUSES.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={c.status === s.id}
-                    onClick={() => setContactStatus(it.id, c.url, s.id)}
-                    className={`rounded-full px-2 py-1 text-[10px] font-medium ring-1 ${c.status === s.id ? "bg-neon ring-neon-deep" : "bg-white ring-black/15 hover:bg-black/[0.04]"}`}
-                  >
-                    {s.label}
-                  </button>
+        <>
+          {byRole(it).map(({ role, contacts: list }) => (
+            <div key={role.id} className="mt-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink/60">{role.label}</p>
+              <ul className="mt-1 space-y-2">
+                {list.map((c) => (
+                  <li key={c.url} className="rounded-lg bg-white p-2">
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">{c.name}</p>
+                        <p className="truncate text-[11px] text-ink/60">{c.role}</p>
+                      </div>
+                      {CONTACT_KINDS[c.kind] && <span className="shrink-0 rounded-md bg-neon/15 px-1.5 py-0.5 text-[10px] font-medium">{CONTACT_KINDS[c.kind]}</span>}
+                    </div>
+                    <ContactStages it={it} c={c} />
+                    <div className="mt-1.5 flex gap-3 text-[11px]">
+                      {c.note && (
+                        <button type="button" onClick={() => copy(c.url, c.note ?? "")} className="font-semibold hover:underline">
+                          {copied === c.url ? "Copiada ✓" : "Copiar invitación"}
+                        </button>
+                      )}
+                      <a href={c.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold hover:underline">
+                        Abrir perfil ↗
+                      </a>
+                      <button type="button" onClick={() => setContactStatus(it.id, c.url, "descartado")} className="ml-auto text-ink/50 hover:text-ink">
+                        Descartar
+                      </button>
+                    </div>
+                  </li>
                 ))}
-              </div>
-              <div className="mt-1.5 flex gap-3 text-[11px]">
-                {c.note && (
-                  <button type="button" onClick={() => copy(c.url, c.note ?? "")} className="font-semibold hover:underline">
-                    {copied === c.url ? "Copiada ✓" : "Copiar invitación"}
-                  </button>
-                )}
-                <a href={c.url} target="_blank" rel="noopener noreferrer nofollow" className="font-semibold hover:underline">
-                  Abrir perfil ↗
-                </a>
-              </div>
-            </li>
+              </ul>
+            </div>
           ))}
-        </ul>
+          {discarded.length > 0 && (
+            <div className="mt-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-ink/60">Descartados</p>
+              <ul className="mt-1 space-y-1">
+                {discarded.map((c) => (
+                  <li key={c.url} className="flex items-center gap-2 text-[11px] text-ink/60">
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    <button type="button" onClick={() => setContactStatus(it.id, c.url, "pendiente")} className="font-semibold text-ink hover:underline">
+                      Recuperar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

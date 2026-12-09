@@ -2,17 +2,19 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InterviewOdds, { DISCLOSURE } from "@/components/tracker/InterviewOdds";
+import { funnelSummary } from "@/components/tracker/ContactFunnel";
 import { brierScore, calibrationCurve, outcomeOf, readyToRecalibrate, recordsFrom } from "@/lib/odds/calibration";
 import { oddsInput, oddsView, outreachDone, withPrediction } from "@/lib/odds/card";
-import { ODDS_MODEL, ODDS_MODEL_V1, validConfig, type OddsConfig } from "@/lib/odds/config";
+import { ODDS_MODEL, ODDS_MODEL_V1, ODDS_MODEL_V2, validConfig, type OddsConfig } from "@/lib/odds/config";
 import { oddsEventsFor } from "@/lib/odds/events";
 import { candidateFit, eligibilityFromMatch, trackFitFromMatch, trackFitFromRadar } from "@/lib/odds/fit";
-import { estimate, plan, type OddsInput } from "@/lib/odds/model";
+import { estimate, outreachReach, plan, type OddsInput, type OutreachContact } from "@/lib/odds/model";
 import type { RankedItem } from "@/lib/match/ranking";
 import { TRACKER_EVENT, listTracked, markApplied, setClosedReason, setContactStatus, setFit, setReferral, setStatus, toggleStep, upsertInto, upsertTracked, type TrackItem } from "@/lib/tracker";
 
 const base: OddsInput = { fit: 75, cvOptimized: false, outreachDone: false, referral: false, eligibility: "elegible" };
-const p = (over: Partial<OddsInput> = {}, config?: OddsConfig) => {
+/** Los valores de referencia de la v1 (contacto sí o no). La v2 tiene su bloque más abajo. */
+const p = (over: Partial<OddsInput> = {}, config: OddsConfig = ODDS_MODEL_V1) => {
   const r = estimate({ ...base, ...over }, config);
   if (!r.ok) throw new Error(r.reason);
   return r.probability;
@@ -43,7 +45,7 @@ describe("modelo de probabilidad de entrevista", () => {
 
   it("el referido confirmado reemplaza al contacto, no se suma", () => {
     expect(p({ referral: true, outreachDone: true })).toBe(p({ referral: true }));
-    const r = estimate({ ...base, referral: true, outreachDone: true });
+    const r = estimate({ ...base, referral: true, outreachDone: true }, ODDS_MODEL_V1);
     expect(r.ok && r.factors.outreach).toBe(3);
   });
 
@@ -74,46 +76,95 @@ describe("modelo de probabilidad de entrevista", () => {
 
   it("rechaza configuraciones inválidas", () => {
     expect(validConfig(ODDS_MODEL)).toBe(true);
+    expect(validConfig(ODDS_MODEL_V1)).toBe(true);
+    expect(validConfig({ ...ODDS_MODEL_V2, outreach: { ...ODDS_MODEL_V2.outreach!, maxOddsMultiplier: 0.5 } })).toBe(false);
+    expect(validConfig({ ...ODDS_MODEL_V2, outreach: { ...ODDS_MODEL_V2.outreach!, stageWeights: { enviada: 0.1, mensaje: 1.5, respondio: 0.8 } } })).toBe(false);
     for (const bad of [{ baselineProbability: 0 }, { baselineProbability: 1 }, { fitDoublingInterval: 0 }, { cvOddsMultiplier: -1 }, { version: "V 1!" }])
       expect(estimate(base, { ...ODDS_MODEL_V1, ...bad } as OddsConfig)).toEqual({ ok: false, reason: "config_invalida" });
   });
 });
 
-describe("potencial y próxima acción", () => {
+describe("potencial y próxima acción (v1)", () => {
   it("antes de postular: primero el CV, con lo que suma en puntos porcentuales", () => {
-    const pl = plan(base, "antes_de_postular")!;
+    const pl = plan(base, "antes_de_postular", ODDS_MODEL_V1)!;
     expect(pl.next?.action).toBe("cv");
     expect(pl.next?.gainPp).toBeCloseTo(100 * (p({ cvOptimized: true }) - p()), 6);
     expect(pl.achievable).toBeCloseTo(p({ cvOptimized: true, outreachDone: true }), 9);
   });
 
   it("con el CV listo y sin enviar, la próxima es postularse aunque el contacto sume más", () => {
-    const pl = plan({ ...base, cvOptimized: true }, "antes_de_postular")!;
+    const pl = plan({ ...base, cvOptimized: true }, "antes_de_postular", ODDS_MODEL_V1)!;
     expect(pl.next).toEqual({ action: "postular", gainPp: null });
     expect(pl.remaining.map((r) => r.action)).toEqual(["contacto"]);
     expect(pl.remaining[0].gainPp).toBeCloseTo(2.55, 1);
   });
 
   it("postularse no cambia la estimación (es condición, no multiplicador)", () => {
-    const antes = plan({ ...base, cvOptimized: true }, "antes_de_postular")!;
-    const despues = plan({ ...base, cvOptimized: true }, "postulada")!;
+    const antes = plan({ ...base, cvOptimized: true }, "antes_de_postular", ODDS_MODEL_V1)!;
+    const despues = plan({ ...base, cvOptimized: true }, "postulada", ODDS_MODEL_V1)!;
     expect(despues.current).toBe(antes.current);
     expect(despues.next?.action).toBe("contacto");
   });
 
   it("después de postular el CV ya no es una acción pendiente", () => {
-    const pl = plan(base, "postulada")!;
+    const pl = plan(base, "postulada", ODDS_MODEL_V1)!;
     expect(pl.remaining.map((r) => r.action)).toEqual(["contacto"]);
     expect(pl.achievable).toBeCloseTo(p({ outreachDone: true }), 9);
   });
 
   it("el potencial nunca supone un referido", () => {
-    const pl = plan(base, "antes_de_postular")!;
+    const pl = plan(base, "antes_de_postular", ODDS_MODEL_V1)!;
     expect(pl.achievable).toBeLessThan(p({ cvOptimized: true, referral: true }));
-    const done = plan({ ...base, cvOptimized: true, outreachDone: true }, "postulada")!;
+    const done = plan({ ...base, cvOptimized: true, outreachDone: true }, "postulada", ODDS_MODEL_V1)!;
     expect(done.remaining).toEqual([]);
     expect(done.achievable).toBe(done.current);
     expect(done.next).toBeNull();
+  });
+});
+
+describe("contacto graduado por responsable (v2)", () => {
+  const C = (role: OutreachContact["role"], stage: OutreachContact["stage"]): OutreachContact => ({ role, stage });
+  const seis = (stage: OutreachContact["stage"]) => [C("decide", stage), C("decide", stage), C("recluta", stage), C("recluta", stage), C("refiere", stage), C("refiere", stage)];
+  const factor = (over: Partial<OddsInput>) => {
+    const r = estimate({ ...base, ...over }, ODDS_MODEL_V2);
+    if (!r.ok) throw new Error(r.reason);
+    return r.factors.outreach;
+  };
+
+  it("sin contactar no suma; cada etapa suma más que la anterior y quien decide más que quien refiere", () => {
+    expect(factor({ contacts: seis(null) })).toBe(1);
+    expect(factor({ contacts: [C("decide", "enviada")] })).toBeLessThan(factor({ contacts: [C("decide", "mensaje")] }));
+    expect(factor({ contacts: [C("decide", "mensaje")] })).toBeLessThan(factor({ contacts: [C("decide", "respondio")] }));
+    expect(factor({ contacts: [C("refiere", "mensaje")] })).toBeLessThan(factor({ contacts: [C("recluta", "mensaje")] }));
+    expect(factor({ contacts: [C("recluta", "mensaje")] })).toBeLessThan(factor({ contacts: [C("decide", "mensaje")] }));
+  });
+
+  it("6 invitaciones quedan cerca del ×1,6 de la v1; un mensaje a cada uno, cerca de ×2,7; nunca pasa de ×3", () => {
+    expect(factor({ contacts: seis("enviada") })).toBeCloseTo(1.76, 2);
+    expect(factor({ contacts: seis("mensaje") })).toBeCloseTo(2.7, 1);
+    expect(factor({ contacts: seis("respondio") })).toBeLessThanOrEqual(3);
+  });
+
+  it("rendimientos decrecientes: el segundo mensaje suma menos que el primero", () => {
+    const uno = factor({ contacts: [C("decide", "mensaje")] }) - 1;
+    const dos = factor({ contacts: [C("decide", "mensaje"), C("decide", "mensaje")] }) - 1;
+    expect(dos - uno).toBeLessThan(uno);
+  });
+
+  it("marcar el paso a mano vale como un mensaje a quien decide, y el referido sigue reemplazando", () => {
+    expect(outreachReach({ outreachDone: true, outreachMarked: true, contacts: [] }, ODDS_MODEL_V2)).toBeCloseTo(0.35, 9);
+    expect(factor({ referral: true, contacts: seis("respondio") })).toBe(3);
+  });
+
+  it("el potencial es un mensaje a cada uno y la próxima acción nombra al responsable que más suma", () => {
+    const contacts = [C("refiere", null), C("decide", "enviada"), C("recluta", "mensaje")];
+    const pl = plan({ ...base, cvOptimized: true, contacts }, "postulada", ODDS_MODEL_V2)!;
+    expect(pl.remaining.map((r) => r.action)).toEqual(["contacto"]);
+    expect(pl.achievable).toBeCloseTo(p({ cvOptimized: true, contacts: contacts.map((c) => ({ ...c, stage: "mensaje" as const })) }, ODDS_MODEL_V2), 9);
+    expect(pl.next?.contact).toEqual({ index: 1, stage: "mensaje" });
+    const listo = plan({ ...base, cvOptimized: true, contacts: seis("mensaje") }, "postulada", ODDS_MODEL_V2)!;
+    expect(listo.remaining).toEqual([]);
+    expect(listo.next).toBeNull();
   });
 });
 
@@ -203,7 +254,7 @@ describe("tarjeta: qué cuenta como hecho", () => {
     expect(v.kind === "estimacion" && v.plan.next?.action).toBe("postular");
   });
 
-  it("encontrar contactos no es contactar; un recluta con invitación enviada sí, y desmarcar lo revierte", () => {
+  it("encontrar contactos no es contactar; cada etapa con un responsable suma, y desmarcar lo revierte", () => {
     upsertTracked({
       ...job,
       artifact: "cv",
@@ -217,10 +268,14 @@ describe("tarjeta: qué cuenta como hecho", () => {
     markApplied(card().id);
     expect(outreachDone(card())).toBe(false);
     const before = oddsView(card());
+    // El par con mensaje ya suma algo en la v2, aunque no cuente como contacto confirmado.
+    expect(before.kind === "estimacion" && before.plan.current).toBeGreaterThan(0.0456);
     setContactStatus(card().id, "https://linkedin.com/in/a", "enviada");
     expect(outreachDone(card())).toBe(true);
     const after = oddsView(card());
-    expect(after.kind === "estimacion" && after.plan.current).toBeCloseTo(0.0711, 3);
+    expect(after.kind === "estimacion" && before.kind === "estimacion" && after.plan.current > before.plan.current).toBe(true);
+    expect(after.kind === "estimacion" && after.nextContact).toEqual({ name: "A", stage: "mensaje" });
+    expect(card().prediction?.latest?.alc).toBeGreaterThan(0);
     setContactStatus(card().id, "https://linkedin.com/in/a", "pendiente");
     expect(oddsView(card())).toEqual(before);
   });
@@ -234,6 +289,20 @@ describe("tarjeta: qué cuenta como hecho", () => {
     expect(despues.kind === "estimacion" && despues.conditional).toBe(false);
     expect(card().prediction?.atSubmission?.p).toBeCloseTo(0.0456, 3);
     expect(card().prediction?.atSubmission?.estado).toBe("postulada");
+  });
+
+  it("«Te refirió» desde la ficha marca el referido y deja a ese responsable por lo menos en «Respondió»", () => {
+    const url = "https://linkedin.com/in/r";
+    upsertTracked({ ...job, artifact: "cv", fit: { score: 75, source: "match" }, eligibility: { status: "elegible" }, contacts: [{ url, name: "R", role: "PMM", kind: "puede_referirte", status: "mensaje", at: 1 }] });
+    markApplied(card().id);
+    setReferral(card().id, true, url);
+    expect(card().referralBy).toBe(url);
+    expect(card().contacts?.[0].status).toBe("respondio");
+    expect(funnelSummary(card())).toBe("1 invitación · 1 mensaje · 1 respuesta");
+    const v = oddsView(card());
+    expect(v.kind === "estimacion" && v.outreachFactor).toBe(3);
+    setReferral(card().id, false);
+    expect(card().referralBy).toBeUndefined();
   });
 
   it("el referido confirmado reemplaza al contacto en la tarjeta", () => {
@@ -299,10 +368,10 @@ describe("módulo en la tarjeta", () => {
     expect(html).toContain("~<span");
     expect(html).toContain("4,6%");
     expect(html).toContain("Potencial: ");
-    expect(html).toContain("7,1%");
+    expect(html).toContain("7,5%");
     expect(html).toContain('role="progressbar"');
-    expect(html).toContain("4,6% de un potencial de 7,1%");
-    expect(html).toContain("+2,5 puntos si contactás a quien decide");
+    expect(html).toContain("4,6% de un potencial de 7,5%");
+    expect(html).toContain("+3,0 puntos si contactás a quien decide");
     expect(DISCLOSURE).toBe("Estimación orientativa basada en tu encaje profesional, las acciones completadas y benchmarks de recruiting. No garantiza una entrevista.");
   });
 
@@ -322,7 +391,8 @@ describe("eventos y calibración", () => {
     const evs = oddsEventsFor(prev, card());
     expect(evs.map((e) => e.event)).toEqual(["prob_cv_completado", "prob_estimacion_actualizada"]);
     for (const e of evs) {
-      expect(e.props.modelo).toBe("entrevista_v1");
+      expect(e.props.modelo).toBe("entrevista_v2");
+      expect(e.props.alcance).toBe(0);
       expect(e.props.app).toMatch(/^a[0-9a-f]{12}$/);
       const text = JSON.stringify(e.props);
       for (const secret of ["Acme", "Product Manager", "greenhouse"]) expect(text).not.toContain(secret);

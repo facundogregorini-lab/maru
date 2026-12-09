@@ -1,6 +1,6 @@
 import type { TrackItem } from "../tracker";
 import { ODDS_MODEL, type OddsConfig } from "./config";
-import { cvOptimized, outreachDone } from "./card";
+import { cvOptimized, outreachDone, reachOf } from "./card";
 
 /**
  * Eventos versionados para calibrar la estimación más adelante. Salen de comparar la tarjeta antes y después de un
@@ -35,6 +35,7 @@ function base(it: TrackItem, now: number, config: OddsConfig): OddsEventProps {
     cv: cvOptimized(it),
     contacto: outreachDone(it),
     referido: !!it.referral,
+    ...(config.outreach ? { alcance: Math.round(reachOf(it, config) * 100) / 100 } : {}),
     elegibilidad: it.eligibility?.status ?? "desconocida",
     ts: now,
   };
