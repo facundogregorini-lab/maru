@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InterviewOdds, { DISCLOSURE } from "@/components/tracker/InterviewOdds";
-import { funnelSummary } from "@/components/tracker/ContactFunnel";
+import { funnelSummary, nextContact } from "@/components/tracker/ContactFunnel";
 import { brierScore, calibrationCurve, outcomeOf, readyToRecalibrate, recordsFrom } from "@/lib/odds/calibration";
 import { oddsInput, oddsView, outreachDone, withPrediction } from "@/lib/odds/card";
 import { ODDS_MODEL, ODDS_MODEL_V1, ODDS_MODEL_V2, validConfig, type OddsConfig } from "@/lib/odds/config";
@@ -275,6 +275,8 @@ describe("tarjeta: qué cuenta como hecho", () => {
     const after = oddsView(card());
     expect(after.kind === "estimacion" && before.kind === "estimacion" && after.plan.current > before.plan.current).toBe(true);
     expect(after.kind === "estimacion" && after.nextContact).toEqual({ name: "A", stage: "mensaje" });
+    // El botón a LinkedIn de la tarjeta apunta al mismo responsable que nombra la estimación.
+    expect(nextContact(card())).toMatchObject({ c: { name: "A" }, stage: "mensaje" });
     expect(card().prediction?.latest?.alc).toBeGreaterThan(0);
     setContactStatus(card().id, "https://linkedin.com/in/a", "pendiente");
     expect(oddsView(card())).toEqual(before);

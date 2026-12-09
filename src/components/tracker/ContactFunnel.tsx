@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { OutreachRole } from "@/lib/odds/config";
 import { contactStepGain, outreachRole } from "@/lib/odds/card";
 import { activeContacts, setContactStatus, setReferral, type ContactStatus, type TrackContact, type TrackItem } from "@/lib/tracker";
@@ -53,48 +54,143 @@ export function funnelSummary(it: TrackItem): string {
   return `${plural(at(1), "invitación", "invitaciones")} · ${plural(at(2), "mensaje", "mensajes")} · ${plural(at(3), "respuesta", "respuestas")}`;
 }
 
-/** La matriz de la tarjeta: una fila por responsable y un segmento por etapa. Tocarla abre el panel. */
+/** El responsable cuyo paso siguiente (invitación o mensaje) más suma: el mismo que nombra la estimación. */
+export function nextContact(it: TrackItem): { c: TrackContact; stage: "enviada" | "mensaje"; gainPp: number } | null {
+  let best: { c: TrackContact; stage: "enviada" | "mensaje"; gainPp: number } | null = null;
+  for (const c of activeContacts(it)) {
+    const g = contactStepGain(it, c.url);
+    if (g && (!best || g.gainPp > best.gainPp)) best = { c, ...g };
+  }
+  return best;
+}
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/**
+ * Responsables en la tarjeta: cerrado por defecto, con el resumen del embudo y un botón que abre en LinkedIn el
+ * perfil de quien más suma (y copia la invitación, si la extensión la dejó escrita). «Ver los N» despliega la matriz.
+ */
 export function ContactMatrix({ it, onOpen }: { it: TrackItem; onOpen: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState<{ url: string; stage: "enviada" | "mensaje"; copied: boolean } | null>(null);
   const groups = byRole(it);
-  if (!groups.length) return null;
+  const list = groups.flatMap((g) => g.contacts);
+  if (!list.length) return null;
+  const at = (k: number) => list.filter((c) => RANK[stageOf(it, c)] >= k).length;
+  const contacted = at(1);
+  const next = nextContact(it);
+  const role = next ? ROLES.find((r) => r.id === outreachRole(next.c.kind)) : undefined;
+  const bar = [
+    { n: at(3), cls: SEG.respondio },
+    { n: at(2) - at(3), cls: SEG.mensaje },
+    { n: at(1) - at(2), cls: SEG.enviada },
+  ];
+
+  async function write() {
+    if (!next) return;
+    let copied = false;
+    if (next.stage === "enviada" && next.c.note) {
+      try {
+        await navigator.clipboard.writeText(next.c.note);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    setOpened({ url: next.c.url, stage: next.stage, copied });
+  }
+  const pending = opened && list.find((c) => c.url === opened.url);
+  const pendingDone = pending && RANK[stageOf(it, pending)] >= RANK[opened.stage];
+
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`Responsables: ${funnelSummary(it)}. Ver y marcar etapas`}
-      className="mt-2 block w-full rounded-lg p-2 text-left ring-1 ring-black/10 outline-none hover:bg-black/[0.02] focus-visible:ring-2 focus-visible:ring-ink"
-    >
-      <span className="block text-[11px] font-semibold">Responsables</span>
-      <span className="block text-[10px] text-ink/60">{funnelSummary(it)}</span>
-      <span className="mt-1 flex justify-end gap-0.5 text-[8px] text-ink/60" aria-hidden>
-        {STAGES.slice(1).map((s) => (
-          <span key={s.id} className="w-5 text-center">
-            {s.short}
+    <section aria-label="Responsables de la búsqueda" className="mt-2 rounded-lg p-2 ring-1 ring-black/10">
+      <div className="flex items-baseline justify-between gap-2">
+        <h4 className="text-[11px] font-semibold">Responsables</h4>
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="min-h-6 text-[10px] font-medium text-ink/60 hover:text-ink">
+          {open ? "Ocultar" : `Ver los ${list.length}`}
+        </button>
+      </div>
+      <p className="text-[10px] text-ink/60">
+        {contacted} de {list.length} contactados · {plural(at(3), "respuesta", "respuestas")}
+      </p>
+      <div className="mt-1 flex h-1 overflow-hidden rounded-full bg-black/10" aria-hidden>
+        {bar.map((b, i) => (b.n > 0 ? <span key={i} className={b.cls} style={{ width: `${(b.n / list.length) * 100}%` }} /> : null))}
+      </div>
+
+      {pending && !pendingDone ? (
+        <div className="mt-2 rounded-md bg-[#f5f6f7] px-2 py-1.5 text-[11px]">
+          <p className="leading-snug">
+            {opened.copied ? "Copiamos tu invitación: pegala en LinkedIn. " : ""}¿Le mandaste {opened.stage === "enviada" ? "la invitación" : "el mensaje"} a {firstName(pending.name)}?
+          </p>
+          <div className="mt-1 flex gap-3">
+            <button type="button" onClick={() => setContactStatus(it.id, pending.url, opened.stage)} className="min-h-7 font-semibold hover:underline">
+              Sí, marcar
+            </button>
+            <button type="button" onClick={() => setOpened(null)} className="min-h-7 text-ink/60 hover:text-ink">
+              Todavía no
+            </button>
+          </div>
+        </div>
+      ) : next ? (
+        <>
+          <a
+            href={next.c.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            onClick={() => void write()}
+            className="press mt-2 block rounded-lg bg-[#0a66c2] px-2 py-2 text-center text-[11px] font-semibold text-white hover:bg-[#004182]"
+          >
+            {next.stage === "enviada" ? "Invitá" : "Escribile"} a {firstName(next.c.name)} en LinkedIn ↗
+          </a>
+          <p className="mt-1 text-center text-[10px] text-ink/60">
+            {role?.short}
+            {next.gainPp >= 0.05 ? ` · ${pts(next.gainPp)}` : ""}
+            {next.stage === "enviada" && next.c.note ? " · copia tu invitación" : ""}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1.5 text-[10px] font-medium text-ink/70">{it.referral ? "Tenés un referido confirmado." : "Les escribiste a todos. Ahora, esperar respuestas."}</p>
+      )}
+
+      {open && (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label="Marcar la etapa de cada responsable"
+          className="mt-2 block w-full rounded-md p-1 text-left outline-none hover:bg-black/[0.02] focus-visible:ring-2 focus-visible:ring-ink"
+        >
+          <span className="flex justify-end gap-0.5 text-[8px] text-ink/60" aria-hidden>
+            {STAGES.slice(1).map((s) => (
+              <span key={s.id} className="w-5 text-center">
+                {s.short}
+              </span>
+            ))}
           </span>
-        ))}
-      </span>
-      <span className="block space-y-1.5" aria-hidden>
-        {groups.map(({ role, contacts }) => (
-          <span key={role.id} className="block">
-            <span className="block text-[9px] font-semibold uppercase tracking-wide text-ink/60">{role.label}</span>
-            {contacts.map((c) => {
-              const rank = RANK[stageOf(it, c)];
-              return (
-                <span key={c.url} className="mt-0.5 flex items-center gap-0.5">
-                  <span className="min-w-0 flex-1 truncate pr-1 text-[11px]">{c.name}</span>
-                  {STAGES.slice(1).map((s) => (
-                    <span
-                      key={s.id}
-                      className={`h-2 w-5 shrink-0 rounded-sm ${s.id === "refirio" && role.id !== "refiere" ? "bg-transparent" : RANK[s.id] <= rank ? SEG[s.id] : "bg-black/10"}`}
-                    />
-                  ))}
-                </span>
-              );
-            })}
+          <span className="block space-y-1.5" aria-hidden>
+            {groups.map(({ role: r, contacts }) => (
+              <span key={r.id} className="block">
+                <span className="block text-[9px] font-semibold uppercase tracking-wide text-ink/60">{r.label}</span>
+                {contacts.map((c) => {
+                  const rank = RANK[stageOf(it, c)];
+                  return (
+                    <span key={c.url} className="mt-0.5 flex items-center gap-0.5">
+                      <span className="min-w-0 flex-1 truncate pr-1 text-[11px]">{c.name}</span>
+                      {STAGES.slice(1).map((s) => (
+                        <span
+                          key={s.id}
+                          className={`h-2 w-5 shrink-0 rounded-sm ${s.id === "refirio" && r.id !== "refiere" ? "bg-transparent" : RANK[s.id] <= rank ? SEG[s.id] : "bg-black/10"}`}
+                        />
+                      ))}
+                    </span>
+                  );
+                })}
+              </span>
+            ))}
           </span>
-        ))}
-      </span>
-    </button>
+          <span className="mt-1.5 block text-center text-[10px] font-semibold">Marcar etapas</span>
+        </button>
+      )}
+    </section>
   );
 }
 

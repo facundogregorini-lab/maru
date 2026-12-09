@@ -51,7 +51,7 @@ etapa     = invitación 0,10 · mensaje 0,35 · respondió 0,80 · sin contactar
 - **Potencial** = un mensaje a cada responsable (lo que depende de la persona). Que respondan lo supera. La próxima acción nombra al responsable cuyo paso siguiente (invitación o mensaje) más suma.
 - **Te refirió**: en la ficha de quien puede referirte. Marca el referido de la tarjeta (`referral`, con `referralBy` = su perfil) y lo deja por lo menos en «Respondió».
 - La foto de la predicción suma `alc` (alcance, dos decimales) y los eventos la propiedad `alcance`.
-- En la tarjeta, con responsables cargados, el paso «Responsables contactados: n de m» se reemplaza por una matriz: una fila por responsable, agrupada por rol, con un segmento por etapa (`src/components/tracker/ContactFunnel.tsx`). Al tocarla se abre el panel con las etapas de cada uno y lo que suma su próximo paso. Capturas: `responsables-matriz.png`, `responsables-etapas.png`.
+- En la tarjeta, con responsables cargados, el paso «Responsables contactados: n de m» se reemplaza por un bloque **cerrado por defecto** (`src/components/tracker/ContactFunnel.tsx`): «n de m contactados · k respuestas», una barra por etapa y un botón «Invitá / Escribile a {nombre} en LinkedIn» que abre el perfil de quien más suma (el mismo que nombra la estimación) y copia la invitación si la extensión la dejó escrita. Al volver pregunta «¿Le mandaste…?» para marcarlo. «Ver los N» despliega la matriz (una fila por responsable, por rol, un segmento por etapa); tocarla abre el panel con las etapas. Capturas: `responsables-matriz.png` (cerrado), `responsables-abierto.png`, `responsables-etapas.png`.
 
 ## Decisiones
 
