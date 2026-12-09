@@ -9,6 +9,25 @@
 /** Cómo está la elegibilidad de la persona para el aviso. «desconocida» nunca cuenta como confirmada. */
 export type EligibilityLevel = "elegible" | "por_confirmar" | "desconocida" | "requisito_incumplido" | "no_elegible";
 
+/** Rol de un responsable para el contacto graduado (v2): quien decide, quien recluta o quien puede referirte. */
+export type OutreachRole = "decide" | "recluta" | "refiere";
+/** Hasta dónde llegó la persona con un responsable. Sin contactar no aparece: no suma. */
+export type OutreachStage = "enviada" | "mensaje" | "respondio";
+
+/**
+ * Contacto graduado (desde la v2): cada responsable aporta según su rol y su etapa.
+ *   alcance  = 1 − ∏ (1 − rol · etapa)        (rendimientos decrecientes)
+ *   contacto = 1 + (máximo − 1) · alcance
+ */
+export type GradedOutreach = {
+  /** Multiplicador de odds con alcance 1. */
+  maxOddsMultiplier: number;
+  roleWeights: Record<OutreachRole, number>;
+  stageWeights: Record<OutreachStage, number>;
+  /** Alcance cuando la persona marcó el paso a mano, sin responsables cargados (como un mensaje a quien decide). */
+  manualReach: number;
+};
+
 export type OddsConfig = {
   /** Identificador estable (sólo minúsculas, números y guiones bajos: viaja en los eventos). */
   version: string;
@@ -20,8 +39,10 @@ export type OddsConfig = {
   fitDoublingInterval: number;
   /** CV a medida generado por Maru para esta vacante (multiplica las odds). */
   cvOddsMultiplier: number;
-  /** Contacto confirmado con quien recluta o decide. */
+  /** Contacto confirmado con quien recluta o decide (v1: sí o no). Desde la v2 lo reemplaza `outreach`. */
   outreachOddsMultiplier: number;
+  /** Contacto graduado por responsable (v2). Sin esto, el contacto es sí o no. */
+  outreach?: GradedOutreach;
   /** Referido confirmado: reemplaza al contacto, no se suma. */
   referralOddsMultiplier: number;
   /** Ajuste por elegibilidad. «no_elegible» no tiene factor: la estimación se suprime. */
@@ -119,10 +140,38 @@ export const ODDS_MODEL_V1: OddsConfig = {
   sources: BENCHMARK_SOURCES.map((s) => s.id),
 };
 
+/**
+ * Versión 2 (09/12/2026, pedido del dueño): el contacto deja de ser sí o no. Cada responsable suma según su rol y
+ * hasta dónde llegó (invitación, mensaje, respuesta). Pesos calibrados para que 6 invitaciones den lo mismo que el
+ * ×1,6 de la v1; con un mensaje a cada uno llega cerca de ×2,7. El referido sigue reemplazando al contacto.
+ */
+export const ODDS_MODEL_V2: OddsConfig = {
+  ...ODDS_MODEL_V1,
+  version: "entrevista_v2",
+  outreach: {
+    maxOddsMultiplier: 3,
+    roleWeights: { decide: 1, recluta: 0.8, refiere: 0.5 },
+    stageWeights: { enviada: 0.1, mensaje: 0.35, respondio: 0.8 },
+    manualReach: 0.35,
+  },
+};
+
 /** La versión que usa hoy el producto. */
-export const ODDS_MODEL = ODDS_MODEL_V1;
+export const ODDS_MODEL = ODDS_MODEL_V2;
 
 const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+const weight = (n: unknown) => positive(n) && (n as number) <= 1;
+
+function validOutreach(o: GradedOutreach | undefined): boolean {
+  if (!o) return true;
+  return (
+    positive(o.maxOddsMultiplier) &&
+    o.maxOddsMultiplier >= 1 &&
+    Object.values(o.roleWeights).every(weight) &&
+    Object.values(o.stageWeights).every(weight) &&
+    weight(o.manualReach)
+  );
+}
 
 /** Una configuración usable: probabilidad base entre 0 y 1, intervalos y multiplicadores positivos y finitos. */
 export function validConfig(c: OddsConfig): boolean {
@@ -137,6 +186,7 @@ export function validConfig(c: OddsConfig): boolean {
     positive(c.outreachOddsMultiplier) &&
     positive(c.referralOddsMultiplier) &&
     Object.values(c.eligibilityFactors).every(positive) &&
+    validOutreach(c.outreach) &&
     positive(c.outcomeWindowDays)
   );
 }

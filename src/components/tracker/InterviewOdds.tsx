@@ -20,6 +20,7 @@ const nf = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 1, maximumFra
 export const pct = (p: number) => (p < 0.001 ? "<0,1%" : `${nf.format(p * 100)}%`);
 export const pts = (pp: number) => `+${nf.format(Math.max(0, pp))} puntos`;
 const factor = (n: number) => `×${String(n).replace(".", ",")}`;
+const num = (n: number) => String(n).replace(".", ",");
 
 const ACTION_TEXT: Record<"cv" | "contacto", string> = {
   cv: "con tu CV a medida",
@@ -41,13 +42,24 @@ export function FitLine({ it }: { it: TrackItem }) {
   );
 }
 
-function nextText(next: ActionGain | null, remaining: ActionGain[]): string | null {
+type NextContact = { name: string; stage: "enviada" | "mensaje" };
+
+function nextText(next: ActionGain | null, remaining: ActionGain[], who?: NextContact): string | null {
   if (!next) return null;
   if (next.action === "postular") {
     const after = remaining.find((r) => r.action === "contacto");
     return after?.gainPp ? `Siguiente: postularte. Después, ${pts(after.gainPp)} ${ACTION_TEXT.contacto}.` : "Siguiente: postularte. La estimación cuenta desde el envío.";
   }
-  return next.gainPp === null ? null : `${pts(next.gainPp)} ${ACTION_TEXT[next.action]}`;
+  if (next.gainPp === null) return null;
+  if (next.action === "contacto" && who) return `${pts(next.gainPp)} si ${who.stage === "enviada" ? "le mandás la invitación a" : "le escribís un mensaje a"} ${who.name}`;
+  return `${pts(next.gainPp)} ${ACTION_TEXT[next.action]}`;
+}
+
+/** Sin acciones pendientes: qué decir según lo que pasó. */
+function doneText(view: Extract<OddsView, { kind: "estimacion" }>): string {
+  if (view.referral) return "Tenés un referido confirmado: ya cuenta en la estimación.";
+  if (view.awaitingReplies) return "Les escribiste a todos. Ahora sube con cada respuesta.";
+  return "Completaste las acciones recomendadas.";
 }
 
 /** El número que cambia aparece con un fundido corto (nada si la persona pidió menos movimiento). */
@@ -139,7 +151,7 @@ function Body({ view, hint }: { view: OddsView; hint?: FitHint }) {
   const { current, achievable, next, remaining } = view.plan;
   const ratio = achievable > 0 ? Math.min(1, current / achievable) : 1;
   const done = remaining.length === 0;
-  const line = nextText(next, remaining) ?? (done ? (view.referral ? "Tenés un referido confirmado: ya cuenta en la estimación." : "Completaste las acciones recomendadas.") : null);
+  const line = nextText(next, remaining, view.nextContact) ?? (done ? doneText(view) : null);
   return (
     <>
       <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
@@ -201,11 +213,23 @@ function Method({ id, it, view }: { id: string; it: TrackItem; view: OddsView })
             {est ? `Tu encaje con el aviso es ${Math.round(est.fit)}. ` : ""}Cada {c.fitDoublingInterval} puntos arriba de {c.referenceFit} duplican las chances; abajo, las reducen.
           </li>
           <li>CV a medida que Maru generó para esta vacante: {factor(c.cvOddsMultiplier)} en las chances.</li>
-          <li>
-            Contacto confirmado con quien recluta o decide: {factor(c.outreachOddsMultiplier)}. Un referido confirmado: {factor(c.referralOddsMultiplier)}, en lugar del contacto.
-          </li>
+          {c.outreach ? (
+            <li>
+              Contacto: cada responsable suma según su rol (decide {num(c.outreach.roleWeights.decide)} · recluta {num(c.outreach.roleWeights.recluta)} · puede
+              referirte {num(c.outreach.roleWeights.refiere)}) y hasta dónde llegaste (invitación {num(c.outreach.stageWeights.enviada)} · mensaje{" "}
+              {num(c.outreach.stageWeights.mensaje)} · respondió {num(c.outreach.stageWeights.respondio)}). Cada uno nuevo suma un poco menos; con todos va
+              hasta {factor(c.outreach.maxOddsMultiplier)}
+              {est ? `, y hoy está en ${factor(Math.round(est.outreachFactor * 100) / 100)}` : ""}. Un referido confirmado: {factor(c.referralOddsMultiplier)}, en
+              lugar del contacto.
+            </li>
+          ) : (
+            <li>
+              Contacto confirmado con quien recluta o decide: {factor(c.outreachOddsMultiplier)}. Un referido confirmado: {factor(c.referralOddsMultiplier)}, en lugar del
+              contacto.
+            </li>
+          )}
           {elig !== null && <li>Elegibilidad sin confirmar o con un requisito en duda: {factor(elig)}.</li>}
-          <li>Postularte es la condición para que la estimación valga: no suma por sí sola.</li>
+          <li>Postularte es la condición para que la estimación valga: no suma por sí sola. El potencial supone un mensaje a cada responsable; que respondan lo supera.</li>
         </ul>
         <p className="mt-1 text-ink/50">Las chances se multiplican como odds y después se pasan a porcentaje. Los «puntos» son puntos porcentuales.</p>
       </div>

@@ -40,6 +40,8 @@ export type TrackItem = {
   eligibility?: TrackEligibility;
   /** La persona confirmó que alguien de la empresa la refirió (fecha). Mandar un mensaje no es un referido. */
   referral?: number;
+  /** Link del perfil del responsable que la refirió, si lo marcó desde su ficha («Te refirió»). */
+  referralBy?: string;
   /** Por qué se cerró (en Descartadas): la rechazaron, la retiró o se cerró la búsqueda. */
   closedReason?: ClosedReason;
   /** La primera vez que llegó a cada estado (para medir la entrevista dentro de los 60 días del envío). */
@@ -272,6 +274,7 @@ export function upsertInto(items: TrackItem[], input: TrackInput, now = Date.now
     ...(fit ? { fit } : {}),
     ...(eligibility ? { eligibility } : {}),
     ...(prev?.referral ? { referral: prev.referral } : {}),
+    ...(prev?.referral && prev.referralBy ? { referralBy: prev.referralBy } : {}),
     ...(prev?.closedReason && status === "descartada" ? { closedReason: prev.closedReason } : {}),
     ...(!prev || prev.status !== status ? { statusAt: stampStatus(prev?.statusAt, status, now) } : prev.statusAt ? { statusAt: prev.statusAt } : {}),
     ...(prev?.prediction ? { prediction: prev.prediction } : {}),
@@ -441,12 +444,18 @@ export function setFit(id: string, data: Pick<TrackInput, "fit" | "eligibility">
   patch(id, (it) => ({ ...it, fit, ...(data.eligibility ? { eligibility: data.eligibility } : {}) }));
 }
 
-/** La persona confirma (o deshace) que alguien de la empresa la refirió. */
-export function setReferral(id: string, on: boolean): void {
+/**
+ * La persona confirma (o deshace) que alguien de la empresa la refirió. `by`: el responsable que la refirió, si lo
+ * marcó desde su ficha; ese responsable queda por lo menos en «Respondió».
+ */
+export function setReferral(id: string, on: boolean, by?: string): void {
   patch(id, (it) => {
-    const { referral: _drop, ...rest } = it;
+    const { referral: _drop, referralBy: _by, ...rest } = it;
     void _drop;
-    return on ? { ...rest, referral: it.referral ?? Date.now() } : rest;
+    void _by;
+    if (!on) return rest;
+    const contacts = by ? it.contacts?.map((c) => (c.url === by && CONTACT_RANK[c.status] < CONTACT_RANK.respondio ? { ...c, status: "respondio" as const, at: Date.now() } : c)) : it.contacts;
+    return { ...rest, ...(contacts ? { contacts } : {}), referral: it.referral ?? Date.now(), ...(by ? { referralBy: by } : {}) };
   });
 }
 

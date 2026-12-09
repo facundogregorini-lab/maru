@@ -34,11 +34,30 @@ Elegibilidad: elegible 1,00 · por confirmar 0,70 · desconocida 0,85 · requisi
 
 Los coeficientes son **hipótesis de producto**, no efectos causales. Para cambiarlos se crea `ODDS_MODEL_V2` (no se edita la v1) y se apunta `ODDS_MODEL` a la nueva: cada predicción guarda su versión.
 
+## Modelo `entrevista_v2` (vigente desde 09/12/2026)
+
+Pedido del dueño: ver en la tarjeta en qué etapa está cada responsable y que la estimación dependa de ese avance. Igual a la v1 salvo el contacto, que deja de ser sí o no:
+
+```
+alcance   = 1 − ∏ (1 − rol · etapa)          sobre los responsables activos (sin descartados)
+contacto  = referido confirmado ? 3,00 : 1 + 2 · alcance        (de ×1 a ×3)
+rol       = decide 1 · recluta 0,8 · puede referirte 0,5
+etapa     = invitación 0,10 · mensaje 0,35 · respondió 0,80 · sin contactar 0
+```
+
+- Rol según `kind` de la extensión (`src/lib/odds/card.ts`, `ROLE_OF`): decide = hiring manager, líder del área, probable jefe directo; recluta = recruiter, people, recruiting, recruiting de liderazgo; refiere = puede referirte, puede presentarte, par, equipo (y cualquier tipo nuevo). En la v1 pares y referentes no contaban; ahora suman poco.
+- Calibrado para que 6 invitaciones (2 + 2 + 2) den ×1,76, cerca del ×1,6 de la v1. Un mensaje a cada uno: ×2,7.
+- Marcar «Responsables contactados» a mano sin responsables cargados vale como un mensaje a quien decide (alcance 0,35).
+- **Potencial** = un mensaje a cada responsable (lo que depende de la persona). Que respondan lo supera. La próxima acción nombra al responsable cuyo paso siguiente (invitación o mensaje) más suma.
+- **Te refirió**: en la ficha de quien puede referirte. Marca el referido de la tarjeta (`referral`, con `referralBy` = su perfil) y lo deja por lo menos en «Respondió».
+- La foto de la predicción suma `alc` (alcance, dos decimales) y los eventos la propiedad `alcance`.
+- En la tarjeta, con responsables cargados, el paso «Responsables contactados: n de m» se reemplaza por una matriz: una fila por responsable, agrupada por rol, con un segmento por etapa (`src/components/tracker/ContactFunnel.tsx`). Al tocarla se abre el panel con las etapas de cada uno y lo que suma su próximo paso. Capturas: `responsables-matriz.png`, `responsables-etapas.png`.
+
 ## Decisiones
 
 - **Encaje, no calidad del CV.** Sale del desglose de Match: rol + nivel + requisitos, sin preferencias (modalidad, salario, contrato: lo que la persona quiere, no lo que sabe). Requisitos sin datos no cuentan (`conocido: false`). Sin rol medido no hay encaje: la tarjeta dice «Sin estimar». En el Radar, experiencia y seniority. El CV a medida nunca cambia el encaje, así no se cuenta dos veces.
 - **CV a medida**: sólo el artefacto `cv` que deja la postulación al generar el CV con éxito. Marcarlo a mano («Ya lo hice») no suma y no se vuelve a proponer.
-- **Contacto**: sólo cuando la persona marcó «Invitación enviada», «Mensaje enviado» o «Respondió» con alguien que recluta o decide (hiring manager, recruiter, people, líder del área, jefe directo, recruiting), o marcó el paso a mano. Encontrar contactos o tener la invitación escrita no cuenta. Pares y «puede referirte» no cuentan.
+- **Contacto (v1)**: sólo cuando la persona marcó «Invitación enviada», «Mensaje enviado» o «Respondió» con alguien que recluta o decide (hiring manager, recruiter, people, líder del área, jefe directo, recruiting), o marcó el paso a mano. Encontrar contactos o tener la invitación escrita no cuenta. Pares y «puede referirte» no cuentan.
 - **Referido**: casilla en el panel «i», separada del contacto. Mandar un mensaje no es un referido.
 - **Postularse** es condición, no multiplicador. Antes de enviar se lee «si te postulás». Después de enviar el CV deja de ser acción pendiente (ya no se puede cambiar).
 - **Orden de acciones**: CV → postularse → contacto, aunque el contacto sume más. El potencial nunca supone un referido. Las ganancias van en puntos porcentuales.

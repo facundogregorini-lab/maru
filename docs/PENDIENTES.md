@@ -14,6 +14,8 @@ Pedido del dueño: revisar cómo se actualiza la base. Al 07/12: 12.613 búsqued
 Pedido del dueño: en cada tarjeta del Seguimiento, la probabilidad estimada de una primera entrevista, el potencial y lo que suma la próxima acción, con un modelo determinístico y versionado. Detalle, decisiones y calibración: `docs/PROB-ENTREVISTA.md`.
 
 - [x] **Modelo, encaje, tarjeta, eventos y calibración** (PR #311, mergeada a `main` el 08/12/2026 con aprobación del dueño). `src/lib/odds/*`, `src/components/tracker/InterviewOdds.tsx`; Match, Radar y la postulación pasan el encaje (rol + nivel + requisitos, sin preferencias) y la elegibilidad a la tarjeta. Tests: `tests/interview-odds.test.ts`. Capturas: `docs/capturas/prob-entrevista/`.
+- [x] **Embudo de responsables y modelo `entrevista_v2`** (09/12/2026, pedido del dueño tras aprobar la propuesta visual): cada responsable con su etapa en la tarjeta (matriz + panel con etapas y «Te refirió») y el contacto graduado por rol y etapa. Ver `docs/PROB-ENTREVISTA.md`.
+- [ ] Que la extensión detecte sola «Mensaje» y «Respondió» en la bandeja de LinkedIn (hoy se marcan a mano en el panel).
 - [ ] Confirmar en producción el módulo en tarjetas reales y que lleguen los eventos `prob_*` a PostHog.
 - [x] **Encaje de las tarjetas viejas** (08/12/2026, pedido del dueño): el Seguimiento puntúa solo, por reglas y sin IA, las que vinieron de Match; las demás dicen por qué no hay estimación. Ver `docs/PROB-ENTREVISTA.md`.
 - [ ] Sumar seniority y lugar a la foto de la predicción para cortar la calibración por segmento.
