@@ -1,5 +1,11 @@
 # Estado y próximos pasos de Maru
 
+## Postulación: «Algo falló del lado de la IA» al analizar la vacante (11/12/2026)
+
+- Desde la etapa 2 del CV V2 (#306, 08/12), `/api/analyze` fallaba en todos los pedidos: la API devolvía 400 «The compiled grammar is too large» porque el schema del análisis más la lectura de la vacante superaba el tope de la salida estructurada. En los logs de Vercel no hubo ni un análisis exitoso entre el 08/12 y el 11/12.
+- Arreglo: dos llamadas en paralelo. `AnalysisSchema` con el CV y la vacante (`ANALYZE_SYSTEM`) y `VacanteIASchema` sólo con la vacante (`VACANTE_SYSTEM`); se unen antes de `normalizarAnalisis`. La publicación se baja una sola vez.
+- Pendiente: confirmar en producción que no vuelve el 400 (buscar «compiled grammar» en los logs). Si otro schema crece mucho, partirlo igual.
+
 ## Catálogo de Match: búsquedas de Argentina (08/12/2026)
 
 Pedido del dueño: revisar cómo se actualiza la base. Al 07/12: 12.613 búsquedas abiertas (agrupadas), 7.387 elegibles desde Argentina y 5.950 ubicadas en Argentina, que vienen bajando (6.370 el 02/12; presenciales de 1.341 a 1.087) porque se cerró lo que trajo Apify y Google Jobs no sumó nada esta semana.

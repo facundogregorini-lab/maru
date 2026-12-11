@@ -129,7 +129,11 @@ export const ElegibilidadSchema = z.object({
   cita: z.string().describe("La frase de la publicación de donde sale (hasta 160 caracteres)"),
 });
 
-export const AnalysisIASchema = AnalysisSchema.extend({
+/**
+ * Lectura de la vacante. Va en una llamada aparte del análisis: juntas superan el tope de
+ * gramática de la salida estructurada de la API ("compiled grammar is too large").
+ */
+export const VacanteIASchema = z.object({
   requisitos: z
     .array(RequisitoIASchema)
     .describe("6-14 requisitos del puesto: calificaciones obligatorias, deseables, responsabilidades centrales, nivel y alcance, dominio e industria, competencias. Sin permisos de trabajo ni ubicación: eso va en elegibilidad"),
@@ -143,6 +147,7 @@ export const AnalysisIASchema = AnalysisSchema.extend({
     .array(z.object({ texto: z.string(), explicita: z.boolean().describe("true si la publicación lo dice; false si es una lectura tuya") }))
     .describe("2-5 prioridades de contratación: qué problema viene a resolver esta persona"),
 });
+export const AnalysisIASchema = AnalysisSchema.extend(VacanteIASchema.shape);
 export type RequisitoIA = z.infer<typeof RequisitoIASchema>;
 /** Requisito ya normalizado por código: id estable y peso (los pesos suman 100). */
 export type RequisitoVacante = RequisitoIA & { id: string; peso: number };
