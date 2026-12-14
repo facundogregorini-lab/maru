@@ -100,7 +100,9 @@
     const status = res.ok && data && typeof data.httpStatus === "number" ? data.httpStatus : res.status;
     if (status >= 400) {
       const upgrade = data.code === "PLAN_LIMIT" && data.upgradeUrl ? [{ label: "Ver planes", href: new URL(data.upgradeUrl, base).href }] : [];
-      const err = new UserError(data.error || `Algo falló del lado de Maru (error ${status}).`, upgrade);
+      // Sin la sesión de Maru en este Chrome: la búsqueda de contactos usa IA y exige cuenta.
+      const login = data.code === "AUTH_REQUIRED" ? [{ label: "Ingresar en Maru", href: new URL(data.loginUrl || "/api/auth/google?next=/extension", base).href }] : [];
+      const err = new UserError(data.error || `Algo falló del lado de Maru (error ${status}).`, [...login, ...upgrade]);
       err.status = status;
       err.code = data.code || "";
       throw err;

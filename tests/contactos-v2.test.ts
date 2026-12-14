@@ -19,6 +19,7 @@ import {
   type Vacante,
 } from "@/lib/contactos2";
 import { CONTACTOS_PROMPT_VERSION, CONTACTOS_V2_FICHAS_SYSTEM } from "@/lib/contactos-prompts";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -33,7 +34,7 @@ const fichasRoute = await import("@/app/api/contactos/v2/fichas/route");
 beforeEach(() => askStructured.mockReset());
 
 function post(body: unknown, version = EXTENSION_VERSION) {
-  return new Request("http://localhost/api/contactos/v2", { method: "POST", headers: { "content-type": "application/json", "X-Maru-Version": version }, body: JSON.stringify(body) });
+  return new Request("http://localhost/api/contactos/v2", { method: "POST", headers: signedIn({ "content-type": "application/json", "X-Maru-Version": version }), body: JSON.stringify(body) });
 }
 
 /* ---------- Caso A: Anthropic, Marketing Manager, Tech Partnerships ---------- */

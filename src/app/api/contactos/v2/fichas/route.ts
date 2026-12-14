@@ -1,4 +1,4 @@
-import { withAccountModel } from "@/lib/billing/http";
+import { extensionLoginRequired, withAccountModel } from "@/lib/billing/http";
 import { UserFacingError, askStructured, errorResponse } from "@/lib/claude";
 import { FICHAS_EDITORIAL_PATHS, FichasRequestSchema, FichasSchema, fichasBlocks, finalizeFichas } from "@/lib/contactos2";
 import { CONTACTOS_PROMPT_VERSION, CONTACTOS_V2_FICHAS_SYSTEM } from "@/lib/contactos-prompts";
@@ -14,6 +14,7 @@ export const maxDuration = 300;
  * nota y mensaje). La persona revisa y envía cada invitación. El cupo se cuenta en el paso 1.
  */
 export const POST = (req: Request) =>
+  extensionLoginRequired(req) ??
   withAccountModel(req, async () =>
     // 0.8.2: la extensión pide la respuesta en camino (`streamJson`) porque Chrome corta los pedidos largos.
     req.headers.get("X-Maru-Stream") === "1" ? streamJson(() => handlePost(req)) : handlePost(req),

@@ -32,7 +32,7 @@ const FAQ = [
   },
   {
     q: "¿Necesito una cuenta?",
-    a: "Podés explorar búsquedas sin cuenta. Para sincronizar tus datos, descargar documentos y usar las herramientas del plan necesitás ingresar. Entrás con tu cuenta de Google, sin contraseña.",
+    a: "Podés explorar búsquedas sin cuenta. Para usar las herramientas con IA (leer tu CV, postulación, carta, entrevista, video y la extensión), sincronizar tus datos y descargar documentos necesitás ingresar. Entrás con tu cuenta de Google, sin contraseña.",
   },
 ];
 

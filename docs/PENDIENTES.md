@@ -1,5 +1,18 @@
 # Estado y próximos pasos de Maru
 
+## Login obligatorio para todo lo que gasta IA (14/12/2026)
+
+Pedido del dueño tras ver ~2.800 visitas de bots (Beijing, Santa Clara y Singapur) a `/busquedas/<id>` entre el 03/12 y el 13/12. Esas fichas no llaman a la IA (salen del catálogo y del sitemap), pero el dueño pidió cerrar todo lo que gasta.
+
+- [x] `planGuard` exige sesión siempre, con el cobro encendido o apagado (antes, con el cobro apagado, dejaba pasar sin cuenta). Cubre analyze, generate, cv/*, carta/*, bullet, entrevista/*, video/*, copiloto y postulacion/match.
+- [x] `requireLogin` nuevo en `/api/profile` (leer el CV con IA). Lo usan Postulación, CV, Carta y Match: sin cuenta se abre el diálogo de Google y la llamada sigue sola.
+- [x] Extensión: `extensionGuard` y `extensionLoginRequired` exigen la sesión de Maru en ese Chrome para autofill y contactos (plan, v2/plan, v2/fichas, v2/reescribir, elegir). Se termina el cupo anónimo por instalación. La respuesta trae `loginUrl` y la extensión muestra «Ingresar en Maru» (en el código; falta publicar una versión nueva en la Chrome Web Store, las instaladas muestran sólo el mensaje).
+- [x] `/api/match/ranking`: el afinado con IA sólo corre con sesión. Sin cuenta queda el orden por reglas y `ia.requiereIngreso: true`.
+- [x] Radar y Recruiters ya exigían cuenta. Crons y worker usan su secreto. Las alertas por mail (Resend) siguen sin cuenta: es la suscripción con link de baja.
+- [ ] **Dueño:** Remotive permite sus avisos con «ranking sin registro» (`docs/match.md`). Las fichas y el ranking por reglas siguen públicos, pero armar el perfil de Match ahora pide ingresar. Decidir si se deshabilita Remotive o se agrega un perfil manual sin IA.
+- [ ] Publicar la extensión con el botón «Ingresar en Maru».
+- [ ] Firewall de Vercel (14/12): regla que bloquea `/busquedas/*` desde China, Singapur y Santa Clara. PostHog filtra ese tráfico en los filtros de cuentas internas.
+
 ## Postulación: «Algo falló del lado de la IA» al analizar la vacante (11/12/2026)
 
 - Desde la etapa 2 del CV V2 (#306, 08/12), `/api/analyze` fallaba en todos los pedidos: la API devolvía 400 «The compiled grammar is too large» porque el schema del análisis más la lectura de la vacante superaba el tope de la salida estructurada. En los logs de Vercel no hubo ni un análisis exitoso entre el 08/12 y el 11/12.

@@ -9,6 +9,7 @@ import { applyBoard, buildOpportunities, emptyInventory } from "@/lib/match/inve
 import { resetInventoryCache } from "@/lib/match/load";
 import { SOURCES, enabledSources } from "@/lib/match/sources";
 import { BOARDS, basePrefs, dataProfile, fakeFetch, fixture, noInteractions, noSleep } from "./match-helpers";
+import { sessionCookie } from "./session-helpers";
 
 const opts = (routes: Record<string, unknown>) => ({ fetchImpl: fakeFetch(routes).impl, sleep: noSleep, retries: 0 });
 let invPath = "";
@@ -60,8 +61,12 @@ describe("API de ranking: privacidad", () => {
     const prev = process.env.ANTHROPIC_API_KEY;
     try {
       process.env.ANTHROPIC_API_KEY = "test-key";
-      const quick = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions, ia: false }))).json();
+      const quick = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions, ia: false }, sessionCookie()))).json();
       expect(quick.ia).toEqual({ disponible: true, aplicada: false, actualizada: null });
+      // Sin cuenta no hay afinado con IA (cuesta plata): queda el orden por reglas y se avisa que hace falta ingresar.
+      const anon = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions }))).json();
+      expect(anon.ia).toEqual({ disponible: false, aplicada: false, actualizada: null, requiereIngreso: true });
+      expect(anon.counts.eligible).toBe(quick.counts.eligible);
       delete process.env.ANTHROPIC_API_KEY;
       const off = await (await rankingPOST(req({ profile: dataProfile, prefs: basePrefs, interactions: noInteractions }))).json();
       expect(off.ia).toEqual({ disponible: false, aplicada: false, actualizada: null });

@@ -287,6 +287,11 @@ async function fillTab(tab, panel = false) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // Sin la sesión de Maru en este Chrome: el autocompletado usa IA y exige cuenta.
+    if (data.code === "AUTH_REQUIRED") {
+      const login = data.loginUrl || `${server}/api/auth/google?next=/extension`;
+      throw new UserError(data.error || "Para usar la extensión, ingresá en Maru con Google en este Chrome.", [{ label: "Ingresar en Maru", href: login }]);
+    }
     if (data.code === "PLAN_LIMIT") {
       await saveQuota({ remaining: 0, limit: data.limit });
       const actions = data.upgradeUrl && (await upgradeOnce()) ? [{ label: "Ver planes", href: data.upgradeUrl }] : [];

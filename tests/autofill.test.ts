@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXTENSION_VERSION } from "@/lib/extensionVersion";
 import { autofillBlocks, matchOption, normalizeAnswers } from "@/lib/autofill";
 import type { AutofillField, AutofillRequest, Profile } from "@/lib/schemas";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -50,7 +51,7 @@ const body: AutofillRequest = {
 };
 
 // La extensión manda su versión; sin ella la ruta pide actualizar.
-const headers = { "X-Maru-Version": EXTENSION_VERSION };
+const headers = signedIn({ "X-Maru-Version": EXTENSION_VERSION });
 const req = (b: unknown) => new Request("http://test/api/autofill", { method: "POST", headers, body: JSON.stringify(b) });
 
 beforeEach(() => askStructured.mockReset());

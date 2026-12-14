@@ -39,5 +39,11 @@ const MOTIVOS: Record<string, string> = {
   "/api/carta": "escribir tu carta",
   "/api/video/guion": "armar tu guion de video",
   "/api/entrevista/preparar": "practicar tu entrevista",
+  "/api/entrevista/turno": "practicar tu entrevista",
+  "/api/entrevista/informe": "ver el informe de tu entrevista",
+  "/api/carta/parrafo": "reescribir tu carta",
+  "/api/video/feedback": "recibir la devolución de tu video",
+  "/api/copiloto": "hablar con Maru",
+  "/api/postulacion/match": "medir tu postulación",
 };
 export const motivoDe = (url: string) => MOTIVOS[url] ?? "seguir";

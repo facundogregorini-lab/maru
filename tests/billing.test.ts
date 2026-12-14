@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signedIn } from "./session-helpers";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 beforeEach(() => { vi.resetModules(); });
@@ -315,16 +316,37 @@ describe("extensión y promo de lanzamiento", () => {
     expect(await s.allowAnonymousUsage("instalacion-aaaaaaaa", "1.1.1.1", "autofill", lunes + 86400_000)).toBe(true);
   });
 
-  it("el autocompletado dice cuántos usos quedan y responde 429 al pasar el cupo gratis", async () => {
+  it("el autocompletado exige la sesión de Maru, dice cuántos usos quedan y responde 429 al pasar el cupo gratis", async () => {
     await setup();
     vi.stubGlobal("fetch", vi.fn());
     const { extensionGuard } = await import("@/lib/billing/http");
-    const req = () => new Request("https://maru.test/api/autofill", { method: "POST", headers: { "X-Maru-Install": "instalacion-bbbbbbbb", "x-forwarded-for": "3.3.3.3" } });
+    const anon = new Request("https://maru.test/api/autofill", { method: "POST", headers: { "X-Maru-Install": "instalacion-bbbbbbbb", "x-forwarded-for": "3.3.3.3" } });
+    const sinCuenta = await extensionGuard(anon);
+    expect(sinCuenta.blocked?.status).toBe(401);
+    expect(await sinCuenta.blocked!.json()).toMatchObject({ code: "AUTH_REQUIRED", loginUrl: expect.stringContaining("/api/auth/google?next=/extension") });
+    // La extensión pide desde chrome-extension://: se acepta la cookie aunque el origen sea otro.
+    const req = () => new Request("https://maru.test/api/autofill", { method: "POST", headers: signedIn({ origin: "chrome-extension://abc", "X-Maru-Install": "instalacion-bbbbbbbb" }) });
     // Cada uso devuelve cuántos quedan: 3, 2, 1, 0.
     for (let i = 0; i < 4; i++) expect(await extensionGuard(req())).toEqual({ blocked: null, remaining: 3 - i, limit: 4 });
     const { blocked } = await extensionGuard(req());
     expect(blocked?.status).toBe(429);
     expect(await blocked!.json()).toMatchObject({ code: "PLAN_LIMIT", remaining: 0, limit: 4 });
+  });
+
+  it("las rutas con IA exigen cuenta aunque el cobro esté apagado", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BILLING_ENABLED", "false");
+    const { planGuard, requireLogin, extensionGuard } = await import("@/lib/billing/http");
+    const anon = new Request("https://maru.test/api/analyze", { method: "POST" });
+    expect((await planGuard(anon))?.status).toBe(401);
+    expect(requireLogin(anon)?.status).toBe(401);
+    expect((await extensionGuard(anon)).blocked?.status).toBe(401);
+    const conCuenta = new Request("https://maru.test/api/analyze", { method: "POST", headers: signedIn() });
+    expect(await planGuard(conCuenta)).toBeNull();
+    expect(requireLogin(conCuenta)).toBeNull();
+    expect((await extensionGuard(conCuenta)).blocked).toBeNull();
+    // Desde otro sitio la cookie no alcanza para la web (la extensión tiene su propio control).
+    const otroSitio = new Request("https://maru.test/api/analyze", { method: "POST", headers: signedIn({ origin: "https://evil.test" }) });
+    expect(requireLogin(otroSitio)?.status).toBe(401);
   });
 
   it("la promo es sólo el primer mes: se cobra $3.900 y la suscripción pasa a $10.000 al acreditarse", async () => {

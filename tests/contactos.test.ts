@@ -14,6 +14,7 @@ import {
   type ContactoElegido,
 } from "@/lib/contactos";
 import { CONTACTOS_SYSTEM } from "@/lib/prompts";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -27,7 +28,7 @@ const elegir = await import("@/app/api/contactos/elegir/route");
 const vacante = "Buscamos Growth Analyst para el equipo de Growth de Rebill. Vas a trabajar con el Head of Growth en experimentos de adquisición y retención. ".repeat(3);
 
 function post(body: unknown, version = EXTENSION_VERSION) {
-  return new Request("http://localhost/api/contactos", { method: "POST", headers: { "content-type": "application/json", "X-Maru-Version": version }, body: JSON.stringify(body) });
+  return new Request("http://localhost/api/contactos", { method: "POST", headers: signedIn({ "content-type": "application/json", "X-Maru-Version": version }), body: JSON.stringify(body) });
 }
 
 const card = (slug: string, texto: string, busqueda: ContactCard["busqueda"] = "hiring_manager"): ContactCard => ({ url: `https://www.linkedin.com/in/${slug}/?miniProfileUrn=abc`, texto, busqueda });
