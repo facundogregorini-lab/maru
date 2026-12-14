@@ -1,4 +1,4 @@
-import { withAccountModel } from "@/lib/billing/http";
+import { billingSession, withAccountModel } from "@/lib/billing/http";
 import { RankingRequestSchema, invalidFields, type ExternalJob } from "@/lib/match/api-schemas";
 import { workplaceFromText } from "@/lib/match/connectors";
 import { analyzeStandalone, buildOpportunities } from "@/lib/match/inventory";
@@ -47,7 +47,9 @@ async function handlePost(req: Request) {
 
     const opportunities = [...inv.opportunities, ...ownOpps];
     // La web pide primero sin IA (resultados en segundos) y después el afinado, que puede tardar más.
-    const available = rerankEnabled();
+    // El afinado llama a la IA: sólo con sesión. Sin cuenta queda el orden por reglas, que no cuesta nada.
+    const signedIn = !!billingSession(req);
+    const available = rerankEnabled() && signedIn;
     const ai = available && ia !== false;
     const ranked = rankOpportunities({
       opportunities,
@@ -71,7 +73,7 @@ async function handlePost(req: Request) {
       {
         ...result,
         // `actualizada`: cuándo corrió el afinado completo; hasta 24 horas después se reusa sin volver a llamar a la IA.
-        ia: { disponible: available, aplicada: ai, actualizada: refreshedAt ? new Date(refreshedAt).toISOString() : null },
+        ia: { disponible: available, aplicada: ai, actualizada: refreshedAt ? new Date(refreshedAt).toISOString() : null, ...(rerankEnabled() && !signedIn ? { requiereIngreso: true } : {}) },
         inventory: {
           generatedAt: inv.generatedAt,
           open: inv.opportunities.filter((o) => o.status === "abierta").length,

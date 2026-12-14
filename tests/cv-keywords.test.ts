@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanProposals } from "@/lib/keywords";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -15,7 +16,7 @@ const body = {
   palabras: ["SQL", "Looker"],
   experiencias: [{ id: "e1", cargo: "Analista", empresa: "Tucán", logros: ["Armé reportes semanales de ventas"] }],
 };
-const req = (b: unknown) => new Request("http://test/api/cv/keywords", { method: "POST", body: JSON.stringify(b) });
+const req = (b: unknown) => new Request("http://test/api/cv/keywords", { method: "POST", headers: signedIn(), body: JSON.stringify(b) });
 
 describe("cleanProposals", () => {
   it("descarta frases sin la palabra, con corchetes o en experiencias que no existen", () => {

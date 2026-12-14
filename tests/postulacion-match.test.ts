@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { measuredMatch } from "@/lib/fitProgress";
 import type { HandoffMatch } from "@/lib/match/clientStore";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -35,7 +36,7 @@ describe("measuredMatch", () => {
   });
 });
 
-const req = (body: unknown) => new Request("http://localhost/api/postulacion/match", { method: "POST", body: JSON.stringify(body) });
+const req = (body: unknown) => new Request("http://localhost/api/postulacion/match", { method: "POST", headers: signedIn(), body: JSON.stringify(body) });
 const analysis = { puesto: "Director", empresa: "X", resumen_vacante: "r", requisitos_clave: ["SQL"], brechas: ["SQL"], preguntas: [{ id: "q1", pregunta: "¿SQL?" }] };
 const profile = { titulo: "Growth", ubicacion: "", resumen: "", aptitudes: [], experiencia: [] };
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PDF_MIME } from "@/lib/cvSource";
 import type { Profile } from "@/lib/schemas";
+import { signedIn } from "./session-helpers";
 
 // Simulamos sólo la llamada a la IA y la lectura de la vacante; la validación del CV es la real.
 const askStructured = vi.fn();
@@ -39,7 +40,7 @@ const profile: Profile = {
   certificaciones: [],
 };
 
-const req = (body: unknown) => new Request("http://test/api", { method: "POST", body: JSON.stringify(body) });
+const req = (body: unknown) => new Request("http://test/api", { method: "POST", headers: signedIn(), body: JSON.stringify(body) });
 
 beforeEach(() => askStructured.mockReset());
 

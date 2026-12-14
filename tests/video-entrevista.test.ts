@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PDF_MIME } from "@/lib/cvSource";
 import { speechStats } from "@/components/speech";
 import type { EntrevistaPlan } from "@/lib/schemas";
+import { signedIn } from "./session-helpers";
 
 const askStructured = vi.fn();
 vi.mock("@/lib/claude", async (importOriginal) => {
@@ -16,7 +17,7 @@ vi.mock("@/lib/claude", async (importOriginal) => {
 
 const pdfBase64 = readFileSync(new URL("./fixtures/cv.pdf", import.meta.url)).toString("base64");
 const source = { kind: "cv", fileBase64: pdfBase64, mimeType: PDF_MIME };
-const req = (body: unknown) => new Request("http://maru.test/api", { method: "POST", body: JSON.stringify(body) });
+const req = (body: unknown) => new Request("http://maru.test/api", { method: "POST", headers: signedIn(), body: JSON.stringify(body) });
 
 const plan: EntrevistaPlan = {
   entrevistador: { nombre: "Lucía", cargo: "Talent Acquisition" },

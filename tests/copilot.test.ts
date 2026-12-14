@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildActions, contentWords, type CopilotJob } from "@/lib/copilot";
 import { basePrefs, dataProfile } from "./match-helpers";
+import { signedIn } from "./session-helpers";
 
 const { ask } = vi.hoisted(() => ({ ask: vi.fn() }));
 vi.mock("@/lib/claude", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/claude")>()), askStructured: ask }));
@@ -21,7 +22,7 @@ vi.mock("@/lib/match/load", () => ({
 }));
 const { POST } = await import("@/app/api/copiloto/route");
 afterEach(() => vi.clearAllMocks());
-const req = (body: unknown) => new Request("http://localhost/api/copiloto", { method: "POST", body: JSON.stringify(body) });
+const req = (body: unknown) => new Request("http://localhost/api/copiloto", { method: "POST", headers: signedIn(), body: JSON.stringify(body) });
 const none = { tipo: "ir_a" as const, id: "", herramienta: "ninguna" as const, consulta: "", modalidad: "cualquiera" as const };
 const job: CopilotJob = { id: "abcdef1234", title: "React Developer", company: "Acme", locations: [], eligibility: { status: "elegible", evidence: [] }, skills: [] };
 
