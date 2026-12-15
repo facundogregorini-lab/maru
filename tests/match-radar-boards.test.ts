@@ -12,10 +12,10 @@ const source = (over: Partial<CompanySource>): CompanySource => ({
   declaredStatus: "", lastAttemptAt: null, lastSuccessAt: null, nextDueAt: null, failureCount: 0, createdAt: "2026-12-01T00:00:00Z", ...over,
 });
 
-const posting = (id: string, location: string, workplace: "remoto" | "presencial"): NormalizedPosting => ({
+const posting = (id: string, location: string, workplace: "remoto" | "presencial", descriptionText = "Lead growth."): NormalizedPosting => ({
   sourceId: "greenhouse", boardId: "greenhouse:acme", externalId: id, title: "Head of Growth", company: "Acme",
   sourceUrl: `https://boards.greenhouse.io/acme/jobs/${id}`, applyUrl: `https://boards.greenhouse.io/acme/jobs/${id}`, linkRequired: false,
-  descriptionText: "Lead growth.", descriptionComplete: false, locations: [location], countries: [], regionText: [],
+  descriptionText, descriptionComplete: false, locations: [location], countries: [], regionText: [],
   workplace: { value: workplace, from: "fuente" }, remoteFlag: workplace === "remoto", employmentType: null, salary: null,
   publishedAt: null, updatedAt: null, expiresAt: null,
 });
@@ -45,14 +45,20 @@ describe("bolsas del Radar en Match", () => {
     expect(radarBoardsFrom(null, new Set(), new Set(["ashby"]))).toEqual([]);
   });
 
-  it("de una bolsa del Radar no entran los avisos que no se pueden tomar desde Argentina", async () => {
+  it("de una bolsa del Radar no entran los avisos de otro país que no se toman ni mudándose", async () => {
     let inv: Inventory = emptyInventory("fixture");
     let state: SyncState = { lock: null, checkpoint: null };
     const board: Board = { sourceId: "greenhouse", boardId: "greenhouse:acme", slug: "acme", company: "Acme", onlyEligible: true };
     const fetchBoard = async (): Promise<BoardFetch> => ({
-      postings: [posting("1", "Buenos Aires, Argentina", "presencial"), posting("2", "Hawthorne, CA, United States", "presencial"), posting("3", "Remote", "remoto")],
+      postings: [
+        posting("1", "Buenos Aires, Argentina", "presencial"),
+        posting("2", "Hawthorne, CA, United States", "presencial"),
+        posting("3", "Remote", "remoto"),
+        posting("4", "Hawthorne, CA, United States", "presencial", "This role requires U.S. citizenship due to ITAR."),
+        posting("5", "Austin, TX, United States", "presencial", "We are unable to sponsor visas for this role."),
+      ],
       complete: true,
-      received: 3,
+      received: 5,
     });
     await runSync({
       boards: [board],
@@ -63,8 +69,9 @@ describe("bolsas del Radar en Match", () => {
       loadState: async () => structuredClone(state),
       saveState: async (s) => void (state = structuredClone(s)),
     });
-    // El remoto que no aclara región queda «por confirmar» y entra; el presencial en EE. UU., no.
-    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "3"]);
+    // El remoto que no aclara región queda «por confirmar» y entra. El presencial en EE. UU. también, para quien se
+    // mudaría; no los que exigen ciudadanía o dicen que no tramitan visa.
+    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "2", "3"]);
     // La misma bolsa desde el directorio (sin la marca) trae todo, como siempre.
     inv = emptyInventory("fixture");
     await runSync({
@@ -76,7 +83,7 @@ describe("bolsas del Radar en Match", () => {
       loadState: async () => structuredClone(state),
       saveState: async (s) => void (state = structuredClone(s)),
     });
-    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "2", "3"]);
+    expect(inv.postings.map((p) => p.externalId).sort()).toEqual(["1", "2", "3", "4", "5"]);
   });
 
   it("los avisos que el Radar ya leyó en careers propias, Personio o Workable entran como una bolsa por empresa", async () => {
@@ -112,7 +119,7 @@ describe("bolsas del Radar en Match", () => {
       loadState: async () => structuredClone(state),
       saveState: async (s) => void (state = structuredClone(s)),
     });
-    // Berlín presencial no se puede tomar desde Argentina: no entra.
-    expect(inv.postings.map((p) => p.externalId)).toEqual(["j1"]);
+    // Berlín presencial no se puede tomar desde Argentina, pero sí mudándose: entra (el ranking decide a quién mostrarlo).
+    expect(inv.postings.map((p) => p.externalId)).toEqual(["j1", "j2"]);
   });
 });

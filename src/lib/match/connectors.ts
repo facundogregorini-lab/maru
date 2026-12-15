@@ -1,6 +1,7 @@
 import { fetchJson, fetchText, postJson, type RetryOptions } from "./http";
 import { decodeEntities, fold, htmlToText } from "./text";
 import type { Field, NormalizedPosting, Salary, Workplace } from "./types";
+import { countryIso } from "./countries";
 
 /**
  * Conectores independientes: cada uno sabe pedir el listado de UNA bolsa (empresa o portal)
@@ -17,7 +18,10 @@ export type Board = {
   company?: string; // nombre para mostrar (directorio)
   /** La empresa contrata en remoto desde cualquier país: sus remotos sin región no quedan "por confirmar". */
   remoteGlobal?: boolean;
-  /** Bolsa sumada desde el Radar (radarBoards.ts): no entran los avisos que no se pueden tomar desde Argentina. */
+  /**
+   * Bolsa sumada desde el Radar (radarBoards.ts): de los avisos que no se pueden tomar desde Argentina sólo entran los
+   * que le sirven a quien se mudaría (ver keepFromRadarBoard).
+   */
   onlyEligible?: boolean;
   /** Avisos ya leídos por el Radar (careers propias, Personio, Workable): la sync no pide nada a la red. */
   preloaded?: NormalizedPosting[];
@@ -30,47 +34,7 @@ const DESC_MAX = 12000;
 
 /* ---------- helpers ---------- */
 
-const COUNTRY_ISO: Record<string, string> = {
-  argentina: "AR",
-  chile: "CL",
-  uruguay: "UY",
-  paraguay: "PY",
-  bolivia: "BO",
-  peru: "PE",
-  colombia: "CO",
-  ecuador: "EC",
-  venezuela: "VE",
-  mexico: "MX",
-  brazil: "BR",
-  brasil: "BR",
-  "costa rica": "CR",
-  panama: "PA",
-  guatemala: "GT",
-  "united states": "US",
-  "united states of america": "US",
-  usa: "US",
-  "estados unidos": "US",
-  canada: "CA",
-  spain: "ES",
-  espana: "ES",
-  "united kingdom": "GB",
-  portugal: "PT",
-  germany: "DE",
-  france: "FR",
-  italy: "IT",
-  netherlands: "NL",
-  ireland: "IE",
-  poland: "PL",
-  india: "IN",
-  philippines: "PH",
-};
-
-export function countryIso(name: string | null | undefined): string | null {
-  if (!name) return null;
-  const t = name.trim();
-  if (/^[A-Za-z]{2}$/.test(t)) return t.toUpperCase();
-  return COUNTRY_ISO[fold(t)] ?? null;
-}
+export { countryIso } from "./countries";
 
 export function workplaceFromText(text: string): Workplace {
   const t = fold(text);

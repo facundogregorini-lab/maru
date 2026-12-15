@@ -1,5 +1,15 @@
 # Estado y próximos pasos de Maru
 
+## Match: avisos de otro país para quien se mudaría (15/12/2026)
+
+Reclamo del dueño: Match no mostró «Growth - Digital Marketing (Business)» de OpenAI (Ashby, híbrido en San Francisco y Nueva York, publicado el 11/12) aunque declaró que se mudaría a Estados Unidos. Dos causas:
+
+1. La sync descartaba todos los `no_elegible` de las bolsas del Radar (`onlyEligible`) antes de ver el perfil de nadie: de OpenAI no quedaba ninguno de sus 907 avisos. Ahora `keepFromRadarBoard` (`src/lib/match/radarBoards.ts`) los guarda, salvo los que exigen ser «U.S. person» (ITAR, ciudadanía) o dicen que no tramitan visa (`sponsorshipSignal` del Radar). Medido el 15/12 sobre las 171 bolsas: de 19.200 no elegibles quedan unos 11.000 (SpaceX, casi todo ITAR, aporta 0); se guardan con extracto de 400 caracteres, así que el inventario crece cerca de un 20%. Si pesa demasiado, el próximo paso es acotar por fecha de publicación.
+2. El ranking comparaba «Otros lugares» sólo por ciudad: «Estados Unidos» no coincidía con «San Francisco». Ahora un país en «Otros lugares» (`countryIso`, movido a `src/lib/match/countries.ts` con nombres en castellano) se compara con los países del aviso; Argentina no cuenta y las siglas de dos letras tampoco. Esos avisos quedan «por confirmar» con «un lugar que aceptarías».
+
+- **Hecho (15/12/2026):** ambos arreglos con tests en `tests/match-relocation.test.ts` y `tests/match-radar-boards.test.ts`. Los avisos aparecen después de la próxima sync diaria.
+- **Pendiente:** la preferencia «Me mudaría» de Radar › Automatización no llega a Match; ahí se declara con un país en «Otros lugares».
+
 ## Login obligatorio para todo lo que gasta IA (14/12/2026)
 
 Pedido del dueño tras ver ~2.800 visitas de bots (Beijing, Santa Clara y Singapur) a `/busquedas/<id>` entre el 03/12 y el 13/12. Esas fichas no llaman a la IA (salen del catálogo y del sitemap), pero el dueño pidió cerrar todo lo que gasta.

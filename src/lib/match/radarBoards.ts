@@ -1,6 +1,8 @@
 import type { Board } from "./connectors";
 import { boardIdFor } from "./directory";
 import type { CompanySource } from "../radar/types";
+import { sponsorshipSignal } from "../radar/match/visa";
+import { classifyEligibility } from "./eligibility";
 import type { NormalizedPosting } from "./types";
 
 /**
@@ -8,13 +10,26 @@ import type { NormalizedPosting } from "./types";
  *
  * scripts/radar-boards.ts lee de Upstash las empresas que alguien sigue en el Radar y su bolsa verificada, y las
  * escribe en data/match/radar-boards.json (sólo empresa y bolsa: nunca quién la sigue). La sincronización diaria
- * las suma a las del directorio. De estas bolsas no entran los avisos que no se pueden tomar desde Argentina
- * (eligibility «no_elegible»); los «por confirmar» sí, como en los portales globales: una empresa de Estados Unidos
- * con miles de avisos presenciales no infla el inventario, y un remoto que no aclara región no se pierde.
+ * las suma a las del directorio. Los «por confirmar» entran, como en los portales globales: un remoto que no aclara
+ * región no se pierde. Los «no elegibles» desde Argentina entran sólo si le sirven a quien se mudaría (ver
+ * keepFromRadarBoard): el ranking los muestra a quien puso ese país o esa ciudad entre sus lugares.
  */
 
 export type RadarBoardEntry = { name: string; sourceId: Board["sourceId"]; slug: string; region?: "us" | "eu" };
 export type RadarBoardsFile = { generatedAt: string; boards: RadarBoardEntry[] };
+
+/**
+ * Qué avisos de una bolsa del Radar se guardan. Hasta el 15/12/2026 se descartaban todos los «no elegibles» y quien
+ * se mudaría a Estados Unidos no veía ninguno de OpenAI (907 avisos, todos con sede en un país). Ahora entran, salvo
+ * los que la persona no podría tomar mudándose: exigen ser «U.S. person» (ITAR, ciudadanía) o dicen que no tramitan
+ * visa. Medido sobre las 171 bolsas del Radar: de 19.200 no elegibles quedan unos 11.000 (SpaceX, casi todo ITAR,
+ * no suma ninguno), y como se guardan con un extracto de la descripción el inventario crece cerca de un 20%.
+ */
+export function keepFromRadarBoard(p: NormalizedPosting): boolean {
+  if (classifyEligibility(p).status !== "no_elegible") return true;
+  const { signal } = sponsorshipSignal(p.descriptionText);
+  return signal !== "us_person_required" && signal !== "sponsorship_excluded";
+}
 
 /** Estados de una fuente del Radar que se pueden leer sola. */
 const READABLE = new Set(["success", "verified_empty", "partial"]);

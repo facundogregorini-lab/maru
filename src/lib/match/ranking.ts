@@ -1,6 +1,7 @@
 import { ENGLISH_IMPLICIT, familyFromTitle, findSkills } from "./extract";
 import { functionMismatch, GENERIC_SKILLS, levelScore, levelVerdict, postingLevel, salaryMeets, skillWeight, targetRange } from "./fit";
 import { sourceById } from "./sources";
+import { countryIso } from "./countries";
 import { isHiddenOpportunity } from "./hidden";
 import { CONTRACT_LABEL, displayTitle, FAMILY_LABEL, isInferred, SENIORITY_LABEL } from "./labels";
 import { fold, sanitizeDisplay, tokens } from "./text";
@@ -415,7 +416,12 @@ export function rankOpportunities(input: RankInput): RankOutput {
   // La ciudad es lo que va antes de la primera coma ("Córdoba, Argentina" → "córdoba").
   const userPlaces = [prefs.ciudad, ...prefs.otrosLugares].map((x) => fold(x.split(",")[0])).filter(Boolean);
   const userCountryWords = prefs.autorizacion.flatMap((a) => COUNTRY_WORDS[fold(a)] ?? [fold(a)]);
-  const placeMatches = (locs: string[]) => {
+  // Un país entero entre los otros lugares ("Estados Unidos"): se mudaría a cualquier ciudad de ahí. Ashby y otros
+  // informan "San Francisco" sin país, así que se compara con los países del aviso. Argentina no: ahí manda la ciudad.
+  const userPlaceCountries = new Set(prefs.otrosLugares.map((x) => (/^\s*[a-z]{2}\s*$/i.test(x) ? null : countryIso(x))).filter((c): c is string => !!c && c !== "AR"));
+  const countryMatches = (countries: string[]) => countries.some((c) => userPlaceCountries.has(c.toUpperCase()));
+  const placeMatches = (locs: string[], countries: string[] = []) => {
+    if (countryMatches(countries)) return true;
     const segs = placeSegments(locs);
     const isBaCity = (s: string) => /^(buenos aires|caba|capital federal|ciudad autonoma de buenos aires|cdad autonoma de buenos aires)$/.test(s);
     // "Mar del Plata, Buenos Aires" no es la ciudad de Buenos Aires. En esa preferencia
@@ -457,7 +463,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
     if (o.eligibility.status === "no_elegible") {
       const ev = fold(o.eligibility.evidence.join(" "));
       const authMatch = userCountryWords.find((w) => containsWord(ev, w));
-      const relocation = o.workplace.value !== "remoto" && placeMatches(o.locations);
+      const relocation = o.workplace.value !== "remoto" && placeMatches(o.locations, o.countries);
       if (authMatch) {
         bucket = "pending";
         declared = true;
@@ -487,7 +493,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
     hardCheck("modalidad", wpValue !== "desconocido" && !wpInferred, prefs.modalidades.includes(wpValue), "No informa la modalidad (remoto, híbrido o presencial).");
     if (wpValue !== "remoto") {
       // Si el aviso está en un lugar que la persona eligió, la ubicación ya se cumple aunque no diga la modalidad.
-      const placeOk = userPlaces.length > 0 && o.locations.length > 0 && placeMatches(o.locations);
+      const placeOk = userPlaces.length > 0 && o.locations.length > 0 && placeMatches(o.locations, o.countries);
       hardCheck("ubicacion", placeOk || (o.locations.length > 0 && wpValue !== "desconocido" && userPlaces.length > 0), placeOk, "No queda claro dónde hay que trabajar.");
     }
     hardCheck("seniority", !!ex.seniority, !!ex.seniority && (!prefs.seniorities.length || prefs.seniorities.includes(ex.seniority.value)), "No informa el nivel de seniority.");
@@ -683,10 +689,10 @@ export function rankOpportunities(input: RankInput): RankOutput {
     if (wpValue !== "desconocido" && prefs.modalidades.length && !prefs.modalidades.includes(wpValue)) raw *= 0.85;
     // Gran Buenos Aires para quien busca en la ciudad: se viaja, no hay que mudarse.
     const nearBa = userPlaces.some((p) => BA_CITY.test(p)) && o.locations.some((l) => GBA.test(fold(l)) && !OTHER_PROVINCE.test(fold(l)));
-    if (wpValue !== "remoto" && wpValue !== "desconocido" && o.locations.length && userPlaces.length && !placeMatches(o.locations) && nearBa) {
+    if (wpValue !== "remoto" && wpValue !== "desconocido" && o.locations.length && userPlaces.length && !placeMatches(o.locations, o.countries) && nearBa) {
       raw *= 0.95;
       gaps.push(`Es ${WORKPLACE_LABEL[wpValue].toLowerCase()} en ${o.locations.slice(0, 2).join(" · ")} (Gran Buenos Aires).`);
-    } else if (wpValue !== "remoto" && wpValue !== "desconocido" && o.locations.length && userPlaces.length && !placeMatches(o.locations)) {
+    } else if (wpValue !== "remoto" && wpValue !== "desconocido" && o.locations.length && userPlaces.length && !placeMatches(o.locations, o.countries)) {
       // Presencial en otra ciudad es mudarse o viajar todos los días; híbrido, viajar seguido.
       raw *= wpValue === "presencial" ? 0.7 : 0.75;
       gaps.push(
@@ -697,7 +703,7 @@ export function rankOpportunities(input: RankInput): RankOutput {
     }
     // Sin modalidad informada pero con una ciudad concreta fuera de las elegidas: probablemente presencial allá.
     const onlyCountry = o.locations.every((l) => /^\s*(argentina|remote|remoto|latam|latin america)\b/i.test(l));
-    if (wpValue === "desconocido" && o.locations.length && !onlyCountry && userPlaces.length && !placeMatches(o.locations)) {
+    if (wpValue === "desconocido" && o.locations.length && !onlyCountry && userPlaces.length && !placeMatches(o.locations, o.countries)) {
       // Pesa como un híbrido en otra ciudad: casi siempre hay que ir a esa oficina.
       raw *= nearBa ? 0.97 : hard.has("ubicacion") ? 0.7 : 0.8;
       pending.push(`Se publica en ${argentinaFirst(o.locations).slice(0, 2).join(" · ")} y no aclara si es remoto: confirmalo antes de postularte.`);
