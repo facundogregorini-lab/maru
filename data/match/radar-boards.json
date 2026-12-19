@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T19:30:44.142Z",
+  "generatedAt": "2026-12-19T15:10:11.455Z",
   "boards": [
     {
       "name": "1Password",
@@ -470,7 +470,7 @@
       "region": "us"
     },
     {
-      "name": "anthropic",
+      "name": "Anthropic",
       "sourceId": "greenhouse",
       "slug": "anthropic",
       "region": "us"
@@ -917,11 +917,6 @@
       "name": "El Dorado",
       "sourceId": "teamtailor",
       "slug": "eldorado.teamtailor.com"
-    },
-    {
-      "name": "Jelou",
-      "sourceId": "teamtailor",
-      "slug": "jelouai.na.teamtailor.com"
     },
     {
       "name": "Prometeo",
