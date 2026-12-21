@@ -1,756 +1,6 @@
 {
   "entries": [
     {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "contable Bariloche",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 1,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recursos humanos Río Cuarto",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 7,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "logística Río Cuarto",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 1,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "contable Río Cuarto",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 1,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recursos humanos Tandil",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 5,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "logística Tandil",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 6,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:31:40.282Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "contable Tandil",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 4,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo cordoba",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "97Alftqd3Izbgnbkm",
-        "datasetId": "dZmldIgfddMBqM5Lx"
-      },
-      "rows": 100,
-      "consumed": 0.171,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 3.359,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo rosario",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "f6deIYayrVHAIVB2u",
-        "datasetId": "FJ7TQsbIhYanmFVBo"
-      },
-      "rows": 100,
-      "consumed": 0.171,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 3.53,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo mendoza",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "yFt14YsDo8YPUwdQ9",
-        "datasetId": "U1kUNhyDT6FPPJduE"
-      },
-      "rows": 40,
-      "consumed": 0.068,
-      "quota": {
-        "usageTotalUsd": 0,
-        "spentUsd": 3.598,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo neuquen",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "MJouBfoDkus4KNAq9",
-        "datasetId": "LdDSPiwnKCJ41h7uZ"
-      },
-      "rows": 77,
-      "consumed": 0.1319,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 3.73,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo santa fe",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "cLb0tThCg2wPLOUu1",
-        "datasetId": "FOMX81XT0VfS8ZxIX"
-      },
-      "rows": 100,
-      "consumed": 0.171,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 3.901,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "administrativo mar del plata",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "iGtvsTfpgelRNThvd",
-        "datasetId": "IOXo4HnsbdUtBkoGX"
-      },
-      "rows": 19,
-      "consumed": 0.0323,
-      "quota": {
-        "usageTotalUsd": 0,
-        "spentUsd": 3.933,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "vendedor tucuman",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "nxbR554gJ5iyPjcPK",
-        "datasetId": "nYtNnYcO33SYyqvlw"
-      },
-      "rows": 75,
-      "consumed": 0.1285,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 4.061,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "vendedor cordoba",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "FpMnvQtFeuTDx4A0Q",
-        "datasetId": "lAdtmWFVgbhrujVBh"
-      },
-      "rows": 100,
-      "consumed": 0.171,
-      "quota": {
-        "usageTotalUsd": 0.001,
-        "spentUsd": 4.232,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "atencion al cliente cordoba",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "YEPLf0yhDqLyRZ4aA",
-        "datasetId": "wXvgRwG7mP2tY6KYj"
-      },
-      "rows": 100,
-      "consumed": 0.17,
-      "quota": {
-        "usageTotalUsd": 0,
-        "spentUsd": 4.402,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "atencion al cliente rosario",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "DfqqB9T5q0SCLyJS0",
-        "datasetId": "iQbu0xQHoLT4w7tdm"
-      },
-      "rows": 100,
-      "consumed": 0.17,
-      "quota": {
-        "usageTotalUsd": 0,
-        "spentUsd": 4.572,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:38:17.409Z",
-      "provider": "apify",
-      "call": "run",
-      "params": {
-        "actor": "shahidirfan/Computrabajo-Jobs-Scraper",
-        "keyword": "recursos humanos cordoba",
-        "rows": "100",
-        "maxTotalChargeUsd": "0.17",
-        "runId": "CuYo8V6UnIDO6klIh",
-        "datasetId": "sEoVIptXbhPuSgyv8"
-      },
-      "rows": 100,
-      "consumed": 0.17,
-      "quota": {
-        "usageTotalUsd": 0,
-        "spentUsd": 4.742,
-        "budgetUsd": 4.9
-      }
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "account",
-      "params": {},
-      "rows": 0,
-      "consumed": 0,
-      "quota": {
-        "plan_name": "Free Plan",
-        "plan_searches_left": 118,
-        "total_searches_left": 118,
-        "searches_per_month": 250,
-        "this_month_usage": 132,
-        "plan_monthly_price": 0
-      }
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recepcionista Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "repositor Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "telemarketer Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cobranzas Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:41:26.461Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero zona norte Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 0,
-      "consumed": null,
-      "quota": {},
-      "error": "El proveedor no respondió a tiempo. No se reintentó la consulta."
-    },
-    {
-      "at": "2026-10-17T14:46:47.672Z",
-      "provider": "serpapi",
-      "call": "account",
-      "params": {},
-      "rows": 0,
-      "consumed": 0,
-      "quota": {
-        "plan_name": "Free Plan",
-        "plan_searches_left": 112,
-        "total_searches_left": 112,
-        "searches_per_month": 250,
-        "this_month_usage": 138,
-        "plan_monthly_price": 0
-      }
-    },
-    {
-      "at": "2026-10-17T14:46:47.672Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero zona norte Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 4,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:46:47.672Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recepcionista zona norte Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 2,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:46:47.672Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "repositor zona norte Buenos Aires",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 0,
-      "consumed": null,
-      "quota": {},
-      "error": "El proveedor no respondió a tiempo. No se reintentó la consulta."
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "account",
-      "params": {},
-      "rows": 0,
-      "consumed": 0,
-      "quota": {
-        "plan_name": "Free Plan",
-        "plan_searches_left": 110,
-        "total_searches_left": 110,
-        "searches_per_month": 250,
-        "this_month_usage": 140,
-        "plan_monthly_price": 0
-      }
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero Córdoba",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recepcionista Córdoba",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 6,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "repositor Córdoba",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "telemarketer Córdoba",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 8,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cobranzas Córdoba",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero Rosario",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recepcionista Rosario",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 7,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "repositor Rosario",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "telemarketer Rosario",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 4,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cobranzas Rosario",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 8,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero Mendoza",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "recepcionista Mendoza",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 8,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "repositor Mendoza",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "telemarketer Mendoza",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 5,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cobranzas Mendoza",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 3,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
-      "at": "2026-10-17T14:50:56.993Z",
-      "provider": "serpapi",
-      "call": "google_jobs",
-      "params": {
-        "engine": "google_jobs",
-        "q": "cajero Tucumán",
-        "location": "Argentina",
-        "gl": "ar",
-        "hl": "es"
-      },
-      "rows": 10,
-      "consumed": 1,
-      "quota": {}
-    },
-    {
       "at": "2026-10-17T14:50:56.993Z",
       "provider": "serpapi",
       "call": "google_jobs",
@@ -20287,6 +19537,697 @@
         "this_month_usage": 250,
         "plan_monthly_price": 0
       }
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "account",
+      "params": {},
+      "rows": 0,
+      "consumed": 0,
+      "quota": {
+        "plan_name": "Free Plan",
+        "plan_searches_left": 250,
+        "total_searches_left": 250,
+        "searches_per_month": 250,
+        "this_month_usage": 0,
+        "plan_monthly_price": 0
+      }
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "ejecutivo comercial Córdoba",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "contador Rosario",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "compras Mendoza",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 6,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "administrativo Tucumán",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "administrativo Salta",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "vendedor Salta",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "administrativo Santa Fe",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "logística Santa Fe",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "administrativo Bahía Blanca",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de marketing Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "marketing digital Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "community manager Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "trade marketing Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "brand manager Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "performance marketing Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "SEO SEM Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "growth marketing Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "ecommerce marketing Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "comunicación institucional Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 3,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "marketing Córdoba",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "marketing Rosario",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "marketing Mendoza",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "content manager Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista financiero Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de tesorería Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista contable Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de créditos Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "oficial de negocios banco Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 6,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de riesgo Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "controller financiero Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de costos Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de impuestos Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "auditor Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de seguros Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "fintech analista Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista financiero Córdoba",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista contable Rosario",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista financiero Mendoza",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 6,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista contable Tucumán",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 6,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "desarrollador junior Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "programador trainee Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 0,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "QA tester junior Argentina",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "analista de datos junior Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 10,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "soporte técnico IT junior Córdoba",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 7,
+      "consumed": 1,
+      "quota": {}
+    },
+    {
+      "at": "2026-12-21T10:35:32.980Z",
+      "provider": "serpapi",
+      "call": "google_jobs",
+      "params": {
+        "engine": "google_jobs",
+        "q": "pasantía sistemas Buenos Aires",
+        "location": "Argentina",
+        "gl": "ar",
+        "hl": "es"
+      },
+      "rows": 0,
+      "consumed": 1,
+      "quota": {}
     }
   ]
 }
