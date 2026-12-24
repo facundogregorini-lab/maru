@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T17:02:34.692Z",
+  "generatedAt": "2026-12-24T16:44:14.254Z",
   "boards": [
     {
       "name": "1Password",
@@ -160,11 +160,6 @@
       "name": "Luma AI",
       "sourceId": "ashby",
       "slug": "lumaai"
-    },
-    {
-      "name": "Magic",
-      "sourceId": "ashby",
-      "slug": "magic.dev"
     },
     {
       "name": "Mercor",
@@ -470,7 +465,7 @@
       "region": "us"
     },
     {
-      "name": "anthropic",
+      "name": "Anthropic",
       "sourceId": "greenhouse",
       "slug": "anthropic",
       "region": "us"
