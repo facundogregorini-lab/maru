@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T16:44:14.254Z",
+  "generatedAt": "2026-12-25T16:44:01.820Z",
   "boards": [
     {
       "name": "1Password",
@@ -90,11 +90,6 @@
       "name": "Decagon",
       "sourceId": "ashby",
       "slug": "decagon"
-    },
-    {
-      "name": "Deel",
-      "sourceId": "ashby",
-      "slug": "deel"
     },
     {
       "name": "Doctolib",
@@ -465,7 +460,7 @@
       "region": "us"
     },
     {
-      "name": "Anthropic",
+      "name": "anthropic",
       "sourceId": "greenhouse",
       "slug": "anthropic",
       "region": "us"
